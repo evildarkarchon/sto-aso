@@ -9,8 +9,8 @@
 package com.kor.admiralty.ui;
 
 import com.kor.admiralty.beans.Admiral;
+import com.kor.admiralty.beans.Assignment;
 import com.kor.admiralty.beans.AssignmentSolution;
-import com.kor.admiralty.beans.AssignmentView;
 import com.kor.admiralty.beans.RosterCard;
 import com.kor.admiralty.beans.RosterState;
 import com.kor.admiralty.io.GameData;
@@ -38,10 +38,10 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Exercises the reversible editor binding through immutable views and real Swing controls.
+ * Exercises the reversible editor binding through immutable Assignments and real Swing controls.
  */
 class AssignmentPanelTest {
-    private static final AssignmentView INITIAL = new AssignmentView(11, 22, 33, 4, 5, 6, 7, 20, 95);
+    private static final Assignment INITIAL = new Assignment(11, 22, 33, 4, 5, 6, 7, 20, 95);
     @TempDir
     Path tempDir;
     private final List<ShipArtwork> openedArtworks = new ArrayList<>();
@@ -85,19 +85,19 @@ class AssignmentPanelTest {
     /** Lists surviving mutations that must reject calls before changing editor state. */
     private static Stream<Arguments> offThreadMutations() {
         return Stream.of(
-                Arguments.of("setAssignmentView", (Consumer<AssignmentPanel>) editor ->
-                        editor.setAssignmentView(INITIAL.withRequiredEng(99), ignored -> fail("Wrong owner"))),
-                Arguments.of("setAssignmentView(null)", (Consumer<AssignmentPanel>) editor ->
-                        editor.setAssignmentView(null, null)),
+                Arguments.of("setAssignment", (Consumer<AssignmentPanel>) editor ->
+                        editor.setAssignment(INITIAL.withRequiredEng(99), ignored -> fail("Wrong owner"))),
+                Arguments.of("setAssignment(null)", (Consumer<AssignmentPanel>) editor ->
+                        editor.setAssignment(null, null)),
                 Arguments.of("setAssignmentSolution", (Consumer<AssignmentPanel>) editor ->
                         editor.setAssignmentSolution(null)));
     }
 
-    /** Calculates a real Solution for the initial view using the supplied fixture Ships. */
+    /** Calculates a real Solution for the initial Assignment using the supplied fixture Ships. */
     private static AssignmentSolution solution(GameData gameData) {
         Admiral admiral = new Admiral(gameData);
         admiral.addReusableShips(gameData.ships(), RosterState.ACTIVE);
-        admiral.getAssignment(0).apply(INITIAL);
+        admiral.setAssignment(0, INITIAL);
         return admiral.solveAssignments().getFirst().getSolution(0);
     }
 
@@ -106,7 +106,7 @@ class AssignmentPanelTest {
             String name,
             BiConsumer<AssignmentPanel.NumericControls, Integer> mutation,
             int value,
-            AssignmentView expected) {
+            Assignment expected) {
 
         /** Applies this case through the real formatted control. */
         private void apply(AssignmentPanel.NumericControls controls) {
@@ -126,31 +126,31 @@ class AssignmentPanelTest {
                 new NumericControlEdit("Assignment ENG",
                         (BiConsumer<AssignmentPanel.NumericControls, Integer>)
                                 AssignmentPanel.NumericControls::setAssignmentEng,
-                        81, new AssignmentView(81, 22, 33, 4, 5, 6, 7, 20, 95)),
+                        81, new Assignment(81, 22, 33, 4, 5, 6, 7, 20, 95)),
                 new NumericControlEdit("Assignment TAC",
                         (BiConsumer<AssignmentPanel.NumericControls, Integer>)
                                 AssignmentPanel.NumericControls::setAssignmentTac,
-                        82, new AssignmentView(11, 82, 33, 4, 5, 6, 7, 20, 95)),
+                        82, new Assignment(11, 82, 33, 4, 5, 6, 7, 20, 95)),
                 new NumericControlEdit("Assignment SCI",
                         (BiConsumer<AssignmentPanel.NumericControls, Integer>)
                                 AssignmentPanel.NumericControls::setAssignmentSci,
-                        83, new AssignmentView(11, 22, 83, 4, 5, 6, 7, 20, 95)),
+                        83, new Assignment(11, 22, 83, 4, 5, 6, 7, 20, 95)),
                 new NumericControlEdit("Event ENG",
                         (BiConsumer<AssignmentPanel.NumericControls, Integer>)
                                 AssignmentPanel.NumericControls::setEventEng,
-                        14, new AssignmentView(11, 22, 33, 14, 5, 6, 7, 20, 95)),
+                        14, new Assignment(11, 22, 33, 14, 5, 6, 7, 20, 95)),
                 new NumericControlEdit("Event TAC",
                         (BiConsumer<AssignmentPanel.NumericControls, Integer>)
                                 AssignmentPanel.NumericControls::setEventTac,
-                        15, new AssignmentView(11, 22, 33, 4, 15, 6, 7, 20, 95)),
+                        15, new Assignment(11, 22, 33, 4, 15, 6, 7, 20, 95)),
                 new NumericControlEdit("Event SCI",
                         (BiConsumer<AssignmentPanel.NumericControls, Integer>)
                                 AssignmentPanel.NumericControls::setEventSci,
-                        16, new AssignmentView(11, 22, 33, 4, 5, 16, 7, 20, 95)),
+                        16, new Assignment(11, 22, 33, 4, 5, 16, 7, 20, 95)),
                 new NumericControlEdit("Event CRIT",
                         (BiConsumer<AssignmentPanel.NumericControls, Integer>)
                                 AssignmentPanel.NumericControls::setEventCritRate,
-                        17, new AssignmentView(11, 22, 33, 4, 5, 6, 17, 20, 95)));
+                        17, new Assignment(11, 22, 33, 4, 5, 6, 17, 20, 95)));
     }
 
     /**
@@ -163,8 +163,8 @@ class AssignmentPanelTest {
     void numericControlsReportCompleteAssignmentIntent(NumericControlEdit edit) throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = editor();
-            List<AssignmentView> edits = new ArrayList<>();
-            editor.setAssignmentView(INITIAL, edits::add);
+            List<Assignment> edits = new ArrayList<>();
+            editor.setAssignment(INITIAL, edits::add);
 
             edit.apply(editor.numericControls());
 
@@ -183,11 +183,11 @@ class AssignmentPanelTest {
             String operation, Consumer<AssignmentPanel> mutation) throws Exception {
         GameData gameData = GameData.load(Path.of("test", "resources", "gamedata"));
         AtomicReference<AssignmentPanel> reference = new AtomicReference<>();
-        List<AssignmentView> edits = new ArrayList<>();
+        List<Assignment> edits = new ArrayList<>();
         List<Object> displayed = new ArrayList<>();
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
-            editor.setAssignmentView(INITIAL, edits::add);
+            editor.setAssignment(INITIAL, edits::add);
             editor.setAssignmentSolution(solution(gameData));
             displayed.addAll(presentation(editor));
             reference.set(editor);
@@ -198,11 +198,11 @@ class AssignmentPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = reference.get();
             assertAll(
-                    () -> assertTrue(editor.hasAssignmentView()),
+                    () -> assertTrue(editor.hasAssignment()),
                     () -> assertEquals(displayed, presentation(editor)),
                     () -> assertTrue(edits.isEmpty()));
             editor.numericControls().setAssignmentTac(88);
-            assertEquals(List.of(new AssignmentView(11, 88, 33, 4, 5, 6, 7, 20, 95)), edits);
+            assertEquals(List.of(new Assignment(11, 88, 33, 4, 5, 6, 7, 20, 95)), edits);
         });
     }
 
@@ -216,8 +216,8 @@ class AssignmentPanelTest {
         GameData gameData = GameData.load(Path.of("test", "resources", "gamedata"));
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
-            List<AssignmentView> edits = new ArrayList<>();
-            editor.setAssignmentView(INITIAL, edits::add);
+            List<Assignment> edits = new ArrayList<>();
+            editor.setAssignment(INITIAL, edits::add);
             editor.setAssignmentSolution(null);
             List<Object> cleared = presentation(editor);
 
@@ -235,7 +235,7 @@ class AssignmentPanelTest {
             assertAll(
                     () -> assertEquals(cleared, presentation(editor)),
                     () -> assertTrue(edits.isEmpty()),
-                    () -> assertTrue(editor.hasAssignmentView()));
+                    () -> assertTrue(editor.hasAssignment()));
         });
     }
 
@@ -249,10 +249,10 @@ class AssignmentPanelTest {
     void projectedRequirementUpdatesUnslottedSummaryImmediately() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = editor();
-            editor.setAssignmentView(INITIAL, ignored -> fail("Projection must not report an edit"));
+            editor.setAssignment(INITIAL, ignored -> fail("Projection must not report an edit"));
             editor.setAssignmentSolution(null);
 
-            editor.setAssignmentView(INITIAL.withRequiredEng(50),
+            editor.setAssignment(INITIAL.withRequiredEng(50),
                     ignored -> fail("Projection must not report an edit"));
 
             assertTrue(presentation(editor).contains(
@@ -312,9 +312,9 @@ class AssignmentPanelTest {
     void projectionDoesNotEmitEdits() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = editor();
-            List<AssignmentView> edits = new ArrayList<>();
-            editor.setAssignmentView(INITIAL, edits::add);
-            editor.setAssignmentView(new AssignmentView(71, 72, 73, 14, 15, 16, 17, 60, 120), edits::add);
+            List<Assignment> edits = new ArrayList<>();
+            editor.setAssignment(INITIAL, edits::add);
+            editor.setAssignment(new Assignment(71, 72, 73, 14, 15, 16, 17, 60, 120), edits::add);
 
             assertAll(
                     () -> assertTrue(edits.isEmpty()),
@@ -333,24 +333,24 @@ class AssignmentPanelTest {
     void editsEmitCompleteStateSynchronouslyAndUseAuthoritativeReprojection() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = editor();
-            List<AssignmentView> edits = new ArrayList<>();
-            Consumer<AssignmentView> owner = new Consumer<>() {
+            List<Assignment> edits = new ArrayList<>();
+            Consumer<Assignment> owner = new Consumer<>() {
                 /** Reprojects normalized owner state before the control edit returns. */
                 @Override
-                public void accept(AssignmentView intended) {
+                public void accept(Assignment intended) {
                     assertTrue(SwingUtilities.isEventDispatchThread());
                     edits.add(intended);
                     // The owner may normalize an edit; the next edit must use that projection.
-                    editor.setAssignmentView(intended.withRequiredEng(80), this);
+                    editor.setAssignment(intended.withRequiredEng(80), this);
                 }
             };
-            editor.setAssignmentView(INITIAL, owner);
+            editor.setAssignment(INITIAL, owner);
             editor.numericControls().setAssignmentEng(81);
-            assertEquals(List.of(new AssignmentView(81, 22, 33, 4, 5, 6, 7, 20, 95)), edits);
+            assertEquals(List.of(new Assignment(81, 22, 33, 4, 5, 6, 7, 20, 95)), edits);
             editor.numericControls().setEventTac(19);
             assertEquals(List.of(
-                    new AssignmentView(81, 22, 33, 4, 5, 6, 7, 20, 95),
-                    new AssignmentView(80, 22, 33, 4, 19, 6, 7, 20, 95)), edits);
+                    new Assignment(81, 22, 33, 4, 5, 6, 7, 20, 95),
+                    new Assignment(80, 22, 33, 4, 19, 6, 7, 20, 95)), edits);
         });
     }
 
@@ -360,14 +360,14 @@ class AssignmentPanelTest {
      * @throws Exception if Swing event-thread dispatch fails
      */
     @Test
-    void editsWithoutReprojectionStillUseTheLastAuthoritativeView() throws Exception {
+    void editsWithoutReprojectionStillUseTheLastAuthoritativeAssignment() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = editor();
-            List<AssignmentView> edits = new ArrayList<>();
-            editor.setAssignmentView(INITIAL, edits::add);
+            List<Assignment> edits = new ArrayList<>();
+            editor.setAssignment(INITIAL, edits::add);
             editor.numericControls().setAssignmentEng(81);
             editor.numericControls().setEventTac(19);
-            assertEquals(new AssignmentView(11, 22, 33, 4, 19, 6, 7, 20, 95), edits.getLast());
+            assertEquals(new Assignment(11, 22, 33, 4, 19, 6, 7, 20, 95), edits.getLast());
         });
     }
 
@@ -382,23 +382,23 @@ class AssignmentPanelTest {
         AtomicReference<AssignmentPanel> reference = new AtomicReference<>();
         AtomicReference<AssignmentPanel.NumericControlValues> controls = new AtomicReference<>();
         List<Object> displayed = new ArrayList<>();
-        List<AssignmentView> oldEdits = new ArrayList<>();
-        List<AssignmentView> newEdits = new ArrayList<>();
+        List<Assignment> oldEdits = new ArrayList<>();
+        List<Assignment> newEdits = new ArrayList<>();
         List<WeakReference<?>> formerOwners = new ArrayList<>();
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
-            Consumer<AssignmentView> oldOwner = oldEdits::add;
+            Consumer<Assignment> oldOwner = oldEdits::add;
             AssignmentSolution oldSolution = solution(gameData);
             formerOwners.add(new WeakReference<>(oldOwner));
             formerOwners.add(new WeakReference<>(oldSolution));
-            editor.setAssignmentView(INITIAL, oldOwner);
+            editor.setAssignment(INITIAL, oldOwner);
             editor.setAssignmentSolution(oldSolution);
             displayed.addAll(presentation(editor));
             controls.set(editor.numericControls().values());
 
-            editor.setAssignmentView(null, ignored -> fail("Unbinding must ignore the supplied callback"));
+            editor.setAssignment(null, ignored -> fail("Unbinding must ignore the supplied callback"));
             assertAll(
-                    () -> assertFalse(editor.hasAssignmentView()),
+                    () -> assertFalse(editor.hasAssignment()),
                     () -> assertEquals(displayed, presentation(editor)),
                     () -> assertEquals(controls.get(), editor.numericControls().values()),
                     () -> assertThrows(IllegalStateException.class, () -> editor.setAssignmentSolution(null)));
@@ -411,15 +411,15 @@ class AssignmentPanelTest {
 
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = reference.get();
-            AssignmentView rebound = new AssignmentView(31, 32, 33, 1, 2, 3, 4, 40, 65);
-            editor.setAssignmentView(rebound, newEdits::add);
+            Assignment rebound = new Assignment(31, 32, 33, 1, 2, 3, 4, 40, 65);
+            editor.setAssignment(rebound, newEdits::add);
             editor.setAssignmentSolution(null);
             editor.numericControls().setAssignmentTac(88);
 
             assertAll(
                     () -> assertTrue(oldEdits.isEmpty()),
                     () -> assertEquals(
-                            List.of(new AssignmentView(31, 88, 33, 1, 2, 3, 4, 40, 65)),
+                            List.of(new Assignment(31, 88, 33, 1, 2, 3, 4, 40, 65)),
                             newEdits));
         });
     }
@@ -430,21 +430,21 @@ class AssignmentPanelTest {
      * @throws Exception if Swing event-thread dispatch fails
      */
     @Test
-    void nullCallbackFailurePreservesPreviousViewAndOwner() throws Exception {
+    void nullCallbackFailurePreservesPreviousAssignmentAndOwner() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = editor();
-            List<AssignmentView> edits = new ArrayList<>();
-            editor.setAssignmentView(INITIAL, edits::add);
+            List<Assignment> edits = new ArrayList<>();
+            editor.setAssignment(INITIAL, edits::add);
             List<Object> displayed = presentation(editor);
             AssignmentPanel.NumericControlValues controls = editor.numericControls().values();
-            assertThrows(NullPointerException.class, () -> editor.setAssignmentView(
-                    new AssignmentView(91, 92, 93, 14, 15, 16, 17, 60, 120), null));
+            assertThrows(NullPointerException.class, () -> editor.setAssignment(
+                    new Assignment(91, 92, 93, 14, 15, 16, 17, 60, 120), null));
             assertAll(
                     () -> assertEquals(displayed, presentation(editor)),
                     () -> assertEquals(controls, editor.numericControls().values()),
-                    () -> assertTrue(editor.hasAssignmentView()));
+                    () -> assertTrue(editor.hasAssignment()));
             editor.numericControls().setAssignmentTac(88);
-            assertEquals(List.of(new AssignmentView(11, 88, 33, 4, 5, 6, 7, 20, 95)), edits);
+            assertEquals(List.of(new Assignment(11, 88, 33, 4, 5, 6, 7, 20, 95)), edits);
         });
     }
 

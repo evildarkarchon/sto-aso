@@ -24,6 +24,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.UUID;
@@ -49,11 +50,25 @@ class SolverTest {
 
     /** Creates an Assignment whose three requirements are identical. */
     private static Assignment assignment(int stat) {
-        Assignment assignment = new Assignment();
-        assignment.setRequiredEng(stat);
-        assignment.setRequiredTac(stat);
-        assignment.setRequiredSci(stat);
-        return assignment;
+        return Assignment.empty().withRequirements(stat, stat, stat, 0);
+    }
+
+    /** Null elements in the Assignment list must be rejected before solving. */
+    @Test
+    void rejectsNullAssignmentElement() {
+        List<RosterCard> cards = cards(2, 10);
+        List<Assignment> singleNull = Collections.singletonList(null);
+        List<Assignment> mixedWithNull = Arrays.asList(assignment(10), null);
+
+        NullPointerException singleError = assertThrows(
+                NullPointerException.class,
+                () -> Solver.solve(singleNull, cards, 10, 0L));
+        NullPointerException mixedError = assertThrows(
+                NullPointerException.class,
+                () -> Solver.solve(mixedWithNull, cards, 10, 0L));
+
+        assertEquals("assignments contains null", singleError.getMessage());
+        assertEquals("assignments contains null", mixedError.getMessage());
     }
 
     /** A late triple must displace the earlier singles and pairs when only one result is requested. */

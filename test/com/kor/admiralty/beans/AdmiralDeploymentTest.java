@@ -35,12 +35,11 @@ class AdmiralDeploymentTest {
     /**
      * Sets representative requirements that one matching Ship satisfies exactly.
      *
-     * @param assignment Assignment to configure
+     * @param admiral Admiral whose Assignment slot is updated
+     * @param index   Assignment slot index
      */
-    private static void configureAssignment(Assignment assignment) {
-        assignment.setRequiredEng(10);
-        assignment.setRequiredTac(10);
-        assignment.setRequiredSci(10);
+    private static void configureAssignment(Admiral admiral, int index) {
+        admiral.setAssignment(index, Assignment.empty().withRequirements(10, 10, 10, 0));
     }
 
     /**
@@ -107,7 +106,7 @@ class AdmiralDeploymentTest {
         admiral.adjustOneTimeShipQuantity(sharedShip, 2);
         admiral.setAssignmentCount(3);
         for (int index = 0; index < 3; index++) {
-            configureAssignment(admiral.getAssignment(index));
+            configureAssignment(admiral, index);
         }
         CompositeSolution solution = admiral.solveAssignments().getFirst();
         RosterView before = admiral.getRoster();
@@ -144,9 +143,9 @@ class AdmiralDeploymentTest {
         Ship ship = ship("Stale Deployment Ship");
         Admiral admiral = new Admiral(GameData.builder().ships(List.of(ship)).build());
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
-        configureAssignment(admiral.getAssignment(0));
+        configureAssignment(admiral, 0);
         CompositeSolution solution = admiral.solveAssignments().getFirst();
-        admiral.getAssignment(0).setRequiredEng(11);
+        admiral.setAssignment(0, admiral.getAssignment(0).withRequiredEng(11));
         RosterView before = admiral.getRoster();
         Map<String, Integer> usageBefore = Map.copyOf(admiral.getUsageCounts());
         List<RosterChange> rejectedChanges = new ArrayList<RosterChange>();
@@ -178,7 +177,7 @@ class AdmiralDeploymentTest {
         foreign.addReusableShips(List.of(ship), RosterState.ACTIVE);
         CompositeSolution foreignSolution = solution(
                 foreign.getPlanningRevision(), foreign.getRoster().getActiveCards());
-        configureAssignment(local.getAssignment(0));
+        configureAssignment(local, 0);
         RosterView before = local.getRoster();
 
         assertNotEquals(foreignSolution.getPlanningRevision(), local.getPlanningRevision());
@@ -198,7 +197,7 @@ class AdmiralDeploymentTest {
         Admiral admiral = Admiral.restore(gameData, "Before", PlayerFaction.Federation,
                 List.of(), List.of(), List.of(), Map.of(ship, 4), true);
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
-        configureAssignment(admiral.getAssignment(0));
+        configureAssignment(admiral, 0);
         CompositeSolution solution = admiral.solveAssignments().getFirst();
         long planningRevision = solution.getPlanningRevision();
 
@@ -375,7 +374,7 @@ class AdmiralDeploymentTest {
                 Map.of(ship, Integer.MAX_VALUE),
                 true);
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
-        configureAssignment(admiral.getAssignment(0));
+        configureAssignment(admiral, 0);
         CompositeSolution solution = admiral.solveAssignments().getFirst();
         RosterView before = admiral.getRoster();
 

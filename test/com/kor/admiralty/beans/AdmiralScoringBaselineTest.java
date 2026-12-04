@@ -56,10 +56,8 @@ class AdmiralScoringBaselineTest {
     }
 
     /** Sets the requirements for one of the Admiral's current Assignments. */
-    private static void require(Assignment assignment, int eng, int tac, int sci) {
-        assignment.setRequiredEng(eng);
-        assignment.setRequiredTac(tac);
-        assignment.setRequiredSci(sci);
+    private static void require(Admiral admiral, int index, int eng, int tac, int sci) {
+        admiral.setAssignment(index, admiral.getAssignment(index).withRequirements(eng, tac, sci, 0));
     }
 
     /** Returns the exact Active Roster card for a canonical Ship. */
@@ -126,7 +124,7 @@ class AdmiralScoringBaselineTest {
         Ship third = ship("Gamma", Role.Eng, 0, 0, 0, SpecialAbility.none());
         Admiral admiral = admiral(source, second, third);
         admiral.addReusableShips(List.of(source, second, third), RosterState.ACTIVE);
-        require(admiral.getAssignment(0), 20, 0, 0);
+        require(admiral, 0, 20, 0, 0);
         RosterCard alpha = activeCard(admiral, source);
         RosterCard beta = activeCard(admiral, second);
         RosterCard gamma = activeCard(admiral, third);
@@ -162,7 +160,7 @@ class AdmiralScoringBaselineTest {
 
         Admiral standardAdmiral = admiral(standardSource, engCompanion, smcCompanion);
         standardAdmiral.addReusableShips(List.of(standardSource, engCompanion, smcCompanion), RosterState.ACTIVE);
-        require(standardAdmiral.getAssignment(0), 15, 0, 0);
+        require(standardAdmiral, 0, 15, 0, 0);
         RosterCard standardCard = activeCard(standardAdmiral, standardSource);
         RosterCard stdEngCard = activeCard(standardAdmiral, engCompanion);
         RosterCard stdSmcCard = activeCard(standardAdmiral, smcCompanion);
@@ -172,7 +170,7 @@ class AdmiralScoringBaselineTest {
 
         Admiral smcAnyAdmiral = admiral(smcAllowsSmc, engCompanion, smcCompanion);
         smcAnyAdmiral.addReusableShips(List.of(smcAllowsSmc, engCompanion, smcCompanion), RosterState.ACTIVE);
-        require(smcAnyAdmiral.getAssignment(0), 15, 0, 0);
+        require(smcAnyAdmiral, 0, 15, 0, 0);
         RosterCard smcAnyCard = activeCard(smcAnyAdmiral, smcAllowsSmc);
         RosterCard anyEngCard = activeCard(smcAnyAdmiral, engCompanion);
         RosterCard anySmcCard = activeCard(smcAnyAdmiral, smcCompanion);
@@ -182,7 +180,7 @@ class AdmiralScoringBaselineTest {
 
         Admiral smcNotSmcAdmiral = admiral(smcExcludesSmc, engCompanion, smcCompanion);
         smcNotSmcAdmiral.addReusableShips(List.of(smcExcludesSmc, engCompanion, smcCompanion), RosterState.ACTIVE);
-        require(smcNotSmcAdmiral.getAssignment(0), 15, 0, 0);
+        require(smcNotSmcAdmiral, 0, 15, 0, 0);
         RosterCard smcNotSmcCard = activeCard(smcNotSmcAdmiral, smcExcludesSmc);
         RosterCard notSmcEngCard = activeCard(smcNotSmcAdmiral, engCompanion);
         RosterCard notSmcSmcCard = activeCard(smcNotSmcAdmiral, smcCompanion);
@@ -204,7 +202,7 @@ class AdmiralScoringBaselineTest {
 
         Admiral singleAdmiral = admiral(singleRole, tacCompanion, sciCompanion);
         singleAdmiral.addReusableShips(List.of(singleRole, tacCompanion, sciCompanion), RosterState.ACTIVE);
-        require(singleAdmiral.getAssignment(0), 15, 0, 0);
+        require(singleAdmiral, 0, 15, 0, 0);
         RosterCard singleCard = activeCard(singleAdmiral, singleRole);
         RosterCard singleTac = activeCard(singleAdmiral, tacCompanion);
         RosterCard singleSci = activeCard(singleAdmiral, sciCompanion);
@@ -215,7 +213,7 @@ class AdmiralScoringBaselineTest {
 
         Admiral dualAdmiral = admiral(dualRole, tacCompanion, sciCompanion, engCompanion);
         dualAdmiral.addReusableShips(List.of(dualRole, tacCompanion, sciCompanion, engCompanion), RosterState.ACTIVE);
-        require(dualAdmiral.getAssignment(0), 26, 0, 0);
+        require(dualAdmiral, 0, 26, 0, 0);
         RosterCard dualCard = activeCard(dualAdmiral, dualRole);
         RosterCard dualTac = activeCard(dualAdmiral, tacCompanion);
         RosterCard dualSci = activeCard(dualAdmiral, sciCompanion);
@@ -235,7 +233,7 @@ class AdmiralScoringBaselineTest {
                 SpecialAbility.none());
         Admiral admiral = admiral(source, companion);
         admiral.addReusableShips(List.of(source, companion), RosterState.ACTIVE);
-        require(admiral.getAssignment(0), 15, 0, 0);
+        require(admiral, 0, 15, 0, 0);
         RosterCard sourceCard = activeCard(admiral, source);
         RosterCard companionCard = activeCard(admiral, companion);
 
@@ -257,7 +255,7 @@ class AdmiralScoringBaselineTest {
                 SpecialAbility.none());
         Admiral maintAdmiral = admiral(maintenance, companion);
         maintAdmiral.addReusableShips(List.of(maintenance, companion), RosterState.ACTIVE);
-        require(maintAdmiral.getAssignment(0), 10, 0, 0);
+        require(maintAdmiral, 0, 10, 0, 0);
 
         AssignmentSolution maintSolution = solutionFor(maintAdmiral,
                 activeCard(maintAdmiral, maintenance), activeCard(maintAdmiral, companion));
@@ -270,7 +268,7 @@ class AdmiralScoringBaselineTest {
                 SpecialAbility.parse("x2.5 BONUS from SCI"));
         Admiral unrecognizedAdmiral = admiral(unrecognized);
         unrecognizedAdmiral.addReusableShips(List.of(unrecognized), RosterState.ACTIVE);
-        require(unrecognizedAdmiral.getAssignment(0), 10, 0, 0);
+        require(unrecognizedAdmiral, 0, 10, 0, 0);
 
         AssignmentSolution unrecognizedSolution = solutionFor(unrecognizedAdmiral,
                 activeCard(unrecognizedAdmiral, unrecognized));
@@ -287,7 +285,7 @@ class AdmiralScoringBaselineTest {
                 SpecialAbility.parseStrict("+5 All Stats when Alone"));
         Admiral admiral = admiral(ship);
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
-        require(admiral.getAssignment(0), 10, 10, 10);
+        require(admiral, 0, 10, 10, 10);
         RosterCard card = activeCard(admiral, ship);
 
         AssignmentSolution solution = solutionFor(admiral, card);
@@ -306,14 +304,11 @@ class AdmiralScoringBaselineTest {
         Ship ship = ship("Event Ship", Role.Eng, 10, 5, 0, SpecialAbility.none());
         Admiral admiral = admiral(ship);
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
-        Assignment assignment = admiral.getAssignment(0);
-        require(assignment, 10, 5, 0);
+        require(admiral, 0, 10, 5, 0);
         RosterCard card = activeCard(admiral, ship);
         assertEquals(0.0d, solutionFor(admiral, card).getScore());
 
-        assignment.setEventEng(2);
-        assignment.setEventTac(1);
-        assignment.setEventCritRate(4);
+        admiral.setAssignment(0, admiral.getAssignment(0).withEvent(2, 1, 0, 4));
         AssignmentSolution solution = solutionFor(admiral, card);
 
         assertEquals(10, solution.getEng());
@@ -334,9 +329,7 @@ class AdmiralScoringBaselineTest {
                 SpecialAbility.parseStrict("2x Critical Rating from ENG"));
         Admiral admiral = admiral(source, target);
         admiral.addReusableShips(List.of(source, target), RosterState.ACTIVE);
-        Assignment assignment = admiral.getAssignment(0);
-        require(assignment, 10, 0, 0);
-        assignment.setTargetCritChance(33);
+        admiral.setAssignment(0, Assignment.empty().withRequirements(10, 0, 0, 0).withTargetCritChance(33));
         RosterCard engineering = activeCard(admiral, source);
         RosterCard tactical = activeCard(admiral, target);
 
@@ -359,11 +352,7 @@ class AdmiralScoringBaselineTest {
                 SpecialAbility.parseStrict("Ignores ALL Event Modifiers"));
         Admiral aloneAdmiral = admiral(ignoreAllAlone);
         aloneAdmiral.addReusableShips(List.of(ignoreAllAlone), RosterState.ACTIVE);
-        Assignment aloneAssignment = aloneAdmiral.getAssignment(0);
-        require(aloneAssignment, 10, 10, 10);
-        aloneAssignment.setEventEng(5);
-        aloneAssignment.setEventTac(7);
-        aloneAssignment.setEventSci(9);
+        aloneAdmiral.setAssignment(0, Assignment.empty().withRequirements(10, 10, 10, 0).withEvent(5, 7, 9, 0));
 
         AssignmentSolution aloneSolution = solutionFor(aloneAdmiral,
                 activeCard(aloneAdmiral, ignoreAllAlone));
@@ -380,11 +369,7 @@ class AdmiralScoringBaselineTest {
                 SpecialAbility.parseStrict("Ignores +/- TAC from Events"));
         Admiral pairAdmiral = admiral(alphaIgnoreTac, betaIgnoreAll);
         pairAdmiral.addReusableShips(List.of(alphaIgnoreTac, betaIgnoreAll), RosterState.ACTIVE);
-        Assignment pairAssignment = pairAdmiral.getAssignment(0);
-        require(pairAssignment, 10, 10, 10);
-        pairAssignment.setEventEng(5);
-        pairAssignment.setEventTac(7);
-        pairAssignment.setEventSci(9);
+        pairAdmiral.setAssignment(0, Assignment.empty().withRequirements(10, 10, 10, 0).withEvent(5, 7, 9, 0));
         RosterCard betaCard = activeCard(pairAdmiral, betaIgnoreAll);
         RosterCard alphaCard = activeCard(pairAdmiral, alphaIgnoreTac);
 
@@ -410,10 +395,7 @@ class AdmiralScoringBaselineTest {
                 SpecialAbility.parseStrict("Ignores +/- TAC from Events"));
         Admiral admiral = admiral(alpha, beta);
         admiral.addReusableShips(List.of(alpha, beta), RosterState.ACTIVE);
-        Assignment assignment = admiral.getAssignment(0);
-        require(assignment, 10, 10, 0);
-        assignment.setEventEng(5);
-        assignment.setEventTac(7);
+        admiral.setAssignment(0, Assignment.empty().withRequirements(10, 10, 0, 0).withEvent(5, 7, 0, 0));
         RosterCard alphaCard = activeCard(admiral, alpha);
         RosterCard betaCard = activeCard(admiral, beta);
 
@@ -434,10 +416,7 @@ class AdmiralScoringBaselineTest {
                         SpecialAbility.parseStrict("Ignores +/- TAC from Events")));
         Admiral firstAdmiral = admiral(engThenTac);
         firstAdmiral.addReusableShips(List.of(engThenTac), RosterState.ACTIVE);
-        Assignment firstAssignment = firstAdmiral.getAssignment(0);
-        require(firstAssignment, 10, 10, 0);
-        firstAssignment.setEventEng(5);
-        firstAssignment.setEventTac(7);
+        firstAdmiral.setAssignment(0, Assignment.empty().withRequirements(10, 10, 0, 0).withEvent(5, 7, 0, 0));
 
         Ship tacThenEng = ship("Tac Then Eng", Role.Eng, 10, 10, 0,
                 SpecialAbility.compound(
@@ -445,10 +424,7 @@ class AdmiralScoringBaselineTest {
                         SpecialAbility.parseStrict("Ignores +/- ENG from Events")));
         Admiral secondAdmiral = admiral(tacThenEng);
         secondAdmiral.addReusableShips(List.of(tacThenEng), RosterState.ACTIVE);
-        Assignment secondAssignment = secondAdmiral.getAssignment(0);
-        require(secondAssignment, 10, 10, 0);
-        secondAssignment.setEventEng(5);
-        secondAssignment.setEventTac(7);
+        secondAdmiral.setAssignment(0, Assignment.empty().withRequirements(10, 10, 0, 0).withEvent(5, 7, 0, 0));
 
         AssignmentSolution first = solutionFor(firstAdmiral, activeCard(firstAdmiral, engThenTac));
         AssignmentSolution second = solutionFor(secondAdmiral, activeCard(secondAdmiral, tacThenEng));
@@ -470,9 +446,7 @@ class AdmiralScoringBaselineTest {
         Ship beta = ship("Beta", Role.Eng, 10, 0, 0, multiplier);
         Admiral admiral = admiral(alpha, beta);
         admiral.addReusableShips(List.of(alpha, beta), RosterState.ACTIVE);
-        Assignment assignment = admiral.getAssignment(0);
-        require(assignment, 15, 0, 0);
-        assignment.setTargetCritChance(25);
+        admiral.setAssignment(0, Assignment.empty().withRequirements(15, 0, 0, 0).withTargetCritChance(25));
         RosterCard alphaCard = activeCard(admiral, alpha);
         RosterCard betaCard = activeCard(admiral, beta);
 
@@ -495,17 +469,17 @@ class AdmiralScoringBaselineTest {
                         SpecialAbility.parseStrict("1.25x Critical Rating from Events")));
         Admiral admiral = admiral(ship);
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
-        Assignment assignment = admiral.getAssignment(0);
-        require(assignment, 10, 0, 0);
-        assignment.setEventCritRate(7);
-        assignment.setTargetCritChance(20);
+        admiral.setAssignment(0, Assignment.empty()
+                .withRequirements(10, 0, 0, 0)
+                .withEventCritRate(7)
+                .withTargetCritChance(20));
 
         AssignmentSolution solution = solutionFor(admiral, activeCard(admiral, ship));
 
         assertEquals(12, solution.getCritRate());
         assertEquals(0.7d, solution.getScore());
 
-        assignment.setEventCritRate(2);
+        admiral.setAssignment(0, admiral.getAssignment(0).withEventCritRate(2));
         AssignmentSolution halfStep = solutionFor(admiral, activeCard(admiral, ship));
         assertEquals(4, halfStep.getCritRate());
         assertEquals(0.1d, halfStep.getScore());
@@ -522,9 +496,7 @@ class AdmiralScoringBaselineTest {
         Ship companion = ship("Companion", Role.Tac, 0, 0, 0, SpecialAbility.none());
         Admiral admiral = admiral(source, companion);
         admiral.addReusableShips(List.of(source, companion), RosterState.ACTIVE);
-        Assignment assignment = admiral.getAssignment(0);
-        require(assignment, 10, 0, 0);
-        assignment.setEventEng(4);
+        admiral.setAssignment(0, Assignment.empty().withRequirements(10, 0, 0, 0).withEventEng(4));
         RosterCard sourceCard = activeCard(admiral, source);
         RosterCard companionCard = activeCard(admiral, companion);
 
@@ -550,7 +522,7 @@ class AdmiralScoringBaselineTest {
         Admiral admiral = admiral(beta, alpha, earlyTier);
         admiral.addReusableShips(List.of(beta, alpha, earlyTier), RosterState.ACTIVE);
         for (int index = 0; index < 3; index++) {
-            require(admiral.getAssignment(index), 10, 10, 10);
+            require(admiral, index, 10, 10, 10);
         }
         RosterCard zuluCard = activeCard(admiral, earlyTier);
         RosterCard alphaCard = activeCard(admiral, alpha);
@@ -590,7 +562,7 @@ class AdmiralScoringBaselineTest {
         admiral.addReusableShips(List.of(shared), RosterState.ACTIVE);
         admiral.adjustOneTimeShipQuantity(shared, 2);
         for (int index = 0; index < 3; index++) {
-            require(admiral.getAssignment(index), 10, 10, 10);
+            require(admiral, index, 10, 10, 10);
         }
         RosterCard reusable = activeCard(admiral, shared);
         RosterCard firstCopy = admiral.getRoster().getOneTimeCards().get(0);

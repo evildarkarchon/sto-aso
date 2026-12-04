@@ -20,7 +20,6 @@ import com.kor.admiralty.Globals;
 import com.kor.admiralty.enums.PlayerFaction;
 import com.kor.admiralty.io.GameData;
 
-import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.beans.PropertyChangeSupport;
 import java.util.*;
@@ -41,11 +40,12 @@ public class Admiral {
     public static final String PROP_ASSIGNMENTCOUNT = "numAssignments";
     public static final String PROP_PRIORITIZEACTIVE = "prioritizeActive";
     public static final String PROP_ASSIGNMENTS = "assignments";
+    private static final List<Assignment> EMPTY_ASSIGNMENTS = List.copyOf(
+            Collections.nCopies(Globals.MAX_ASSIGNMENTS, Assignment.empty()));
     private final Map<String, Integer> usage;
     private final PropertyChangeSupport change;
     private final Roster roster;
     private final List<RosterChangeListener> rosterChangeListeners;
-    private final PropertyChangeListener planningAssignmentListener;
     private String name;
     private PlayerFaction faction;
     private int numAssignments;
@@ -113,16 +113,10 @@ public class Admiral {
         this.usage = canonicalUsage(canonicalGameData, usageCounts);
         this.numAssignments = 1;
         this.prioritizeActive = prioritizeActive;
-        this.assignments = new ArrayList<Assignment>();
+        this.assignments = EMPTY_ASSIGNMENTS;
         this.change = new PropertyChangeSupport(this);
         this.rosterChangeListeners = new ArrayList<RosterChangeListener>();
         this.planningRevision = 0L;
-        this.planningAssignmentListener = this::publishAssignmentChange;
-        for (int i = 0; i < Globals.MAX_ASSIGNMENTS; i++) {
-            Assignment assignment = new Assignment();
-            assignment.addPropertyChangeListener(planningAssignmentListener);
-            this.assignments.add(assignment);
-        }
     }
 
     /**
@@ -403,14 +397,25 @@ public class Admiral {
     /**
      * Selects how many current Assignments participate in planning.
      *
-     * @param numAssignments number of Assignments Solver should cover
+     * @param numAssignments number of Assignments Solver should cover, between 1
+     *                       and {@link Globals#MAX_ASSIGNMENTS}
+     * @throws IllegalArgumentException if {@code numAssignments} is outside
+     *                                  {@code 1 .. Globals.MAX_ASSIGNMENTS}
+     * @throws ArithmeticException      if the planning revision counter would
+     *                                  overflow
      */
     public void setAssignmentCount(int numAssignments) {
-        int oldNum = this.numAssignments;
-        if (oldNum != numAssignments) {
-            advancePlanningRevision();
+        if (numAssignments < 1 || numAssignments > Globals.MAX_ASSIGNMENTS) {
+            throw new IllegalArgumentException(
+                    "Assignment count must be between 1 and " + Globals.MAX_ASSIGNMENTS + ": " + numAssignments);
         }
+        int oldNum = this.numAssignments;
+        if (oldNum == numAssignments) {
+            return;
+        }
+        long nextRevision = Math.incrementExact(planningRevision);
         this.numAssignments = numAssignments;
+        this.planningRevision = nextRevision;
         change.firePropertyChange(PROP_ASSIGNMENTCOUNT, oldNum, this.numAssignments);
     }
 
@@ -435,45 +440,84 @@ public class Admiral {
     }
 
     /**
-     * Returns the current Assignment objects in slot order without exposing
-     * structural list mutation.
-     * Assignment field changes remain observable and advance the planning revision.
+     * Returns the immutable Assignment snapshot across all fixed planning slots.
      *
-     * @return unmodifiable current Assignment list
+     * @return unmodifiable list of {@link Globals#MAX_ASSIGNMENTS} immutable
+     *         Assignments in slot order
      */
     public List<Assignment> getAssignments() {
-        return Collections.unmodifiableList(new ArrayList<Assignment>(assignments));
+        return assignments;
     }
 
     /**
-     * Replaces the current Assignment slots and transfers planning-change
-     * observation to the replacements.
+     * Returns the immutable Assignment currently held in one planning slot.
      *
-     * @param assignments non-null Assignment objects in slot order
-     * @throws NullPointerException if the list or an Assignment is null
+     * @param index slot index in {@code 0 .. Globals.MAX_ASSIGNMENTS - 1}
+     * @return immutable Assignment in that slot
+     * @throws IndexOutOfBoundsException if {@code index} is out of range
      */
-    public void setAssignments(List<Assignment> assignments) {
-        Objects.requireNonNull(assignments, "assignments");
-        ArrayList<Assignment> replacement = new ArrayList<Assignment>(assignments.size());
-        for (Assignment assignment : assignments) {
-            replacement.add(Objects.requireNonNull(assignment, "assignments contains null"));
-        }
-        ArrayList<Assignment> oldList = new ArrayList<Assignment>(this.assignments);
-        if (!oldList.equals(replacement)) {
-            advancePlanningRevision();
-        }
-        removeAssignmentPlanningListeners(oldList);
-        this.assignments = replacement;
-        addAssignmentPlanningListeners(replacement);
-        change.firePropertyChange(PROP_ASSIGNMENTS, oldList, this.assignments);
+    public Assignment getAssignment(int index) {
+        Objects.checkIndex(index, Globals.MAX_ASSIGNMENTS);
+        return assignments.get(index);
     }
 
-    public Assignment getAssignment(int index) {
-        if (index < 0)
-            return null;
-        if (index >= assignments.size())
-            return null;
-        return assignments.get(index);
+    /**
+     * Replaces one Assignment slot atomically and publishes one
+     * {@link #PROP_ASSIGNMENTS} change when the value differs.
+     * Setting an equal Assignment is a silent no-op.
+     *
+     * @param index      slot index in {@code 0 .. Globals.MAX_ASSIGNMENTS - 1}
+     * @param assignment non-null immutable Assignment to store in the slot
+     * @throws IndexOutOfBoundsException if {@code index} is out of range
+     * @throws NullPointerException      if {@code assignment} is null
+     * @throws ArithmeticException       if the planning revision counter would
+     *                                   overflow
+     */
+    public void setAssignment(int index, Assignment assignment) {
+        Objects.checkIndex(index, Globals.MAX_ASSIGNMENTS);
+        Objects.requireNonNull(assignment, "assignment");
+        if (assignments.get(index).equals(assignment)) {
+            return;
+        }
+        long nextRevision = Math.incrementExact(planningRevision);
+        List<Assignment> oldAssignments = assignments;
+        ArrayList<Assignment> updated = new ArrayList<Assignment>(oldAssignments);
+        updated.set(index, assignment);
+        List<Assignment> newAssignments = List.copyOf(updated);
+        this.assignments = newAssignments;
+        this.planningRevision = nextRevision;
+        change.firePropertyChange(PROP_ASSIGNMENTS, oldAssignments, newAssignments);
+    }
+
+    /**
+     * Resets every active Assignment slot ({@code 0 .. assignmentCount - 1}) to
+     * {@link Assignment#empty()} in one atomic commit while preserving inactive
+     * slots.
+     * Clearing when every active slot is already empty is a silent no-op.
+     *
+     * @throws ArithmeticException if the planning revision counter would overflow
+     */
+    public void clearActiveAssignments() {
+        boolean changed = false;
+        for (int index = 0; index < numAssignments; index++) {
+            if (!assignments.get(index).equals(Assignment.empty())) {
+                changed = true;
+                break;
+            }
+        }
+        if (!changed) {
+            return;
+        }
+        long nextRevision = Math.incrementExact(planningRevision);
+        List<Assignment> oldAssignments = assignments;
+        ArrayList<Assignment> updated = new ArrayList<Assignment>(oldAssignments);
+        for (int index = 0; index < numAssignments; index++) {
+            updated.set(index, Assignment.empty());
+        }
+        List<Assignment> newAssignments = List.copyOf(updated);
+        this.assignments = newAssignments;
+        this.planningRevision = nextRevision;
+        change.firePropertyChange(PROP_ASSIGNMENTS, oldAssignments, newAssignments);
     }
 
     /**
@@ -535,10 +579,8 @@ public class Admiral {
      */
     public List<CompositeSolution> solveAssignments() {
         RosterView currentRoster = getRoster();
-        List<Assignment> currentAssignments = assignments.subList(
-                0, Math.max(0, Math.min(numAssignments, 3)));
         return Solver.solve(
-                currentAssignments,
+                assignments.subList(0, numAssignments),
                 currentRoster.getDeployableCards(prioritizeActive),
                 Globals.SOLVER_DEPTH,
                 planningRevision);
@@ -553,48 +595,12 @@ public class Admiral {
     }
 
     /**
-     * Attaches planning listeners to distinct current Assignment objects.
-     *
-     * @param currentAssignments Assignments whose content affects solving
-     */
-    private void addAssignmentPlanningListeners(Collection<Assignment> currentAssignments) {
-        for (Assignment assignment : new LinkedHashSet<Assignment>(currentAssignments)) {
-            assignment.addPropertyChangeListener(planningAssignmentListener);
-        }
-    }
-
-    /**
-     * Detaches planning listeners from Assignment objects that no longer belong to
-     * this Admiral.
-     *
-     * @param previousAssignments Assignments being replaced
-     */
-    private void removeAssignmentPlanningListeners(Collection<Assignment> previousAssignments) {
-        for (Assignment assignment : new LinkedHashSet<Assignment>(previousAssignments)) {
-            assignment.removePropertyChangeListener(planningAssignmentListener);
-        }
-    }
-
-    /**
      * Advances the revision captured by newly calculated Solutions.
      *
      * @throws ArithmeticException if the revision counter overflows
      */
     private void advancePlanningRevision() {
         planningRevision = Math.incrementExact(planningRevision);
-    }
-
-    /**
-     * Advances planning state and republishes nested Assignment changes through the
-     * Admiral property seam so one workspace root can own projection ordering.
-     *
-     * @param event nested Assignment change that invalidated planning state
-     */
-    private void publishAssignmentChange(PropertyChangeEvent event) {
-        advancePlanningRevision();
-        // A null old value forces publication even though the Assignment list identity is
-        // unchanged; subscribers need the new immutable field projections.
-        change.firePropertyChange(PROP_ASSIGNMENTS, null, getAssignments());
     }
 
     @Override

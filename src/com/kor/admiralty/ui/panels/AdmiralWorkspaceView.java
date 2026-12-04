@@ -8,7 +8,7 @@
  */
 package com.kor.admiralty.ui.panels;
 
-import com.kor.admiralty.beans.AssignmentView;
+import com.kor.admiralty.beans.Assignment;
 import com.kor.admiralty.beans.RosterView;
 import com.kor.admiralty.enums.PlayerFaction;
 
@@ -24,11 +24,11 @@ record AdmiralWorkspaceView(
         PlayerFaction faction,
         boolean prioritizeActive,
         int assignmentCount,
-        List<AssignmentView> assignments,
+        List<Assignment> assignments,
         RosterView roster) {
 
     /**
-     * Validates reference values and snapshots the Assignment projection list.
+     * Validates reference values and snapshots the immutable Assignment list.
      *
      * @throws NullPointerException if a reference or Assignment element is null
      */

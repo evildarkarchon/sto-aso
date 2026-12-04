@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (C) 2015, 2019 Dave Kor
+ * Copyright (C) 2015, 2026 Dave Kor
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -16,207 +16,231 @@
  *******************************************************************************/
 package com.kor.admiralty.beans;
 
-import java.beans.PropertyChangeListener;
-import java.beans.PropertyChangeSupport;
-import java.util.Objects;
+/**
+ * Immutable Admiralty planning entry with required stats, Event modifiers,
+ * target critical chance, and duration.
+ *
+ * @param requiredEng      base engineering requirement
+ * @param requiredTac      base tactical requirement
+ * @param requiredSci      base science requirement
+ * @param eventEng         Event engineering modifier, which may be negative
+ * @param eventTac         Event tactical modifier, which may be negative
+ * @param eventSci         Event science modifier, which may be negative
+ * @param eventCritRate    Event critical rating modifier
+ * @param targetCritChance target critical chance percentage
+ * @param duration         Assignment duration in minutes
+ */
+public record Assignment(
+        int requiredEng,
+        int requiredTac,
+        int requiredSci,
+        int eventEng,
+        int eventTac,
+        int eventSci,
+        int eventCritRate,
+        int targetCritChance,
+        int duration) {
 
-public class Assignment {
+    private static final Assignment EMPTY = new Assignment(0, 0, 0, 0, 0, 0, 0, 0, 0);
 
-    public static final String PROP_ENG = "eng";
-    public static final String PROP_TAC = "tac";
-    public static final String PROP_SCI = "sci";
-    public static final String PROP_EVT_ENG = "eventEng";
-    public static final String PROP_EVT_TAC = "eventTac";
-    public static final String PROP_EVT_SCI = "eventSci";
-    public static final String PROP_CRITRATE = "critRate";
-    public static final String PROP_BOOSTCRIT = "boostCrit";
-    public static final String PROP_DURATION = "duration";
-
-    protected int requiredEng;
-    protected int requiredTac;
-    protected int requiredSci;
-    protected int eventEng;
-    protected int eventTac;
-    protected int eventSci;
-    protected int eventCritRate;
-    protected int targetCritChance;
-    protected int duration;
-    protected PropertyChangeSupport change;
-
-    public Assignment() {
-        this(0, 0, 0, 0, 0, 0, 0, 0, 0);
+    /**
+     * Returns the cached all-zero empty Assignment.
+     *
+     * @return immutable empty Assignment singleton
+     */
+    public static Assignment empty() {
+        return EMPTY;
     }
 
-    public Assignment(int requiredEng, int requiredTac, int requiredSci, int eventEng, int eventTac, int eventSci,
-                      int eventCritRate) {
-        this(requiredEng, requiredTac, requiredSci, eventEng, eventTac, eventSci, eventCritRate, 0, 0);
-    }
-
-    public Assignment(int requiredEng, int requiredTac, int requiredSci, int eventEng, int eventTac, int eventSci,
-                      int eventCritRate, int targetCritChance, int duration) {
-        this.requiredEng = requiredEng;
-        this.requiredTac = requiredTac;
-        this.requiredSci = requiredSci;
-        this.eventEng = eventEng;
-        this.eventTac = eventTac;
-        this.eventSci = eventSci;
-        this.eventCritRate = eventCritRate;
-        this.targetCritChance = targetCritChance;
-        this.duration = duration;
-        this.change = new PropertyChangeSupport(this);
-    }
-
+    /**
+     * Returns the total Eng requirement including the Event modifier.
+     *
+     * @return combined engineering requirement
+     */
     public int eng() {
         return requiredEng + eventEng;
     }
 
+    /**
+     * Returns the total Tac requirement including the Event modifier.
+     *
+     * @return combined tactical requirement
+     */
     public int tac() {
         return requiredTac + eventTac;
     }
 
+    /**
+     * Returns the total Sci requirement including the Event modifier.
+     *
+     * @return combined science requirement
+     */
     public int sci() {
         return requiredSci + eventSci;
     }
 
+    /**
+     * Returns the target critical rating derived from the total requirements
+     * and target critical chance.
+     *
+     * @return derived target critical rating
+     */
     public int critRate() {
-        return getTargetCritRate();
-    }
-
-    public int getRequiredEng() {
-        return requiredEng;
-    }
-
-    public void setRequiredEng(int eng) {
-        int oldEng = requiredEng;
-        requiredEng = eng;
-        change.firePropertyChange(PROP_ENG, oldEng, eng);
-    }
-
-    public int getRequiredTac() {
-        return requiredTac;
-    }
-
-    public void setRequiredTac(int tac) {
-        int oldTac = requiredTac;
-        requiredTac = tac;
-        change.firePropertyChange(PROP_TAC, oldTac, tac);
-    }
-
-    public int getRequiredSci() {
-        return requiredSci;
-    }
-
-    public void setRequiredSci(int sci) {
-        int oldSci = requiredSci;
-        requiredSci = sci;
-        change.firePropertyChange(PROP_SCI, oldSci, sci);
-    }
-
-    public int getEventEng() {
-        return eventEng;
-    }
-
-    public void setEventEng(int eventEng) {
-        int oldEng = this.eventEng;
-        this.eventEng = eventEng;
-        change.firePropertyChange(PROP_EVT_ENG, oldEng, eventEng);
-    }
-
-    public int getEventTac() {
-        return eventTac;
-    }
-
-    public void setEventTac(int eventTac) {
-        int oldTac = this.eventTac;
-        this.eventTac = eventTac;
-        change.firePropertyChange(PROP_EVT_TAC, oldTac, eventTac);
-    }
-
-    public int getEventSci() {
-        return eventSci;
-    }
-
-    public void setEventSci(int eventSci) {
-        int oldSci = this.eventSci;
-        this.eventSci = eventSci;
-        change.firePropertyChange(PROP_EVT_SCI, oldSci, eventSci);
-    }
-
-    public int getEventCritRate() {
-        return eventCritRate;
-    }
-
-    public void setEventCritRate(int eventCritRate) {
-        int oldCritRate = this.eventCritRate;
-        this.eventCritRate = eventCritRate;
-        change.firePropertyChange(PROP_CRITRATE, oldCritRate, eventCritRate);
-    }
-
-    public int getTargetCritRate() {
-        int total = requiredEng + eventEng + requiredTac + eventTac + requiredSci + eventSci;
-        double chance = (targetCritChance / 100d);
-        double critRateMultiplier = (2 * chance) / (1 - chance);
-        return (int) Math.floor(total * critRateMultiplier);
-    }
-
-    public int getTargetCritChance() {
-        return targetCritChance;
-    }
-
-    public void setTargetCritChance(int targetCritChance) {
-        int oldTargetCritChance = this.targetCritChance;
-        this.targetCritChance = targetCritChance;
-        change.firePropertyChange(PROP_CRITRATE, oldTargetCritChance, targetCritChance);
-    }
-
-    public int getDuration() {
-        return duration;
-    }
-
-    public void setDuration(int duration) {
-        int oldDuration = this.duration;
-        this.duration = duration;
-        change.firePropertyChange(PROP_DURATION, oldDuration, duration);
-    }
-
-    public void clear() {
-        setRequiredEng(0);
-        setRequiredTac(0);
-        setRequiredSci(0);
-        setEventEng(0);
-        setEventTac(0);
-        setEventSci(0);
-        setEventCritRate(0);
-        setTargetCritChance(0);
-        setDuration(0);
+        int total = eng() + tac() + sci();
+        double chance = targetCritChance / 100d;
+        double criticalRateMultiplier = (2 * chance) / (1 - chance);
+        return (int) Math.floor(total * criticalRateMultiplier);
     }
 
     /**
-     * Applies one complete immutable field projection through the normal observable
-     * setters.
+     * Returns a copy with all base requirements and duration replaced together.
      *
-     * @param view complete Assignment state to apply
-     * @throws NullPointerException if {@code view} is {@code null}
+     * @param eng         new base engineering requirement
+     * @param tac         new base tactical requirement
+     * @param sci         new base science requirement
+     * @param newDuration new duration in minutes
+     * @return updated immutable Assignment
      */
-    public void apply(AssignmentView view) {
-        Objects.requireNonNull(view, "view");
-        setRequiredEng(view.requiredEng());
-        setRequiredTac(view.requiredTac());
-        setRequiredSci(view.requiredSci());
-        setEventEng(view.eventEng());
-        setEventTac(view.eventTac());
-        setEventSci(view.eventSci());
-        setEventCritRate(view.eventCritRate());
-        setTargetCritChance(view.targetCritChance());
-        setDuration(view.duration());
+    public Assignment withRequirements(int eng, int tac, int sci, int newDuration) {
+        return new Assignment(
+                eng,
+                tac,
+                sci,
+                eventEng,
+                eventTac,
+                eventSci,
+                eventCritRate,
+                targetCritChance,
+                newDuration);
     }
 
-    public void addPropertyChangeListener(PropertyChangeListener l) {
-        change.addPropertyChangeListener(l);
+    /**
+     * Returns a copy with all Event values replaced together.
+     *
+     * @param eng      new Event engineering modifier
+     * @param tac      new Event tactical modifier
+     * @param sci      new Event science modifier
+     * @param critRate new Event critical rating modifier
+     * @return updated immutable Assignment
+     */
+    public Assignment withEvent(int eng, int tac, int sci, int critRate) {
+        return new Assignment(
+                requiredEng,
+                requiredTac,
+                requiredSci,
+                eng,
+                tac,
+                sci,
+                critRate,
+                targetCritChance,
+                duration);
     }
 
-    public void removePropertyChangeListener(PropertyChangeListener l) {
-        change.removePropertyChangeListener(l);
+    /**
+     * Returns a copy with the base Eng requirement replaced.
+     *
+     * @param eng new base engineering requirement
+     * @return updated immutable Assignment
+     */
+    public Assignment withRequiredEng(int eng) {
+        return new Assignment(
+                eng, requiredTac, requiredSci, eventEng, eventTac, eventSci,
+                eventCritRate, targetCritChance, duration);
     }
 
+    /**
+     * Returns a copy with the base Tac requirement replaced.
+     *
+     * @param tac new base tactical requirement
+     * @return updated immutable Assignment
+     */
+    public Assignment withRequiredTac(int tac) {
+        return new Assignment(
+                requiredEng, tac, requiredSci, eventEng, eventTac, eventSci,
+                eventCritRate, targetCritChance, duration);
+    }
+
+    /**
+     * Returns a copy with the base Sci requirement replaced.
+     *
+     * @param sci new base science requirement
+     * @return updated immutable Assignment
+     */
+    public Assignment withRequiredSci(int sci) {
+        return new Assignment(
+                requiredEng, requiredTac, sci, eventEng, eventTac, eventSci,
+                eventCritRate, targetCritChance, duration);
+    }
+
+    /**
+     * Returns a copy with the Event Eng modifier replaced.
+     *
+     * @param eng new Event engineering modifier
+     * @return updated immutable Assignment
+     */
+    public Assignment withEventEng(int eng) {
+        return new Assignment(
+                requiredEng, requiredTac, requiredSci, eng, eventTac, eventSci,
+                eventCritRate, targetCritChance, duration);
+    }
+
+    /**
+     * Returns a copy with the Event Tac modifier replaced.
+     *
+     * @param tac new Event tactical modifier
+     * @return updated immutable Assignment
+     */
+    public Assignment withEventTac(int tac) {
+        return new Assignment(
+                requiredEng, requiredTac, requiredSci, eventEng, tac, eventSci,
+                eventCritRate, targetCritChance, duration);
+    }
+
+    /**
+     * Returns a copy with the Event Sci modifier replaced.
+     *
+     * @param sci new Event science modifier
+     * @return updated immutable Assignment
+     */
+    public Assignment withEventSci(int sci) {
+        return new Assignment(
+                requiredEng, requiredTac, requiredSci, eventEng, eventTac, sci,
+                eventCritRate, targetCritChance, duration);
+    }
+
+    /**
+     * Returns a copy with the Event critical rating modifier replaced.
+     *
+     * @param critRate new Event critical rating modifier
+     * @return updated immutable Assignment
+     */
+    public Assignment withEventCritRate(int critRate) {
+        return new Assignment(
+                requiredEng, requiredTac, requiredSci, eventEng, eventTac, eventSci,
+                critRate, targetCritChance, duration);
+    }
+
+    /**
+     * Returns a copy with the target critical chance replaced.
+     *
+     * @param chance new target critical chance percentage
+     * @return updated immutable Assignment
+     */
+    public Assignment withTargetCritChance(int chance) {
+        return new Assignment(
+                requiredEng, requiredTac, requiredSci, eventEng, eventTac, eventSci,
+                eventCritRate, chance, duration);
+    }
+
+    /**
+     * Returns a copy with the duration replaced.
+     *
+     * @param newDuration new duration in minutes
+     * @return updated immutable Assignment
+     */
+    public Assignment withDuration(int newDuration) {
+        return new Assignment(
+                requiredEng, requiredTac, requiredSci, eventEng, eventTac, eventSci,
+                eventCritRate, targetCritChance, newDuration);
+    }
 }

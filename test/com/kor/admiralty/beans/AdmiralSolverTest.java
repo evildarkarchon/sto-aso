@@ -58,17 +58,16 @@ class AdmiralSolverTest {
     }
 
     /**
-     * Sets the canonical Assignment requirements used by Solver behavior tests.
+     * Sets the canonical Assignment requirements on one Admiral slot for Solver behavior tests.
      *
-     * @param assignment Assignment to configure
-     * @param eng        required engineering
-     * @param tac        required tactical
-     * @param sci        required science
+     * @param admiral Admiral whose Assignment slot is updated
+     * @param index   Assignment slot index
+     * @param eng     required engineering
+     * @param tac     required tactical
+     * @param sci     required science
      */
-    private static void configureAssignment(Assignment assignment, int eng, int tac, int sci) {
-        assignment.setRequiredEng(eng);
-        assignment.setRequiredTac(tac);
-        assignment.setRequiredSci(sci);
+    private static void configureAssignment(Admiral admiral, int index, int eng, int tac, int sci) {
+        admiral.setAssignment(index, admiral.getAssignment(index).withRequirements(eng, tac, sci, 0));
     }
 
     /**
@@ -112,7 +111,7 @@ class AdmiralSolverTest {
         Ship ship = ship("Planning Ship");
         Admiral admiral = new Admiral(GameData.builder().ships(List.of(ship)).build());
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
-        configureAssignment(admiral.getAssignment(0), 10, 10, 10);
+        configureAssignment(admiral, 0, 10, 10, 10);
         RosterCard rosterCard = admiral.getRoster().getActiveCards().getFirst();
         long planningRevision = admiral.getPlanningRevision();
 
@@ -139,9 +138,7 @@ class AdmiralSolverTest {
         Ship beta = ship("Snapshot Beta", 6, 5, 4);
         Admiral admiral = new Admiral(GameData.builder().ships(List.of(alpha, beta)).build());
         admiral.addReusableShips(List.of(alpha, beta), RosterState.ACTIVE);
-        Assignment assignment = admiral.getAssignment(0);
-        configureAssignment(assignment, 10, 10, 10);
-        assignment.setEventCritRate(3);
+        admiral.setAssignment(0, Assignment.empty().withRequirements(10, 10, 10, 0).withEventCritRate(3));
         RosterCard alphaCard = admiral.getRoster().getActiveCards().get(0);
         RosterCard betaCard = admiral.getRoster().getActiveCards().get(1);
         long planningRevision = admiral.getPlanningRevision();
@@ -149,8 +146,7 @@ class AdmiralSolverTest {
         AssignmentSolution solution = admiral.solveAssignments().getFirst().getSolution(0);
         RosterCard[] exposedCards = solution.getRosterCards();
         exposedCards[0] = null;
-        assignment.setRequiredEng(20);
-        assignment.setEventCritRate(9);
+        admiral.setAssignment(0, admiral.getAssignment(0).withRequiredEng(20).withEventCritRate(9));
         admiral.moveReusableCards(List.of(betaCard), RosterState.MAINTENANCE);
 
         assertEquals(planningRevision, solution.getPlanningRevision());
@@ -196,7 +192,7 @@ class AdmiralSolverTest {
         solution.getSolutions()[1] = first;
         List<RosterCard> selectedCards = solution.getRosterCards();
         assertThrows(UnsupportedOperationException.class, selectedCards::clear);
-        admiral.getAssignment(0).setRequiredEng(20);
+        admiral.setAssignment(0, admiral.getAssignment(0).withRequiredEng(20));
         admiral.moveReusableCards(List.of(betaCard), RosterState.MAINTENANCE);
 
         assertNotEquals(planningRevision, admiral.getPlanningRevision());
@@ -222,7 +218,7 @@ class AdmiralSolverTest {
         admiral.adjustOneTimeShipQuantity(sharedShip, 2);
         admiral.setAssignmentCount(3);
         for (int index = 0; index < 3; index++) {
-            configureAssignment(admiral.getAssignment(index), 10, 10, 10);
+            configureAssignment(admiral, index, 10, 10, 10);
         }
 
         CompositeSolution solution = admiral.solveAssignments().stream().findFirst().orElseThrow();
@@ -253,8 +249,8 @@ class AdmiralSolverTest {
         Ship beta = ship("Beta");
         Admiral admiral = new Admiral(GameData.builder().ships(List.of(alpha, beta)).build());
         admiral.addReusableShips(List.of(alpha), RosterState.ACTIVE);
-        configureAssignment(admiral.getAssignment(0), 10, 10, 10);
-        configureAssignment(admiral.getAssignment(1), 10, 10, 10);
+        configureAssignment(admiral, 0, 10, 10, 10);
+        configureAssignment(admiral, 1, 10, 10, 10);
         long previousRevision = solvedRevision(admiral);
 
         admiral.addReusableShips(List.of(beta), RosterState.ACTIVE);
@@ -270,7 +266,7 @@ class AdmiralSolverTest {
         admiral.adjustOneTimeShipQuantity(alpha, 1);
         previousRevision = assertSolutionInvalidated(admiral, previousRevision);
 
-        admiral.getAssignment(0).setRequiredEng(9);
+        admiral.setAssignment(0, admiral.getAssignment(0).withRequiredEng(9));
         previousRevision = assertSolutionInvalidated(admiral, previousRevision);
 
         admiral.setAssignmentCount(2);
@@ -297,7 +293,7 @@ class AdmiralSolverTest {
                 Map.of(ship, 4),
                 true);
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
-        configureAssignment(admiral.getAssignment(0), 10, 10, 10);
+        configureAssignment(admiral, 0, 10, 10, 10);
         long planningRevision = solvedRevision(admiral);
 
         admiral.setName("Renamed Admiral");
@@ -316,7 +312,7 @@ class AdmiralSolverTest {
         Ship exactZulu = ship("Zulu", 10, 10, 10);
         Admiral admiral = new Admiral(GameData.builder().ships(List.of(weakAlpha, exactZulu)).build());
         admiral.addReusableShips(List.of(weakAlpha, exactZulu), RosterState.ACTIVE);
-        configureAssignment(admiral.getAssignment(0), 10, 10, 10);
+        configureAssignment(admiral, 0, 10, 10, 10);
 
         CompositeSolution solution = admiral.solveAssignments().getFirst();
 
@@ -333,7 +329,7 @@ class AdmiralSolverTest {
         Ship zulu = ship("Zulu");
         Admiral admiral = new Admiral(GameData.builder().ships(List.of(alpha, zulu)).build());
         admiral.addReusableShips(List.of(zulu, alpha), RosterState.ACTIVE);
-        configureAssignment(admiral.getAssignment(0), 10, 10, 10);
+        configureAssignment(admiral, 0, 10, 10, 10);
 
         CompositeSolution solution = admiral.solveAssignments().getFirst();
 
@@ -349,7 +345,7 @@ class AdmiralSolverTest {
         Admiral admiral = new Admiral(GameData.builder().ships(List.of(sharedShip)).build());
         admiral.addReusableShips(List.of(sharedShip), RosterState.ACTIVE);
         admiral.adjustOneTimeShipQuantity(sharedShip, 1);
-        configureAssignment(admiral.getAssignment(0), 10, 10, 10);
+        configureAssignment(admiral, 0, 10, 10, 10);
 
         CompositeSolution reusableFirst = admiral.solveAssignments().getFirst();
         admiral.setPrioritizeActive(false);

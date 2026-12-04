@@ -18,8 +18,8 @@ package com.kor.admiralty.ui;
 
 import com.kor.admiralty.Globals;
 import com.kor.admiralty.beans.AdmAssignment;
+import com.kor.admiralty.beans.Assignment;
 import com.kor.admiralty.beans.AssignmentSolution;
-import com.kor.admiralty.beans.AssignmentView;
 import com.kor.admiralty.beans.Event;
 import com.kor.admiralty.beans.RosterCard;
 import com.kor.admiralty.io.GameData;
@@ -54,7 +54,7 @@ public final class AssignmentPanel extends JPanel {
     private static final int MAX_CRITCHANCE = 80;
     @Serial
     private static final long serialVersionUID = -8480574144082649994L;
-    private static final Consumer<AssignmentView> NO_ASSIGNMENT_INTENT = ignored -> {
+    private static final Consumer<Assignment> NO_ASSIGNMENT_INTENT = ignored -> {
         // Unbound editors intentionally discard control events emitted during disposal.
     };
     private final JPanel panel_1;
@@ -96,15 +96,15 @@ public final class AssignmentPanel extends JPanel {
             // Losing focus intentionally leaves the field's selection unchanged.
         }
     };
-    private AssignmentView assignmentView;
+    private Assignment assignment;
     private AssignmentSolution solution;
-    private Consumer<AssignmentView> assignmentIntent = NO_ASSIGNMENT_INTENT;
+    private Consumer<Assignment> assignmentIntent = NO_ASSIGNMENT_INTENT;
     private boolean projectingAssignment;
 
     /**
      * Creates an unbound Assignment editor with explicit lookup and artwork dependencies.
      * The workspace root owns Assignment mutation and subscriptions; it binds an
-     * immutable view and synchronously applies and reprojects accepted edits.
+     * immutable Assignment and synchronously applies and reprojects accepted edits.
      * An editor may be unbound and later rebound to another owner.
      * Construction requires the Swing event thread and rejects off-thread calls
      * before initializing editor controls.
@@ -599,7 +599,7 @@ public final class AssignmentPanel extends JPanel {
                 int tac = selected == null ? 0 : selected.getTac();
                 int sci = selected == null ? 0 : selected.getSci();
                 int duration = selected == null ? 0 : selected.getHours() * 60 + selected.getMinutes();
-                reportAssignmentIntent(assignmentView.withRequirements(eng, tac, sci, duration));
+                reportAssignmentIntent(assignment.withRequirements(eng, tac, sci, duration));
             }
         });
 
@@ -613,7 +613,7 @@ public final class AssignmentPanel extends JPanel {
                 int tac = selected == null ? 0 : selected.getTac();
                 int sci = selected == null ? 0 : selected.getSci();
                 int critRate = selected == null ? 0 : selected.getCritRate();
-                reportAssignmentIntent(assignmentView.withEvent(eng, tac, sci, critRate));
+                reportAssignmentIntent(assignment.withEvent(eng, tac, sci, critRate));
             }
         });
         txtAssignmentEng.addPropertyChangeListener(new PropertyChangeListener() {
@@ -622,7 +622,7 @@ public final class AssignmentPanel extends JPanel {
                     return;
                 }
                 int value = ((Number) txtAssignmentEng.getValue()).intValue();
-                reportAssignmentIntent(assignmentView.withRequiredEng(value));
+                reportAssignmentIntent(assignment.withRequiredEng(value));
             }
         });
         txtEventEng.addPropertyChangeListener(new PropertyChangeListener() {
@@ -631,7 +631,7 @@ public final class AssignmentPanel extends JPanel {
                     return;
                 }
                 int value = ((Number) txtEventEng.getValue()).intValue();
-                reportAssignmentIntent(assignmentView.withEventEng(value));
+                reportAssignmentIntent(assignment.withEventEng(value));
             }
         });
         txtAssignmentTac.addPropertyChangeListener(new PropertyChangeListener() {
@@ -640,7 +640,7 @@ public final class AssignmentPanel extends JPanel {
                     return;
                 }
                 int value = ((Number) txtAssignmentTac.getValue()).intValue();
-                reportAssignmentIntent(assignmentView.withRequiredTac(value));
+                reportAssignmentIntent(assignment.withRequiredTac(value));
             }
         });
         txtEventTac.addPropertyChangeListener(new PropertyChangeListener() {
@@ -649,7 +649,7 @@ public final class AssignmentPanel extends JPanel {
                     return;
                 }
                 int value = ((Number) txtEventTac.getValue()).intValue();
-                reportAssignmentIntent(assignmentView.withEventTac(value));
+                reportAssignmentIntent(assignment.withEventTac(value));
             }
         });
         txtAssignmentSci.addPropertyChangeListener(new PropertyChangeListener() {
@@ -658,7 +658,7 @@ public final class AssignmentPanel extends JPanel {
                     return;
                 }
                 int value = ((Number) txtAssignmentSci.getValue()).intValue();
-                reportAssignmentIntent(assignmentView.withRequiredSci(value));
+                reportAssignmentIntent(assignment.withRequiredSci(value));
             }
         });
         txtEventSci.addPropertyChangeListener(new PropertyChangeListener() {
@@ -667,7 +667,7 @@ public final class AssignmentPanel extends JPanel {
                     return;
                 }
                 int value = ((Number) txtEventSci.getValue()).intValue();
-                reportAssignmentIntent(assignmentView.withEventSci(value));
+                reportAssignmentIntent(assignment.withEventSci(value));
             }
         });
         txtEventCritRating.addPropertyChangeListener(new PropertyChangeListener() {
@@ -676,7 +676,7 @@ public final class AssignmentPanel extends JPanel {
                     return;
                 }
                 int value = ((Number) txtEventCritRating.getValue()).intValue();
-                reportAssignmentIntent(assignmentView.withEventCritRate(value));
+                reportAssignmentIntent(assignment.withEventCritRate(value));
             }
         });
         sliTargetCritChance.addChangeListener(new ChangeListener() {
@@ -684,7 +684,7 @@ public final class AssignmentPanel extends JPanel {
                 if (!acceptsAssignmentIntent() || sliTargetCritChance.getValueIsAdjusting())
                     return;
                 int value = sliTargetCritChance.getValue();
-                reportAssignmentIntent(assignmentView.withTargetCritChance(value));
+                reportAssignmentIntent(assignment.withTargetCritChance(value));
             }
 
         });
@@ -692,42 +692,42 @@ public final class AssignmentPanel extends JPanel {
     }
 
     /**
-     * Returns whether this editor currently renders an immutable Assignment view.
+     * Returns whether this editor currently renders an immutable Assignment.
      */
-    public boolean hasAssignmentView() {
-        return assignmentView != null;
+    public boolean hasAssignment() {
+        return assignment != null;
     }
 
     /**
-     * Renders one immutable Assignment projection and reports later edits through
-     * the supplied intent callback without retaining or subscribing to Assignment.
+     * Renders one immutable Assignment and reports later edits through the
+     * supplied intent callback without retaining or subscribing to Admiral.
      * Edits are delivered synchronously on the Swing event thread; the owner must
      * apply and reproject authoritative state before returning, so successive edits
      * retain earlier changes. Projection itself never reports an edit.
-     * Passing a null view releases the view, callback and retained Solution while
-     * preserving frozen controls; the callback argument is ignored, even if null.
-     * Unbinding is reversible. A null callback for a non-null view fails before
-     * replacing the existing view or callback.
+     * Passing a null Assignment releases the Assignment, callback, and retained
+     * Solution while preserving frozen controls; the callback argument is ignored,
+     * even if null. Unbinding is reversible. A null callback for a non-null
+     * Assignment fails before replacing the existing Assignment or callback.
      * Off-thread calls fail before changing any editor state.
      *
-     * @param view   immutable Assignment state, or {@code null} to unbind
-     * @param intent root-owned synchronous callback receiving complete intended state
-     * @throws NullPointerException  if {@code view} is non-null and {@code intent} is null
+     * @param assignment immutable Assignment state, or {@code null} to unbind
+     * @param intent     root-owned synchronous callback receiving complete intended state
+     * @throws NullPointerException  if {@code assignment} is non-null and {@code intent} is null
      * @throws IllegalStateException if called outside the Swing event thread
      */
-    public void setAssignmentView(AssignmentView view, Consumer<AssignmentView> intent) {
-        Swing.requireEventDispatchThread("project an Assignment view");
-        if (view == null) {
-            assignmentView = null;
+    public void setAssignment(Assignment assignment, Consumer<Assignment> intent) {
+        Swing.requireEventDispatchThread("project an Assignment");
+        if (assignment == null) {
+            this.assignment = null;
             assignmentIntent = NO_ASSIGNMENT_INTENT;
             solution = null;
             return;
         }
-        projectAssignmentView(view, Objects.requireNonNull(intent, "intent"));
+        projectAssignment(assignment, Objects.requireNonNull(intent, "intent"));
     }
 
     /**
-     * Returns whether a bound projection can publish user intent right now.
+     * Returns whether a bound Assignment can publish user intent right now.
      *
      * @throws IllegalStateException if called outside the Swing event thread
      */
@@ -735,49 +735,49 @@ public final class AssignmentPanel extends JPanel {
         Swing.requireEventDispatchThread("handle Assignment interaction");
         // Disposal unbinds before recursively disabling controls; Swing may publish
         // control property events during that disable walk, which must stay local.
-        return assignmentView != null && !projectingAssignment;
+        return assignment != null && !projectingAssignment;
     }
 
     /**
      * Publishes one complete intended Assignment state synchronously to the current
      * owner, which must apply and reproject authoritative state before returning.
      *
-     * @param intendedView complete immutable user-intended state
-     * @throws NullPointerException  if {@code intendedView} is {@code null}
+     * @param intendedAssignment complete immutable user-intended state
+     * @throws NullPointerException  if {@code intendedAssignment} is {@code null}
      * @throws IllegalStateException if called outside the Swing event thread
      */
-    private void reportAssignmentIntent(AssignmentView intendedView) {
+    private void reportAssignmentIntent(Assignment intendedAssignment) {
         Swing.requireEventDispatchThread("report Assignment interaction");
-        assignmentIntent.accept(Objects.requireNonNull(intendedView, "intendedView"));
+        assignmentIntent.accept(Objects.requireNonNull(intendedAssignment, "intendedAssignment"));
     }
 
     /**
-     * Applies one immutable view to Swing controls without echoing user intent.
+     * Applies one immutable Assignment to Swing controls without echoing user intent.
      *
-     * @param view   immutable state to render
-     * @param intent callback that owns later user edits
+     * @param assignment immutable state to render
+     * @param intent     callback that owns later user edits
      * @throws NullPointerException if an argument is {@code null}
      */
-    private void projectAssignmentView(AssignmentView view, Consumer<AssignmentView> intent) {
-        assignmentView = Objects.requireNonNull(view, "view");
+    private void projectAssignment(Assignment assignment, Consumer<Assignment> intent) {
+        this.assignment = Objects.requireNonNull(assignment, "assignment");
         assignmentIntent = Objects.requireNonNull(intent, "intent");
         projectingAssignment = true;
         try {
-            txtAssignmentEng.setValue(view.requiredEng());
-            txtAssignmentTac.setValue(view.requiredTac());
-            txtAssignmentSci.setValue(view.requiredSci());
-            txtEventEng.setValue(view.eventEng());
-            txtEventTac.setValue(view.eventTac());
-            txtEventSci.setValue(view.eventSci());
-            txtEventCritRating.setValue(view.eventCritRate());
-            sliTargetCritChance.setValue(view.targetCritChance());
+            txtAssignmentEng.setValue(assignment.requiredEng());
+            txtAssignmentTac.setValue(assignment.requiredTac());
+            txtAssignmentSci.setValue(assignment.requiredSci());
+            txtEventEng.setValue(assignment.eventEng());
+            txtEventTac.setValue(assignment.eventTac());
+            txtEventSci.setValue(assignment.eventSci());
+            txtEventCritRating.setValue(assignment.eventCritRate());
+            sliTargetCritChance.setValue(assignment.targetCritChance());
         } finally {
             // Projection events are intentionally suppressed only for this synchronous walk.
             projectingAssignment = false;
         }
         if (solution == null) {
-            // Clearing Solutions precedes the owner's new view projection, so refresh
-            // the unslotted totals from that new view before the edit returns.
+            // Clearing Solutions precedes the owner's new Assignment projection, so refresh
+            // the unslotted totals from that new Assignment before the edit returns.
             setAssignmentSolution(null);
         }
     }
@@ -789,19 +789,19 @@ public final class AssignmentPanel extends JPanel {
      *
      * @param solution calculated solution, or null to clear the assigned-card
      *                 presentation
-     * @throws IllegalStateException if no Assignment view is bound or the call is off the Swing event thread
+     * @throws IllegalStateException if no Assignment is bound or the call is off the Swing event thread
      */
     public void setAssignmentSolution(AssignmentSolution solution) {
         Swing.requireEventDispatchThread("project an Assignment Solution");
-        if (assignmentView == null) {
-            throw new IllegalStateException("Cannot project a Solution without an Assignment view");
+        if (assignment == null) {
+            throw new IllegalStateException("Cannot project a Solution without an Assignment");
         }
         if (solution == null) {
-            int aEng = assignmentView.eng();
-            int aTac = assignmentView.tac();
-            int aSci = assignmentView.sci();
-            int aCrit = assignmentView.critRate();
-            int eventCrit = assignmentView.eventCritRate();
+            int aEng = assignment.eng();
+            int aTac = assignment.tac();
+            int aSci = assignment.sci();
+            int aCrit = assignment.critRate();
+            int eventCrit = assignment.eventCritRate();
             String cEng = 0 >= aEng ? ColorPositive : ColorNegative;
             String cTac = 0 >= aTac ? ColorPositive : ColorNegative;
             String cSci = 0 >= aSci ? ColorPositive : ColorNegative;
@@ -814,10 +814,10 @@ public final class AssignmentPanel extends JPanel {
             clearSolutionPresentation();
         } else {
             this.solution = solution;
-            int aEng = assignmentView.eng();
-            int aTac = assignmentView.tac();
-            int aSci = assignmentView.sci();
-            int aCrit = assignmentView.critRate();
+            int aEng = assignment.eng();
+            int aTac = assignment.tac();
+            int aSci = assignment.sci();
+            int aCrit = assignment.critRate();
             int sEng = solution.getEng();
             int sTac = solution.getTac();
             int sSci = solution.getSci();

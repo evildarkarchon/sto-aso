@@ -54,7 +54,7 @@ public class AssignmentSelectionPanel extends JPanel {
     private final Actions actions;
     private final MessageDialog messageDialog;
     protected RosterView rosterView;
-    protected List<AssignmentView> assignmentViews = List.of();
+    protected List<Assignment> assignments = List.of();
     protected List<CompositeSolution> solutions = new ArrayList<CompositeSolution>();
     protected int solutionIndex = -1;
     protected JPanel pnlAssignmentButtons;
@@ -272,25 +272,25 @@ public class AssignmentSelectionPanel extends JPanel {
      *
      * @param view complete immutable workspace projection
      * @throws IllegalArgumentException if fewer than the supported number are supplied
-     * @throws NullPointerException     if {@code view} or an Assignment view is {@code null}
+     * @throws NullPointerException     if {@code view} or an Assignment is {@code null}
      * @throws IllegalStateException    if called outside the Swing event thread
      */
     void render(AdmiralWorkspaceView view) {
         Swing.requireEventDispatchThread("project Assignment workspace state");
         Objects.requireNonNull(view, "view");
-        assignmentViews = view.assignments();
+        assignments = view.assignments();
         rosterView = view.roster();
-        if (assignmentViews.size() < Globals.MAX_ASSIGNMENTS) {
+        if (assignments.size() < Globals.MAX_ASSIGNMENTS) {
             throw new IllegalArgumentException("Expected " + Globals.MAX_ASSIGNMENTS + " Assignment slots");
         }
         for (int i = 0; i < Globals.MAX_ASSIGNMENTS; i++) {
             int assignmentIndex = i;
-            AssignmentView assignmentView = Objects.requireNonNull(
-                    assignmentViews.get(i),
+            Assignment assignment = Objects.requireNonNull(
+                    assignments.get(i),
                     "assignments contains null");
-            pnlAssignments[i].setAssignmentView(
-                    assignmentView,
-                    intendedView -> actions.updateAssignment(assignmentIndex, intendedView));
+            pnlAssignments[i].setAssignment(
+                    assignment,
+                    intendedAssignment -> actions.updateAssignment(assignmentIndex, intendedAssignment));
             pnlAssignments[i].setVisible(i < view.assignmentCount());
             pnlAssignments[i].setEnabled(i < view.assignmentCount());
         }
@@ -336,7 +336,7 @@ public class AssignmentSelectionPanel extends JPanel {
             }
         } else {
             for (AssignmentPanel assignmentPanel : pnlAssignments) {
-                if (assignmentPanel.hasAssignmentView()) {
+                if (assignmentPanel.hasAssignment()) {
                     assignmentPanel.setAssignmentSolution(null);
                 }
             }
@@ -355,7 +355,7 @@ public class AssignmentSelectionPanel extends JPanel {
     }
 
     /**
-     * Clears identity-bearing Solutions, then releases every editor view and
+     * Clears identity-bearing Solutions, then releases every editor Assignment and
      * callback during root disposal. The root detaches its listeners first and
      * disables controls only after unbinding, so synchronous disable events cannot
      * reach a former owner. Repeated disposal is safe.
@@ -365,7 +365,7 @@ public class AssignmentSelectionPanel extends JPanel {
     void dispose() {
         clearSolutions();
         for (AssignmentPanel assignmentPanel : pnlAssignments) {
-            assignmentPanel.setAssignmentView(null, null);
+            assignmentPanel.setAssignment(null, null);
         }
     }
 
@@ -377,7 +377,7 @@ public class AssignmentSelectionPanel extends JPanel {
         /**
          * Applies one complete immutable user-intended Assignment state.
          */
-        void updateAssignment(int assignmentIndex, AssignmentView intendedView);
+        void updateAssignment(int assignmentIndex, Assignment intendedAssignment);
 
         /**
          * Selects how many Assignment slots participate in planning.

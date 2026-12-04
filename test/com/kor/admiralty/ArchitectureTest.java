@@ -29,39 +29,69 @@ import static org.junit.jupiter.api.Assertions.*;
 class ArchitectureTest {
 
     /**
-     * Keeps mutable Assignment retention and binding out of the editor while
-     * allowing the workspace root and real Swing control listeners to own them.
+     * Keeps Assignment a final immutable domain record without UI, Swing, or AWT
+     * imports and rejects any return of the retired AssignmentView type.
+     *
+     * @throws IOException if production sources cannot be scanned
      */
     @Test
-    void assignmentEditorCannotRetainOrDirectlyBindMutableAssignment() {
-        Class<?> editor = com.kor.admiralty.ui.AssignmentPanel.class;
-        Pattern mutableAssignment = Pattern.compile("\\bcom\\.kor\\.admiralty\\.beans\\.Assignment\\b");
-        Stream<String> signatures = Stream.concat(
-                Arrays.stream(editor.getDeclaredFields()).map(field -> field.getGenericType().getTypeName()),
-                Stream.concat(
-                        Arrays.stream(editor.getDeclaredConstructors()).map(constructor -> constructor.toGenericString()),
-                        Arrays.stream(editor.getDeclaredMethods()).map(method -> method.toGenericString())));
-        List<String> mutableBindings = signatures
-                .filter(signature -> mutableAssignment.matcher(signature).find()).toList();
+    void assignmentRemainsAnImmutableDomainRecordAndAssignmentViewIsAbsent() throws IOException {
+        Class<?> assignment = com.kor.admiralty.beans.Assignment.class;
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        Path assignmentSource = sourceRoot.resolve("beans/Assignment.java");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
 
         assertAll(
-                () -> assertEquals(List.of(), mutableBindings, "Only the root may bind mutable Assignment"),
-                () -> assertFalse(java.beans.PropertyChangeListener.class.isAssignableFrom(editor),
-                        "The editor must not be a model property-change listener"));
+                () -> assertTrue(assignment.isRecord(),
+                        "Assignment must remain an immutable record"),
+                () -> assertTrue(Modifier.isFinal(assignment.getModifiers()),
+                        "Assignment must remain final"),
+                () -> assertNoImport(assignmentSource, "com.kor.admiralty.ui"),
+                () -> assertNoImport(assignmentSource, "javax.swing"),
+                () -> assertNoImport(assignmentSource, "java.awt"),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("beans/AssignmentView.java")),
+                        "Retired AssignmentView source must remain deleted"),
+                () -> assertEquals(0, countSourcesDeclaringType(productionSources, "AssignmentView"),
+                        "Retired AssignmentView type must not return"));
     }
 
     /**
-     * Keeps the editor final and limits its declared interface to complete
-     * Assignment and Solution projection plus binding-state inspection.
+     * Keeps Admiral owning fixed Assignment slots atomically without a bulk
+     * list setter or a nested PropertyChangeListener bridge.
+     */
+    @Test
+    void admiralOwnsAssignmentsAtomicallyWithoutBulkSetterOrListenerBridge() {
+        Class<?> admiral = com.kor.admiralty.beans.Admiral.class;
+        List<String> bulkAssignmentSetters = Arrays.stream(admiral.getDeclaredMethods())
+                .filter(method -> "setAssignments".equals(method.getName()))
+                .map(method -> method.toGenericString())
+                .toList();
+        List<String> listenerFields = Arrays.stream(admiral.getDeclaredFields())
+                .filter(field -> java.beans.PropertyChangeListener.class.isAssignableFrom(field.getType()))
+                .map(field -> field.getName())
+                .toList();
+
+        assertAll(
+                () -> assertEquals(List.of(), bulkAssignmentSetters,
+                        "Admiral must not declare retired setAssignments"),
+                () -> assertEquals(List.of(), listenerFields,
+                        "Admiral must not hold a PropertyChangeListener bridge for Assignments"));
+    }
+
+    /**
+     * Keeps the editor final, non-listening, and limited to complete Assignment
+     * and Solution projection plus binding-state inspection.
      */
     @Test
     void assignmentEditorExposesOnlyItsSupportedDeclaredInterface() {
         Class<?> editor = com.kor.admiralty.ui.AssignmentPanel.class;
         List<String> supportedMethods = List.of(
-                "hasAssignmentView",
-                "setAssignmentSolution",
-                "setAssignmentView");
+                "hasAssignment",
+                "setAssignment",
+                "setAssignmentSolution");
         Set<String> retiredMethods = Set.of(
+                "hasAssignmentView",
+                "setAssignmentView",
                 "setShip1",
                 "setShip2",
                 "setShip3",
@@ -88,6 +118,8 @@ class ArchitectureTest {
         assertAll(
                 () -> assertTrue(Modifier.isFinal(editor.getModifiers()),
                         "The Assignment editor must not expose subclass hooks"),
+                () -> assertFalse(java.beans.PropertyChangeListener.class.isAssignableFrom(editor),
+                        "The editor must not be a model property-change listener"),
                 () -> assertEquals(1, Arrays.stream(editor.getDeclaredConstructors())
                         .filter(constructor -> Modifier.isPublic(constructor.getModifiers()))
                         .count(), "The Assignment editor must expose one construction path"),

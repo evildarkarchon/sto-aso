@@ -34,6 +34,7 @@ import java.awt.event.AdjustmentListener;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
+import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.io.File;
 import java.nio.file.Files;
@@ -417,9 +418,7 @@ class AdmiralPanelTest {
         Admiral second = new Admiral(gameData);
         first.addReusableShips(List.of(firstShip), RosterState.ACTIVE);
         second.addReusableShips(List.of(secondShip), RosterState.ACTIVE);
-        first.getAssignment(0).setRequiredEng(10);
-        first.getAssignment(0).setRequiredTac(20);
-        first.getAssignment(0).setRequiredSci(30);
+        first.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
         AdmiralsStore admiralsStore = new AdmiralsStore();
 
         AtomicReference<AdmiralPanel> panelReference = new AtomicReference<AdmiralPanel>();
@@ -523,7 +522,7 @@ class AdmiralPanelTest {
             panel.dispose();
             admiral.setName("Changed After Disposal");
             admiral.addReusableShips(List.of(laterShip), RosterState.ACTIVE);
-            admiral.getAssignment(0).setRequiredEng(77);
+            admiral.setAssignment(0, Assignment.empty().withRequiredEng(77));
         });
 
         assertAll(
@@ -548,7 +547,7 @@ class AdmiralPanelTest {
         GameData gameData = GameData.builder().build();
         TrackingAdmiral admiral = new TrackingAdmiral(gameData);
         admiral.setAssignmentCount(3);
-        admiral.assignmentAt(1).setDuration(120);
+        admiral.setAssignment(1, Assignment.empty().withDuration(120));
         AdmiralsStore admiralsStore = new AdmiralsStore();
         AtomicReference<AdmiralPanel> rootReference = new AtomicReference<AdmiralPanel>();
 
@@ -560,31 +559,31 @@ class AdmiralPanelTest {
                 testArtwork(gameData))));
         AssignmentSelectionPanel assignments = child(rootReference.get(), AssignmentSelectionPanel.class);
         AssignmentPanel editor = assignments.pnlAssignments[1];
-        AssignmentView firstSlot = AssignmentView.from(admiral.assignmentAt(0));
-        AssignmentView lastSlot = AssignmentView.from(admiral.assignmentAt(2));
-        admiral.assignmentLookups = 0;
+        Assignment firstSlot = admiral.getAssignment(0);
+        Assignment lastSlot = admiral.getAssignment(2);
+        admiral.assignmentUpdates = 0;
 
         SwingUtilities.invokeAndWait(() -> {
             formattedFieldAt(editor, 1, 3).setValue(42);
-            assertEquals(42, admiral.assignmentAt(1).getRequiredEng());
+            assertEquals(42, admiral.getAssignment(1).requiredEng());
             formattedFieldAt(editor, 1, 4).setValue(23);
-            assertEquals(42, admiral.assignmentAt(1).getRequiredEng());
-            assertEquals(23, admiral.assignmentAt(1).getRequiredTac());
+            assertEquals(42, admiral.getAssignment(1).requiredEng());
+            assertEquals(23, admiral.getAssignment(1).requiredTac());
             formattedFieldAt(editor, 1, 5).setValue(14);
             formattedFieldAt(editor, 2, 3).setValue(5);
             formattedFieldAt(editor, 2, 4).setValue(6);
             formattedFieldAt(editor, 2, 5).setValue(7);
             formattedFieldAt(editor, 2, 6).setValue(8);
             child(editor, JSlider.class).setValue(30);
-            assertEquals(new AssignmentView(42, 23, 14, 5, 6, 7, 8, 30, 120),
-                    AssignmentView.from(admiral.assignmentAt(1)));
+            assertEquals(new Assignment(42, 23, 14, 5, 6, 7, 8, 30, 120),
+                    admiral.getAssignment(1));
             assertEquals(42, ((Number) formattedFieldAt(editor, 1, 3).getValue()).intValue());
         });
 
         assertAll(
-                () -> assertEquals(8, admiral.assignmentLookups),
-                () -> assertEquals(firstSlot, AssignmentView.from(admiral.assignmentAt(0))),
-                () -> assertEquals(lastSlot, AssignmentView.from(admiral.assignmentAt(2))));
+                () -> assertEquals(8, admiral.assignmentUpdates),
+                () -> assertEquals(firstSlot, admiral.getAssignment(0)),
+                () -> assertEquals(lastSlot, admiral.getAssignment(2)));
     }
 
     /**
@@ -599,16 +598,14 @@ class AdmiralPanelTest {
         GameData gameData = GameData.builder().ships(List.of(plannedShip)).build();
         TrackingAdmiral admiral = new TrackingAdmiral(gameData);
         admiral.addReusableShips(List.of(plannedShip), RosterState.ACTIVE);
-        admiral.assignmentAt(0).setRequiredEng(10);
-        admiral.assignmentAt(0).setRequiredTac(20);
-        admiral.assignmentAt(0).setRequiredSci(30);
+        admiral.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
         AdmiralPanel root = createRootOnEventThread(admiral, gameData, new AdmiralsStore(),
                 testArtwork(gameData), ShipRosterPanel.RosterFileDialog.swing(),
                 new RecordingAssignmentMessageDialog(), RosterSelectionDialog.swing());
         AssignmentSelectionPanel assignments = child(root, AssignmentSelectionPanel.class);
         AssignmentPanel editor = assignments.pnlAssignments[0];
         JFormattedTextField engineering = formattedFieldAt(editor, 1, 3);
-        AssignmentView before = AssignmentView.from(admiral.assignmentAt(0));
+        Assignment before = admiral.getAssignment(0);
         AtomicInteger disableEvents = new AtomicInteger();
 
         SwingUtilities.invokeAndWait(() -> {
@@ -622,11 +619,11 @@ class AdmiralPanelTest {
                     assertEquals(1, admiral.rosterListenerRemoves);
                     assertTrue(assignments.solutions.isEmpty());
                     for (AssignmentPanel retainedEditor : assignments.pnlAssignments) {
-                        assertFalse(retainedEditor.hasAssignmentView());
+                        assertFalse(retainedEditor.hasAssignment());
                     }
                     // A disable notification can synchronously fire value events before dispose returns.
                     engineering.setValue(99);
-                    assertEquals(before, AssignmentView.from(admiral.assignmentAt(0)));
+                    assertEquals(before, admiral.getAssignment(0));
                 }
             });
             root.dispose();
@@ -635,11 +632,11 @@ class AdmiralPanelTest {
             assertFalse(engineering.isEnabled());
             assertFalse(hasLabel(editor, plannedShip.getDisplayName()));
             for (AssignmentPanel retainedEditor : assignments.pnlAssignments) {
-                assertFalse(retainedEditor.hasAssignmentView());
+                assertFalse(retainedEditor.hasAssignment());
             }
             engineering.setValue(88);
             child(editor, JSlider.class).setValue(40);
-            assertEquals(before, AssignmentView.from(admiral.assignmentAt(0)));
+            assertEquals(before, admiral.getAssignment(0));
             assertEquals(1, admiral.propertyListenerRemoves);
             assertEquals(1, admiral.rosterListenerRemoves);
         });
@@ -813,12 +810,8 @@ class AdmiralPanelTest {
         Admiral second = new Admiral(gameData);
         first.addReusableShips(List.of(firstShip), RosterState.ACTIVE);
         second.addReusableShips(List.of(secondShip), RosterState.ACTIVE);
-        first.getAssignment(0).setRequiredEng(30);
-        first.getAssignment(0).setRequiredTac(20);
-        first.getAssignment(0).setRequiredSci(10);
-        second.getAssignment(0).setRequiredEng(10);
-        second.getAssignment(0).setRequiredTac(20);
-        second.getAssignment(0).setRequiredSci(30);
+        first.setAssignment(0, Assignment.empty().withRequirements(30, 20, 10, 0));
+        second.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
         AdmiralsStore admiralsStore = new AdmiralsStore();
         AtomicReference<AdmiralPanel> firstRootReference = new AtomicReference<AdmiralPanel>();
         AtomicReference<AdmiralPanel> secondRootReference = new AtomicReference<AdmiralPanel>();
@@ -854,8 +847,8 @@ class AdmiralPanelTest {
             buttonWithDescription(secondAssignments, DescPlanAssignments).doClick();
 
             assertAll(
-                    () -> assertEquals(99, first.getAssignment(0).getRequiredEng()),
-                    () -> assertEquals(10, second.getAssignment(0).getRequiredEng()),
+                    () -> assertEquals(99, first.getAssignment(0).requiredEng()),
+                    () -> assertEquals(10, second.getAssignment(0).requiredEng()),
                     () -> assertTrue(hasLabel(firstAssignments.pnlAssignments[0], firstShip.getDisplayName())),
                     () -> assertFalse(hasLabel(firstAssignments.pnlAssignments[0], secondShip.getDisplayName())),
                     () -> assertTrue(hasLabel(secondAssignments.pnlAssignments[0], secondShip.getDisplayName())),
@@ -912,7 +905,7 @@ class AdmiralPanelTest {
 
         SwingUtilities.invokeAndWait(() -> {
             admiral.setFaction(com.kor.admiralty.enums.PlayerFaction.Klingon);
-            admiral.getAssignment(0).setRequiredEng(55);
+            admiral.setAssignment(0, Assignment.empty().withRequiredEng(55));
             assertEquals(55, ((Number) requiredEng.getValue()).intValue());
             Component rendered = renderCard(rosterList(roster, 0), rosterList(roster, 0).getModel().getElementAt(0));
             assertTrue(SwingUtilities.isEventDispatchThread());
@@ -993,9 +986,7 @@ class AdmiralPanelTest {
         admiral.adjustOneTimeShipQuantity(ship, 2);
         // Keep One-Time cards eligible while selecting the reusable card for the artwork slot.
         admiral.setPrioritizeActive(true);
-        admiral.getAssignment(0).setRequiredEng(10);
-        admiral.getAssignment(0).setRequiredTac(20);
-        admiral.getAssignment(0).setRequiredSci(30);
+        admiral.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
         AtomicReference<Consumer<BufferedImage>> completion = new AtomicReference<>();
         CountDownLatch requested = new CountDownLatch(1);
 
@@ -1027,7 +1018,7 @@ class AdmiralPanelTest {
             RosterView rosterBefore = admiral.getRoster();
             RosterCard reusable = rosterBefore.getActiveCards().getFirst();
             RosterCard oneTimeCard = rosterBefore.getOneTimeCards().getFirst();
-            AssignmentView assignmentBefore = AssignmentView.from(admiral.getAssignment(0));
+            Assignment assignmentBefore = admiral.getAssignment(0);
             int specificPixelBefore = ((BufferedImage) specific.getImage()).getRGB(32, 32);
             int genericPixelBefore = ((BufferedImage) generic.getImage()).getRGB(32, 32);
             ListModel<RosterCard> reusableModel = reusableList.getModel();
@@ -1085,7 +1076,7 @@ class AdmiralPanelTest {
                 assertSame(reusable, reusableList.getSelectedValue());
                 assertSame(oneTimeCard, oneTimeList.getSelectedValue());
                 assertEquals(2, admiral.getRoster().getOneTimeQuantity(ship));
-                assertEquals(assignmentBefore, AssignmentView.from(admiral.getAssignment(0)));
+                assertEquals(assignmentBefore, admiral.getAssignment(0));
                 assertEquals(solutionsBefore, assignments.solutions);
                 assertSame(solutionBefore, assignments.solutions.getFirst());
                 assertEquals(solutionIndexBefore, assignments.solutionIndex);
@@ -1121,11 +1112,25 @@ class AdmiralPanelTest {
         AdmiralPanel panel = panelReference.get();
         AssignmentSelectionPanel assignments = child(panel, AssignmentSelectionPanel.class);
         AssignmentPanel firstAssignment = assignments.pnlAssignments[0];
+        List<PropertyChangeEvent> assignmentEvents = new ArrayList<>();
+        admiral.addPropertyChangeListener(event -> {
+            if (Admiral.PROP_ASSIGNMENTS.equals(event.getPropertyName())) {
+                assignmentEvents.add(event);
+            }
+        });
 
         SwingUtilities.invokeAndWait(() -> {
             comboContaining(firstAssignment, assignmentChoice).setSelectedItem(assignmentChoice);
+            assertEquals(1, assignmentEvents.size(),
+                    "Selecting a multi-field Assignment must fire exactly one PROP_ASSIGNMENTS event");
+
             comboContaining(firstAssignment, eventChoice).setSelectedItem(eventChoice);
+            assertEquals(2, assignmentEvents.size(),
+                    "Selecting a multi-field Event must fire exactly one PROP_ASSIGNMENTS event");
+
             formattedFieldAt(firstAssignment, 1, 3).setValue(77);
+            assertEquals(3, assignmentEvents.size(),
+                    "A manual field edit must fire exactly one PROP_ASSIGNMENTS event");
 
             for (AbstractButton button : components(assignments, AbstractButton.class)) {
                 Action action = button.getAction();
@@ -1138,13 +1143,16 @@ class AdmiralPanelTest {
         });
 
         assertAll(
-                () -> assertEquals(77, admiral.getAssignment(0).getRequiredEng()),
-                () -> assertEquals(assignmentChoice.getTac(), admiral.getAssignment(0).getRequiredTac()),
-                () -> assertEquals(assignmentChoice.getSci(), admiral.getAssignment(0).getRequiredSci()),
-                () -> assertEquals(eventChoice.getEng(), admiral.getAssignment(0).getEventEng()),
-                () -> assertEquals(eventChoice.getTac(), admiral.getAssignment(0).getEventTac()),
-                () -> assertEquals(eventChoice.getSci(), admiral.getAssignment(0).getEventSci()),
-                () -> assertEquals(eventChoice.getCritRate(), admiral.getAssignment(0).getEventCritRate()),
+                () -> assertEquals(77, admiral.getAssignment(0).requiredEng()),
+                () -> assertEquals(assignmentChoice.getTac(), admiral.getAssignment(0).requiredTac()),
+                () -> assertEquals(assignmentChoice.getSci(), admiral.getAssignment(0).requiredSci()),
+                () -> assertEquals(
+                        assignmentChoice.getHours() * 60 + assignmentChoice.getMinutes(),
+                        admiral.getAssignment(0).duration()),
+                () -> assertEquals(eventChoice.getEng(), admiral.getAssignment(0).eventEng()),
+                () -> assertEquals(eventChoice.getTac(), admiral.getAssignment(0).eventTac()),
+                () -> assertEquals(eventChoice.getSci(), admiral.getAssignment(0).eventSci()),
+                () -> assertEquals(eventChoice.getCritRate(), admiral.getAssignment(0).eventCritRate()),
                 () -> assertEquals(3, admiral.getAssignmentCount()),
                 () -> assertTrue(assignments.pnlAssignments[0].isVisible()),
                 () -> assertTrue(assignments.pnlAssignments[1].isVisible()),
@@ -1178,7 +1186,7 @@ class AdmiralPanelTest {
             formattedFieldAt(editor, 1, 5).setValue(50);
             comboContaining(editor, eventChoice).setSelectedItem(eventChoice);
             child(editor, JSlider.class).setValue(20);
-            assertEquals(20, admiral.getAssignment(0).getTargetCritChance());
+            assertEquals(20, admiral.getAssignment(0).targetCritChance());
             buttonWithDescription(assignments, DescPlanAssignments).doClick();
 
             // The fixture Ship exactly meets all three requirements; the Event supplies all five CRIT.
@@ -1245,9 +1253,7 @@ class AdmiralPanelTest {
         Admiral admiral = new Admiral(gameData);
         admiral.addReusableShips(List.of(firstShip, secondShip, thirdShip), RosterState.ACTIVE);
         for (int index = 0; index < 3; index++) {
-            admiral.getAssignment(index).setRequiredEng(10);
-            admiral.getAssignment(index).setRequiredTac(20);
-            admiral.getAssignment(index).setRequiredSci(30);
+            admiral.setAssignment(index, Assignment.empty().withRequirements(10, 20, 30, 0));
         }
         AdmiralsStore admiralsStore = new AdmiralsStore();
         RecordingAssignmentMessageDialog messageDialog = new RecordingAssignmentMessageDialog();
@@ -1349,11 +1355,11 @@ class AdmiralPanelTest {
         Admiral admiral = new Admiral(gameData);
         admiral.addReusableShips(List.of(firstShip, secondShip, thirdShip), RosterState.ACTIVE);
         admiral.setAssignmentCount(2);
-        AssignmentView active = new AssignmentView(10, 20, 30, 1, 2, 3, 4, 20, 60);
-        AssignmentView inactive = new AssignmentView(71, 72, 73, 7, 8, 9, 10, 30, 120);
-        admiral.getAssignment(0).apply(active);
-        admiral.getAssignment(1).apply(active);
-        admiral.getAssignment(2).apply(inactive);
+        Assignment active = new Assignment(10, 20, 30, 1, 2, 3, 4, 20, 60);
+        Assignment inactive = new Assignment(71, 72, 73, 7, 8, 9, 10, 30, 120);
+        admiral.setAssignment(0, active);
+        admiral.setAssignment(1, active);
+        admiral.setAssignment(2, inactive);
         AdmiralPanel root = createRootOnEventThread(
                 admiral,
                 gameData,
@@ -1363,7 +1369,13 @@ class AdmiralPanelTest {
                 new RecordingAssignmentMessageDialog(),
                 RosterSelectionDialog.swing());
         AssignmentSelectionPanel assignments = child(root, AssignmentSelectionPanel.class);
-        AssignmentView cleared = new AssignmentView(0, 0, 0, 0, 0, 0, 0, 0, 0);
+        Assignment cleared = Assignment.empty();
+        List<PropertyChangeEvent> assignmentEvents = new ArrayList<>();
+        admiral.addPropertyChangeListener(event -> {
+            if (Admiral.PROP_ASSIGNMENTS.equals(event.getPropertyName())) {
+                assignmentEvents.add(event);
+            }
+        });
 
         SwingUtilities.invokeAndWait(() -> {
             buttonWithDescription(assignments, DescPlanAssignments).doClick();
@@ -1372,9 +1384,13 @@ class AdmiralPanelTest {
             buttonWithDescription(assignments, DescClearAssignments).doClick();
 
             assertAll(
-                    () -> assertEquals(cleared, AssignmentView.from(admiral.getAssignment(0))),
-                    () -> assertEquals(cleared, AssignmentView.from(admiral.getAssignment(1))),
-                    () -> assertEquals(inactive, AssignmentView.from(admiral.getAssignment(2))),
+                    () -> assertEquals(1, assignmentEvents.size(),
+                            "Clearing active Assignments must fire exactly one PROP_ASSIGNMENTS event"),
+                    () -> assertEquals(List.of(active, active, inactive), assignmentEvents.getFirst().getOldValue()),
+                    () -> assertEquals(List.of(cleared, cleared, inactive), assignmentEvents.getFirst().getNewValue()),
+                    () -> assertEquals(cleared, admiral.getAssignment(0)),
+                    () -> assertEquals(cleared, admiral.getAssignment(1)),
+                    () -> assertEquals(inactive, admiral.getAssignment(2)),
                     () -> assertTrue(assignments.solutions.isEmpty()),
                     () -> assertEquals(-1, assignments.solutionIndex),
                     () -> assertEquals(0, ((Number) formattedFieldAt(
@@ -1385,6 +1401,10 @@ class AdmiralPanelTest {
                             assignments.pnlAssignments[2], 1, 3).getValue()).intValue()),
                     () -> assertFalse(hasLabel(assignments.pnlAssignments[0], firstShip.getDisplayName())),
                     () -> assertFalse(hasLabel(assignments.pnlAssignments[1], secondShip.getDisplayName())));
+
+            buttonWithDescription(assignments, DescClearAssignments).doClick();
+            assertEquals(1, assignmentEvents.size(),
+                    "Clearing already-empty active Assignments must not fire PROP_ASSIGNMENTS");
         });
     }
 
@@ -1635,9 +1655,7 @@ class AdmiralPanelTest {
         admiral.addReusableShips(List.of(sharedShip), RosterState.ACTIVE);
         admiral.adjustOneTimeShipQuantity(sharedShip, 1);
         admiral.setPrioritizeActive(false);
-        admiral.getAssignment(0).setRequiredEng(10);
-        admiral.getAssignment(0).setRequiredTac(20);
-        admiral.getAssignment(0).setRequiredSci(30);
+        admiral.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
         double expectedBestScore = admiral.solveAssignments().getFirst().getScore();
         AdmiralsStore admiralsStore = new AdmiralsStore();
 
@@ -2000,7 +2018,7 @@ class AdmiralPanelTest {
         private int propertyListenerRemoves;
         private int rosterListenerAdds;
         private int rosterListenerRemoves;
-        private int assignmentLookups;
+        private int assignmentUpdates;
 
         /**
          * Creates a listener-observable Admiral over the supplied reference data.
@@ -2046,19 +2064,12 @@ class AdmiralPanelTest {
         }
 
         /**
-         * Records one root lookup of an Assignment receiving reported user intent.
+         * Records one root Assignment replacement carrying reported user intent.
          */
         @Override
-        public Assignment getAssignment(int index) {
-            assignmentLookups++;
-            return super.getAssignment(index);
-        }
-
-        /**
-         * Returns an Assignment for assertions without affecting intent lookup counts.
-         */
-        private Assignment assignmentAt(int index) {
-            return super.getAssignment(index);
+        public void setAssignment(int index, Assignment assignment) {
+            assignmentUpdates++;
+            super.setAssignment(index, assignment);
         }
     }
 }

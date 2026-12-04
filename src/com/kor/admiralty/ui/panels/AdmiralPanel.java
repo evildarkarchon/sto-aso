@@ -382,15 +382,12 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
      * @return complete fixed-Admiral display state
      */
     private AdmiralWorkspaceView createWorkspaceView(RosterView roster) {
-        List<AssignmentView> assignments = admiral.getAssignments().stream()
-                .map(AssignmentView::from)
-                .toList();
         return new AdmiralWorkspaceView(
                 admiral.getName(),
                 admiral.getFaction(),
                 admiral.getPrioritizeActive(),
                 admiral.getAssignmentCount(),
-                assignments,
+                admiral.getAssignments(),
                 roster);
     }
 
@@ -535,10 +532,9 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
         return new AssignmentSelectionPanel.Actions() {
 
             @Override
-            public void updateAssignment(int assignmentIndex, AssignmentView intendedView) {
+            public void updateAssignment(int assignmentIndex, Assignment intendedAssignment) {
                 if (acceptsUserIntent()) {
-                    Assignment assignment = admiral.getAssignment(assignmentIndex);
-                    assignment.apply(intendedView);
+                    admiral.setAssignment(assignmentIndex, intendedAssignment);
                 }
             }
 
@@ -556,12 +552,8 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
 
             @Override
             public void clearAssignments() {
-                if (!acceptsUserIntent()) {
-                    return;
-                }
-                int count = admiral.getAssignmentCount();
-                for (int index = 0; index < count; index++) {
-                    admiral.getAssignment(index).clear();
+                if (acceptsUserIntent()) {
+                    admiral.clearActiveAssignments();
                 }
             }
 

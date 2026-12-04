@@ -5,7 +5,7 @@
 package com.kor.admiralty.ui;
 
 import com.kor.admiralty.beans.Admiral;
-import com.kor.admiralty.beans.AssignmentView;
+import com.kor.admiralty.beans.Assignment;
 import com.kor.admiralty.beans.RosterState;
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
@@ -228,10 +228,10 @@ public final class ShipArtworkVisualBaseline {
             surfaces.put("ship-usage", views.shipUsage(List.of(
                     new ShipUsageRow(cruiser, 12, true, true), new ShipUsageRow(warbird, 7, false, false))));
 
-            AssignmentView assignment = new AssignmentView(150, 150, 150, 0, 0, 0, 0, 80, 120);
-            admiral.getAssignment(0).apply(assignment);
+            Assignment assignment = new Assignment(150, 150, 150, 0, 0, 0, 0, 80, 120);
+            admiral.setAssignment(0, assignment);
             AssignmentPanel solution = new AssignmentPanel(data, artwork);
-            solution.setAssignmentView(assignment, ignored -> {
+            solution.setAssignment(assignment, ignored -> {
                 // A baseline only projects state; no interactive editor changes are persisted.
             });
             solution.setAssignmentSolution(admiral.solveAssignments().getFirst().getSolution(0));

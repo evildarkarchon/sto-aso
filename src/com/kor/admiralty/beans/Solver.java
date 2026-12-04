@@ -39,7 +39,8 @@ final class Solver {
      * @return best composite Solutions with exact selected card identities attached
      * @throws IllegalArgumentException if more than three Assignments are supplied,
      *                                  the revision is negative, or a card identity repeats
-     * @throws NullPointerException     if an input list or one of its cards is null
+     * @throws NullPointerException     if an input list, an Assignment, or one of
+     *                                  its cards is null
      */
     static List<CompositeSolution> solve(
             List<Assignment> assignments,
@@ -54,6 +55,10 @@ final class Solver {
         if (planningRevision < 0L) {
             throw new IllegalArgumentException("Planning revision must be non-negative");
         }
+        List<Assignment> validatedAssignments = new ArrayList<Assignment>(assignments.size());
+        for (Assignment assignment : assignments) {
+            validatedAssignments.add(Objects.requireNonNull(assignment, "assignments contains null"));
+        }
         List<Ship> ships = new ArrayList<Ship>(rosterCards.size());
         Set<RosterCardId> cardIds = new HashSet<RosterCardId>();
         for (RosterCard rosterCard : rosterCards) {
@@ -66,7 +71,7 @@ final class Solver {
             ships.add(rosterCard.getShip());
         }
         List<CompositeCandidate> candidates = solveCanonicalShips(
-                assignments,
+                validatedAssignments,
                 ships,
                 numSolutions,
                 planningRevision);
@@ -333,11 +338,11 @@ final class Solver {
             sci += ship3.getSci();
         }
 
-        int eventCritRate = assignment.getEventCritRate();
-        int assignmentEng = effects.ignoreEventEng() ? assignment.getRequiredEng() : assignment.eng();
-        int assignmentTac = effects.ignoreEventTac() ? assignment.getRequiredTac() : assignment.tac();
-        int assignmentSci = effects.ignoreEventSci() ? assignment.getRequiredSci() : assignment.sci();
-        int assignmentCritRate = assignment.getTargetCritRate();
+        int eventCritRate = assignment.eventCritRate();
+        int assignmentEng = effects.ignoreEventEng() ? assignment.requiredEng() : assignment.eng();
+        int assignmentTac = effects.ignoreEventTac() ? assignment.requiredTac() : assignment.tac();
+        int assignmentSci = effects.ignoreEventSci() ? assignment.requiredSci() : assignment.sci();
+        int assignmentCritRate = assignment.critRate();
         int engDifference = eng - assignmentEng;
         int tacDifference = tac - assignmentTac;
         int sciDifference = sci - assignmentSci;
