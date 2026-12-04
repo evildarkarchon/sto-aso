@@ -6,6 +6,7 @@ package com.kor.admiralty.ui.artwork;
 
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
+import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
 import org.junit.jupiter.api.Test;
@@ -199,7 +200,7 @@ class ShipArtworkHttpTest {
     /** Creates canonical facts with no bundled image. */
     private static Ship ship() {
         return new ShipImpl(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
-                "http fixture", 0, 0, 0, RuleType.All.rewardBonus(0), "");
+                "http fixture", 0, 0, 0, SpecialAbility.none(), "");
     }
 
     private static InputStream resource(String name) {

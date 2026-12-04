@@ -73,7 +73,7 @@ class AdmiralsStoreTest {
                 50,
                 50,
                 50,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "");
     }
 

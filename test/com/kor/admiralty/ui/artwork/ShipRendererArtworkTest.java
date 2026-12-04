@@ -9,9 +9,9 @@ import com.kor.admiralty.beans.RosterCard;
 import com.kor.admiralty.beans.RosterState;
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
+import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
-import com.kor.admiralty.enums.RuleType;
 import com.kor.admiralty.enums.ShipFaction;
 import com.kor.admiralty.enums.Tier;
 import com.kor.admiralty.io.GameData;
@@ -47,7 +47,7 @@ class ShipRendererArtworkTest {
     void shipCardsChooseNamedPresentationFromCanonicalRosterState() throws Exception {
         Ship ship = new ShipImpl(ShipFaction.Federation, Tier.Tier6, Rarity.Epic,
                 Role.Eng, "Renderer Artwork Probe", 10, 20, 30,
-                RuleType.All.rewardBonus(0), "");
+                SpecialAbility.none(), "");
         GameData data = GameData.builder().ships(List.of(ship)).build();
         Admiral admiral = new Admiral(data);
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);

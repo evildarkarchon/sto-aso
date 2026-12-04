@@ -100,7 +100,7 @@ class AdmiralSolverTest {
                 eng,
                 tac,
                 sci,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "");
     }
 

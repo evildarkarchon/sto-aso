@@ -6,6 +6,7 @@ package com.kor.admiralty.ui.artwork;
 
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
+import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
 import org.junit.jupiter.api.Test;
@@ -29,7 +30,7 @@ class ShipArtworkTimingTest {
     private final List<Consumer<BufferedImage>> requests = new ArrayList<>();
     private final List<Ship> ships = java.util.stream.IntStream.range(0, 40)
             .mapToObj(i -> (Ship) new ShipImpl(ShipFaction.Federation, Tier.Tier1, Rarity.Common,
-                    Role.None, "Timing Ship " + i, 0, 0, 0, RuleType.All.rewardBonus(0), "")).toList();
+                    Role.None, "Timing Ship " + i, 0, 0, 0, SpecialAbility.none(), "")).toList();
 
     /** Each success resets the quiet period; reopening before close observes the completed save. */
     @Test

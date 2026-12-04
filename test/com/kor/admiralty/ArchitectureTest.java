@@ -816,6 +816,74 @@ class ArchitectureTest {
     }
 
     /**
+     * Verifies the retired Special Ability packages, compatibility parser types,
+     * and function-string helper cannot return to production sources.
+     *
+     * @throws IOException if production sources cannot be scanned
+     */
+    @Test
+    void retiredSpecialAbilityPackagesAndTypesRemainAbsent() throws IOException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
+        String stringsSource = Files.readString(sourceRoot.resolve("ui/resources/Strings.java"));
+
+        assertAll(
+                () -> assertFalse(Files.exists(sourceRoot.resolve("rules"))),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("rewards"))),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("io/ruleparser"))),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("beans/ScoringEffects.java"))),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("enums/RuleType.java"))),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("io/SpecialAbilityParser.java"))),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("io/SpecialAbilityParser2.java"))),
+                () -> assertEquals(0, countSourcesDeclaringType(productionSources, "ScoringEffects")),
+                () -> assertEquals(0, countSourcesDeclaringType(productionSources, "RuleType")),
+                () -> assertEquals(0, countSourcesDeclaringType(productionSources, "SpecialAbilityParser")),
+                () -> assertEquals(0, countSourcesDeclaringType(productionSources, "SpecialAbilityParser2")),
+                () -> assertFalse(stringsSource.contains("toFunctionString(")));
+    }
+
+    /**
+     * Keeps SpecialAbility a final, non-Comparable domain value with its exact
+     * public seam and no UI, Swing, or AWT imports.
+     *
+     * @throws IOException if the SpecialAbility source cannot be scanned
+     */
+    @Test
+    void specialAbilityRemainsAClosedDomainValueWithoutUiImports() throws IOException {
+        Class<?> ability = com.kor.admiralty.beans.SpecialAbility.class;
+        Path abilitySource = Path.of("src", "com", "kor", "admiralty", "beans", "SpecialAbility.java");
+        List<String> declaredPublicMethods = Arrays.stream(ability.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic() && Modifier.isPublic(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> expectedPublicMethods = List.of(
+                "description",
+                "equals",
+                "hashCode",
+                "none",
+                "parse",
+                "parseStatus",
+                "parseStrict",
+                "toString");
+
+        assertAll(
+                () -> assertTrue(Modifier.isFinal(ability.getModifiers()),
+                        "SpecialAbility must be final"),
+                () -> assertFalse(Comparable.class.isAssignableFrom(ability),
+                        "SpecialAbility must not implement Comparable"),
+                () -> assertTrue(Arrays.stream(ability.getDeclaredConstructors())
+                                .noneMatch(constructor -> Modifier.isPublic(constructor.getModifiers())
+                                        || Modifier.isProtected(constructor.getModifiers())),
+                        "SpecialAbility must only be constructed through factory methods"),
+                () -> assertEquals(expectedPublicMethods, declaredPublicMethods,
+                        "Unexpected public SpecialAbility API"),
+                () -> assertNoImport(abilitySource, "com.kor.admiralty.ui"),
+                () -> assertNoImport(abilitySource, "javax.swing"),
+                () -> assertNoImport(abilitySource, "java.awt"));
+    }
+
+    /**
      * Lexical regions relevant to excluding non-code text from simple source
      * dependency discovery.
      */

@@ -6,9 +6,9 @@ package com.kor.admiralty.ui.artwork;
 
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
+import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
-import com.kor.admiralty.enums.RuleType;
 import com.kor.admiralty.enums.ShipFaction;
 import com.kor.admiralty.enums.Tier;
 import com.kor.admiralty.io.GameData;
@@ -355,7 +355,7 @@ class ShipArtworkMigrationTest {
     /** Supplies one canonical Ship with the same source filename as the frozen archive. */
     private static Ship ship(String name, ShipFaction faction, Role role, Rarity rarity) {
         return new ShipImpl(faction, Tier.Tier1, rarity, role,
-                name, 0, 0, 0, RuleType.All.rewardBonus(0), "");
+                name, 0, 0, 0, SpecialAbility.none(), "");
     }
 
     /** Loads packaged composition assets while allowing a test to hide optional source artwork. */

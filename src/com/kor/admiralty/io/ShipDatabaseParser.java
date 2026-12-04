@@ -92,7 +92,7 @@ public class ShipDatabaseParser {
         int eng = Integer.parseInt(record.get("Eng").trim());
         int tac = Integer.parseInt(record.get("Tac").trim());
         int sci = Integer.parseInt(record.get("Sci").trim());
-        SpecialAbility ability = SpecialAbilityParser2.parse(record.get("Bonus").trim());
+        SpecialAbility ability = SpecialAbility.parse(record.get("Bonus"));
         String trait = resolveStarshipTrait(record.get("Trait").trim(), traits);
         return new ShipImpl(faction, tier, rarity, category, name, eng, tac, sci, ability, trait);
     }

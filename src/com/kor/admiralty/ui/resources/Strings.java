@@ -25,18 +25,6 @@ public class Strings {
         return VERSION;
     }
 
-    public static String toFunctionString(Object object) {
-        return toFunctionString(object, "");
-    }
-
-    public static String toFunctionString(Object object, Object params) {
-        return toFunctionString(object.getClass().getSimpleName(), params);
-    }
-
-    public static String toFunctionString(String function, Object params) {
-        return String.format("%s(%s)", function, params.toString());
-    }
-
     public final class Shared {
         public static final String TierSmallCraft = "Small Craft";
         public static final String TierOne = "Tier 1";

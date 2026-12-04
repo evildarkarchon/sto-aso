@@ -10,6 +10,7 @@ import com.kor.admiralty.beans.RosterState;
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.ShipUsageRow;
+import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
@@ -256,7 +257,7 @@ public final class ShipArtworkVisualBaseline {
     /** Creates synthetic Ship facts; the caller selects a bundled or deliberately unbundled name. */
     private static Ship ship(String name, ShipFaction faction, Role role, Rarity rarity, String trait) {
         return new ShipImpl(faction, Tier.Tier6, rarity, role, name, 50, 50, 50,
-                RuleType.All.rewardBonus(0), trait);
+                SpecialAbility.none(), trait);
     }
 
     /** Wraps actual selection content in the production option labels without opening a modal window. */

@@ -9,6 +9,7 @@ import com.kor.admiralty.beans.RosterCard;
 import com.kor.admiralty.beans.RosterState;
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
+import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.ShipDetailsPanel;
@@ -142,7 +143,7 @@ class ShipArtworkFilterLiveTest {
     /** Creates a canonical Ship with a role that one filter control can hide. */
     private static Ship ship(String name, Role role) {
         return new ShipImpl(ShipFaction.Federation, Tier.Tier1, Rarity.Common, role,
-                name, 0, 0, 0, RuleType.All.rewardBonus(0), "");
+                name, 0, 0, 0, SpecialAbility.none(), "");
     }
 
     /** Captures exact visible entry identities in their current list order. */

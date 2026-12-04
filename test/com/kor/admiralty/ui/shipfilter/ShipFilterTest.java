@@ -58,7 +58,7 @@ class ShipFilterTest {
                 10,
                 20,
                 30,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "");
     }
 
@@ -280,7 +280,7 @@ class ShipFilterTest {
                 99,
                 98,
                 97,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "");
         Ship historicalTier = ship(
                 "Historical Tier",
@@ -327,7 +327,7 @@ class ShipFilterTest {
                 99,
                 98,
                 97,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "");
 
         List<Ship> visible = ShipFilters.oneTimeShipsForAdmiral(PlayerFaction.Klingon)
@@ -539,7 +539,7 @@ class ShipFilterTest {
                 99,
                 98,
                 97,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "");
 
         List<Ship> visible = ShipFilters.ships().project(List.of(first, second));

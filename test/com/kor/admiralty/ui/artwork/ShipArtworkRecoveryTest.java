@@ -6,9 +6,9 @@ package com.kor.admiralty.ui.artwork;
 
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
+import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
-import com.kor.admiralty.enums.RuleType;
 import com.kor.admiralty.enums.ShipFaction;
 import com.kor.admiralty.enums.Tier;
 import com.kor.admiralty.io.GameData;
@@ -46,7 +46,7 @@ class ShipArtworkRecoveryTest {
     @TempDir
     Path directory;
     private final Ship ship = new ShipImpl(ShipFaction.Federation, Tier.Tier1, Rarity.Common,
-            Role.None, "Recovery Cruiser", 0, 0, 0, RuleType.All.rewardBonus(0), "");
+            Role.None, "Recovery Cruiser", 0, 0, 0, SpecialAbility.none(), "");
     private final Instant now = Instant.parse("2026-01-01T00:00:00Z");
 
     /** Quarantine preserves evidence before a successful acquisition rebuilds durable artwork. */

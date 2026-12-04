@@ -18,6 +18,7 @@ package com.kor.admiralty.io;
 
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
+import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.enums.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -68,7 +69,7 @@ class GameDataTest {
                 50,
                 50,
                 50,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 trait);
     }
 

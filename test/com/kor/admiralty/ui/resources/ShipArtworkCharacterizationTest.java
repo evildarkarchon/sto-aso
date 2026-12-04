@@ -6,9 +6,9 @@ package com.kor.admiralty.ui.resources;
 
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
+import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
-import com.kor.admiralty.enums.RuleType;
 import com.kor.admiralty.enums.ShipFaction;
 import com.kor.admiralty.enums.Tier;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
@@ -142,7 +142,7 @@ class ShipArtworkCharacterizationTest {
     /** Creates one canonical Ship whose unavailable icon must use the generic fallback. */
     private static Ship ship(String name, ShipFaction faction, Role role, Rarity rarity) {
         return new ShipImpl(faction, Tier.Tier6, rarity, role, name, 0, 0, 0,
-                RuleType.All.rewardBonus(0), "");
+                SpecialAbility.none(), "");
     }
 
     /** Compares one fixed atlas tile without rebuilding its expected composition. */

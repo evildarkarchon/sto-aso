@@ -312,142 +312,55 @@ final class Solver {
         Ship ship1 = index1 >= 0 ? ships.get(index1) : null;
         Ship ship2 = index2 >= 0 ? ships.get(index2) : null;
         Ship ship3 = index3 >= 0 ? ships.get(index3) : null;
-        CalculationState calculation = new CalculationState(assignment.getEventCritRate(),
-                (index1 < 0 ? 0 : 1) + (index2 < 0 ? 0 : 1) + (index3 < 0 ? 0 : 1));
-        // Keep each source's base stats ahead of its pair effects, visiting empty
-        // targets as well as occupied slots before the Assignment-wide phase.
+
+        SpecialAbility.Effects effects = SpecialAbility.evaluate(ship1, ship2, ship3);
+        int eng = effects.bonusEng();
+        int tac = effects.bonusTac();
+        int sci = effects.bonusSci();
         if (ship1 != null) {
-            calculation.addStats(ship1.getEng(), ship1.getTac(), ship1.getSci());
-            SpecialAbility ability = ship1.getSpecialAbility();
-            ability.procShip(calculation, ship1, ship2);
-            ability.procShip(calculation, ship1, ship3);
+            eng += ship1.getEng();
+            tac += ship1.getTac();
+            sci += ship1.getSci();
         }
         if (ship2 != null) {
-            calculation.addStats(ship2.getEng(), ship2.getTac(), ship2.getSci());
-            SpecialAbility ability = ship2.getSpecialAbility();
-            ability.procShip(calculation, ship2, ship1);
-            ability.procShip(calculation, ship2, ship3);
+            eng += ship2.getEng();
+            tac += ship2.getTac();
+            sci += ship2.getSci();
         }
         if (ship3 != null) {
-            calculation.addStats(ship3.getEng(), ship3.getTac(), ship3.getSci());
-            SpecialAbility ability = ship3.getSpecialAbility();
-            ability.procShip(calculation, ship3, ship1);
-            ability.procShip(calculation, ship3, ship2);
-        }
-        if (ship1 != null) {
-            ship1.getSpecialAbility().procAssignment(calculation, assignment);
-        }
-        if (ship2 != null) {
-            ship2.getSpecialAbility().procAssignment(calculation, assignment);
-        }
-        if (ship3 != null) {
-            ship3.getSpecialAbility().procAssignment(calculation, assignment);
-        }
-        if (ship1 != null) {
-            ship1.getSpecialAbility().procCriticals(calculation, assignment);
-        }
-        if (ship2 != null) {
-            ship2.getSpecialAbility().procCriticals(calculation, assignment);
-        }
-        if (ship3 != null) {
-            ship3.getSpecialAbility().procCriticals(calculation, assignment);
+            eng += ship3.getEng();
+            tac += ship3.getTac();
+            sci += ship3.getSci();
         }
 
-        return calculation.finish(assignment, planningRevision, index1, index2, index3);
-    }
+        int eventCritRate = assignment.getEventCritRate();
+        int assignmentEng = effects.ignoreEventEng() ? assignment.getRequiredEng() : assignment.eng();
+        int assignmentTac = effects.ignoreEventTac() ? assignment.getRequiredTac() : assignment.tac();
+        int assignmentSci = effects.ignoreEventSci() ? assignment.getRequiredSci() : assignment.sci();
+        int assignmentCritRate = assignment.getTargetCritRate();
+        int engDifference = eng - assignmentEng;
+        int tacDifference = tac - assignmentTac;
+        int sciDifference = sci - assignmentSci;
+        // Preserve the single final round and int cast used by displayed ratings.
+        int critRate = (int) Math.round(eventCritRate * effects.eventCritMultiplier()
+                + (engDifference > 0 ? engDifference : 0) * effects.engCritMultiplier()
+                + (tacDifference > 0 ? tacDifference : 0) * effects.tacCritMultiplier()
+                + (sciDifference > 0 ? sciDifference : 0) * effects.sciCritMultiplier());
+        int critDifference = critRate - assignmentCritRate;
 
-    /** Mutable totals and effect flags for exactly one candidate calculation. */
-    private static final class CalculationState implements ScoringEffects {
-        private final int eventCritRate;
-        private final int selectedShipCount;
-        private int eng;
-        private int tac;
-        private int sci;
-        private boolean ignoreEventEng;
-        private boolean ignoreEventTac;
-        private boolean ignoreEventSci;
-        private double eventCritMultiplier = 1d;
-        private double engCritMultiplier = 1d;
-        private double tacCritMultiplier = 1d;
-        private double sciCritMultiplier = 1d;
+        int absEng = Math.abs(engDifference);
+        int absTac = Math.abs(tacDifference);
+        int absSci = Math.abs(sciDifference);
 
-        /** Starts one candidate with its Event critical rate and occupied slot count. */
-        private CalculationState(int eventCritRate, int selectedShipCount) {
-            this.eventCritRate = eventCritRate;
-            this.selectedShipCount = selectedShipCount;
-        }
-
-        /** Accumulates base Ship statistics or a reward's statistic effect. */
-        @Override
-        public void addStats(int eng, int tac, int sci) {
-            this.eng += eng;
-            this.tac += tac;
-            this.sci += sci;
-        }
-
-        /** Replaces all three Event-ignore decisions with the latest reward. */
-        @Override
-        public void setIgnoredEventStats(boolean eng, boolean tac, boolean sci) {
-            // A later reward replaces earlier flags even when it supplies false.
-            ignoreEventEng = eng;
-            ignoreEventTac = tac;
-            ignoreEventSci = sci;
-        }
-
-        /** Adds reward deltas while retaining the one-times starting multipliers. */
-        @Override
-        public void addCriticalMultiplierDeltas(double event, double eng, double tac, double sci) {
-            eventCritMultiplier += event;
-            engCritMultiplier += eng;
-            tacCritMultiplier += tac;
-            sciCritMultiplier += sci;
-        }
-
-        /** Returns occupied slot count for the WhenAlone Special Ability. */
-        @Override
-        public int selectedShipCount() {
-            return selectedShipCount;
-        }
-
-        /**
-         * Applies the existing critical rounding and score arithmetic, then
-         * retains only the candidate's calculated values and selected indexes.
-         *
-         * @param assignment       Assignment whose requirements determine the score
-         * @param planningRevision Admiral planning revision represented by the candidate
-         * @param indexes          selected candidate indexes in slot order
-         * @return scored Assignment candidate
-         */
-        private AssignmentCandidate finish(Assignment assignment, long planningRevision, int... indexes) {
-            int assignmentEng = ignoreEventEng ? assignment.getRequiredEng() : assignment.eng();
-            int assignmentTac = ignoreEventTac ? assignment.getRequiredTac() : assignment.tac();
-            int assignmentSci = ignoreEventSci ? assignment.getRequiredSci() : assignment.sci();
-            int assignmentCritRate = assignment.getTargetCritRate();
-            int engDifference = eng - assignmentEng;
-            int tacDifference = tac - assignmentTac;
-            int sciDifference = sci - assignmentSci;
-            // Preserve the single final round and int cast used by displayed ratings.
-            int critRate = (int) Math.round(eventCritRate * eventCritMultiplier
-                    + (engDifference > 0 ? engDifference : 0) * engCritMultiplier
-                    + (tacDifference > 0 ? tacDifference : 0) * tacCritMultiplier
-                    + (sciDifference > 0 ? sciDifference : 0) * sciCritMultiplier);
-            int critDifference = critRate - assignmentCritRate;
-
-            int absEng = Math.abs(engDifference);
-            int absTac = Math.abs(tacDifference);
-            int absSci = Math.abs(sciDifference);
-
-            double score = 0d;
-            double scoreEng = absEng * (engDifference > 0 ? 0d : 10d);
-            double scoreTac = absTac * (tacDifference > 0 ? 0d : 10d);
-            double scoreSci = absSci * (sciDifference > 0 ? 0d : 10d);
-            double scoreCritRate = Math.abs(critDifference);
-            // A zero requirement total deliberately retains NaN or Infinity.
-            score = (scoreEng + scoreTac + scoreSci + scoreCritRate)
-                    / (assignmentEng + assignmentTac + assignmentSci);
-            return new AssignmentCandidate(eventCritRate, planningRevision, eng, tac, sci,
-                    critRate, score, indexes);
-        }
+        double scoreEng = absEng * (engDifference > 0 ? 0d : 10d);
+        double scoreTac = absTac * (tacDifference > 0 ? 0d : 10d);
+        double scoreSci = absSci * (sciDifference > 0 ? 0d : 10d);
+        double scoreCritRate = Math.abs(critDifference);
+        // A zero requirement total deliberately retains NaN or Infinity.
+        double score = (scoreEng + scoreTac + scoreSci + scoreCritRate)
+                / (assignmentEng + assignmentTac + assignmentSci);
+        return new AssignmentCandidate(eventCritRate, planningRevision, eng, tac, sci,
+                critRate, score, index1, index2, index3);
     }
 
     /** Scored selection whose candidate indexes never leave Solver. */

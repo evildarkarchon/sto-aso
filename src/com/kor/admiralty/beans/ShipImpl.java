@@ -21,7 +21,7 @@ import com.kor.admiralty.enums.*;
 public class ShipImpl implements Ship, Cloneable {
 
     protected static final ShipImpl singleton = new ShipImpl(ShipFaction.Federation, Tier.Tier1, Rarity.Epic, Role.Tac,
-            "N/A", 0, 0, 0, RuleType.All.rewardBonus(0), "");
+            "N/A", 0, 0, 0, SpecialAbility.none(), "");
     protected ShipFaction faction;
     protected Tier tier;
     protected Rarity rarity;

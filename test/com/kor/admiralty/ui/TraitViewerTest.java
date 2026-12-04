@@ -10,6 +10,7 @@ package com.kor.admiralty.ui;
 
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
+import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
@@ -52,7 +53,7 @@ class TraitViewerTest {
                 10,
                 20,
                 30,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 trait);
     }
 

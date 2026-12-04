@@ -93,7 +93,7 @@ class AdmiralsProjectionTest {
                 10,
                 10,
                 10,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "");
     }
 

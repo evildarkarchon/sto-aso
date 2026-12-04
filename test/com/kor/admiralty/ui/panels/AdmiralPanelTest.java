@@ -290,7 +290,7 @@ class AdmiralPanelTest {
                 10,
                 20,
                 30,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "");
     }
 
@@ -663,7 +663,7 @@ class AdmiralPanelTest {
                 10,
                 20,
                 30,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "Coherent Starship Trait");
         Ship oneTimeShip = ship("Coherent One-Time Ship");
         GameData gameData = GameData.builder().ships(List.of(traitShip, oneTimeShip)).build();
@@ -795,7 +795,7 @@ class AdmiralPanelTest {
                 30,
                 20,
                 10,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "First Isolated Trait");
         Ship secondShip = new ShipImpl(
                 ShipFaction.Federation,
@@ -806,7 +806,7 @@ class AdmiralPanelTest {
                 10,
                 20,
                 30,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "Second Isolated Trait");
         GameData gameData = GameData.builder().ships(List.of(firstShip, secondShip)).build();
         Admiral first = new Admiral(gameData);
@@ -938,7 +938,7 @@ class AdmiralPanelTest {
                 10,
                 20,
                 30,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "<html>Explicit Trait</html>");
         GameData gameData = GameData.builder().ships(List.of(ship)).build();
         Admiral admiral = new Admiral(gameData);
@@ -986,7 +986,7 @@ class AdmiralPanelTest {
     void liveArtworkCompletionLeavesWorkspaceStateAndOneTimePresentationUntouched() throws Exception {
         Ship ship = new ShipImpl(ShipFaction.Federation, Tier.Tier6, Rarity.Epic,
                 Role.Tac, "Live Workspace Artwork Ship", 10, 20, 30,
-                RuleType.All.rewardBonus(0), "Live Workspace Trait");
+                SpecialAbility.none(), "Live Workspace Trait");
         GameData gameData = GameData.builder().ships(List.of(ship)).build();
         Admiral admiral = new Admiral(gameData);
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
@@ -1697,7 +1697,7 @@ class AdmiralPanelTest {
                 10,
                 20,
                 30,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "Alpha Trait");
         Ship beta = new ShipImpl(
                 ShipFaction.Federation,
@@ -1708,7 +1708,7 @@ class AdmiralPanelTest {
                 10,
                 20,
                 30,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "Beta Trait");
         Ship gamma = new ShipImpl(
                 ShipFaction.Federation,
@@ -1719,7 +1719,7 @@ class AdmiralPanelTest {
                 10,
                 20,
                 30,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "Gamma Trait");
         Ship delta = new ShipImpl(
                 ShipFaction.Federation,
@@ -1730,7 +1730,7 @@ class AdmiralPanelTest {
                 10,
                 20,
                 30,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "Delta Trait");
         GameData gameData = GameData.builder().ships(List.of(delta, beta, gamma, alpha)).build();
         Admiral admiral = new Admiral(gameData);

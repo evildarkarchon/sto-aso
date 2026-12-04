@@ -21,6 +21,7 @@ import com.kor.admiralty.beans.Admirals;
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.ShipUsageRow;
+import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
@@ -63,7 +64,7 @@ class UsageCountCellRendererTest {
                 50,
                 40,
                 30,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "");
         ShipUsageRow row = new ShipUsageRow(ship, 12_345, false, false);
         try (ShipArtwork artwork = ShipArtworkTestFixture.offline(directory, List.of(ship))) {
@@ -91,7 +92,7 @@ class UsageCountCellRendererTest {
                 50,
                 40,
                 30,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "");
         GameData gameData = GameData.builder().ships(List.of(ship)).build();
         Admirals admirals = new Admirals(gameData);

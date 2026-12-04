@@ -19,6 +19,7 @@ package com.kor.admiralty.ui.shipfilter;
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.ShipUsageRow;
+import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.ui.ShipDetailsPanel;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
@@ -201,7 +202,7 @@ class ShipUsageViewTest {
      */
     private static ShipUsageRow row(String name, Tier tier, Rarity rarity, Role role, int count) {
         Ship ship = new ShipImpl(ShipFaction.Federation, tier, rarity, role, name,
-                10, 20, 30, RuleType.All.rewardBonus(0), "");
+                10, 20, 30, SpecialAbility.none(), "");
         return new ShipUsageRow(ship, count, true, true);
     }
 

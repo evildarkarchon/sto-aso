@@ -6,6 +6,7 @@ package com.kor.admiralty.ui.artwork;
 
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
+import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
 import org.junit.jupiter.api.Test;
@@ -184,7 +185,7 @@ class ShipArtworkTest {
     /** Builds a canonical reference value without using process-global application state. */
     private static Ship ship(String name, ShipFaction faction, Role role, Rarity rarity) {
         return new ShipImpl(faction, Tier.Tier1, rarity, role, name, 0, 0, 0,
-                RuleType.All.rewardBonus(0), "");
+                SpecialAbility.none(), "");
     }
 
     /** Loads immutable pre-migration pixel evidence. */

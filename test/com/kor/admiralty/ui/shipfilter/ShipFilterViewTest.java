@@ -20,6 +20,7 @@ import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.RosterCard;
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
+import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.ShipDetailsPanel;
@@ -438,7 +439,7 @@ class ShipFilterViewTest {
                 10,
                 20,
                 30,
-                RuleType.All.rewardBonus(0),
+                SpecialAbility.none(),
                 "");
     }
 
