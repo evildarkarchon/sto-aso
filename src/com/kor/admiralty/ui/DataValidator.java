@@ -16,11 +16,10 @@
  *******************************************************************************/
 package com.kor.admiralty.ui;
 
-import com.kor.admiralty.App;
-import com.kor.admiralty.AppBootstrapException;
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Tier;
+import com.kor.admiralty.io.GameData;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -30,6 +29,7 @@ import java.io.File;
 import java.io.Serial;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.SortedSet;
 import java.util.TreeSet;
 
@@ -38,14 +38,21 @@ public class DataValidator extends JFrame {
     @Serial
     private static final long serialVersionUID = -8614776853165864718L;
     private static final String FOLDERNAME = "D:\\github\\sto-aso\\icons";
+    private final GameData gameData;
     private final JPanel contentPane;
     private final JTabbedPane tabbedPane;
     private List<LoggingAction> actions;
 
     /**
-     * Create the frame.
+     * Creates the standalone GameData validation window using the supplied
+     * canonical reference data.
+     *
+     * @param gameData canonical GameData to validate
+     * @throws NullPointerException if {@code gameData} is null
      */
-    public DataValidator() {
+    public DataValidator(GameData gameData) {
+        this.gameData = Objects.requireNonNull(gameData, "gameData");
+        super();
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
         setBounds(100, 100, 450, 300);
         contentPane = new JPanel();
@@ -60,46 +67,65 @@ public class DataValidator extends JFrame {
     }
 
     /**
-     * Bootstraps GameData before constructing and running the standalone validation
-     * window.
+     * Launches the standalone GameData validation window through the shared
+     * read-only desktop session coordinator.
      *
      * @param args ignored command-line arguments
      */
     static void main(String[] args) {
-        try {
-            AdmiraltyConsole.bootstrapApplication();
-            EventQueue.invokeLater(new Runnable() {
-                public void run() {
-                    try {
-                        DataValidator frame = new DataValidator();
-                        frame.setVisible(true);
-                    } catch (Exception e) {
-                        e.printStackTrace();
-                    }
-                }
-            });
-        } catch (AppBootstrapException cause) {
-            AdmiraltyConsole.showStartupFailure(cause);
-        }
+        DesktopLaunch.launchReadOnly(session -> new DataValidator(session.gameData()));
+    }
+
+    /**
+     * Builds validation result tabs without constructing a native frame.
+     *
+     * @param gameData   canonical GameData to validate
+     * @param iconFolder folder checked for Ship icon PNG files
+     * @return populated validation tabs
+     * @throws NullPointerException if either argument is null
+     */
+    static JTabbedPane validationTabs(GameData gameData, File iconFolder) {
+        Objects.requireNonNull(gameData, "gameData");
+        Objects.requireNonNull(iconFolder, "iconFolder");
+        JTabbedPane tabs = new JTabbedPane(JTabbedPane.TOP);
+        populateValidationTabs(tabs, gameData, iconFolder);
+        return tabs;
     }
 
     public void init() {
-        actions = new ArrayList<LoggingAction>();
-        actions.add(new VerifyShipIconsAction());
-        actions.add(new VerifyTraitsAction());
+        actions = populateValidationTabs(tabbedPane, gameData, new File(FOLDERNAME));
+    }
 
-        for (LoggingAction action : actions) {
+    /**
+     * Runs the GameData validation actions and adds one scrollable tab per
+     * validation report to {@code targetTabs}.
+     *
+     * @param targetTabs tabbed pane receiving validation results
+     * @param gameData   canonical GameData to validate
+     * @param iconFolder folder checked for Ship icon PNG files
+     * @return executed validation actions in tab order
+     */
+    private static List<LoggingAction> populateValidationTabs(
+            JTabbedPane targetTabs,
+            GameData gameData,
+            File iconFolder) {
+        List<LoggingAction> validationActions = new ArrayList<LoggingAction>();
+        validationActions.add(new VerifyShipIconsAction(gameData, iconFolder));
+        validationActions.add(new VerifyTraitsAction(gameData));
+
+        for (LoggingAction action : validationActions) {
             action.actionPerformed(null);
             String name = (String) action.getValue(Action.NAME);
             JScrollPane scrollPane = new JScrollPane();
             JLabel label = new JLabel(action.toString());
             label.setVerticalAlignment(SwingConstants.TOP);
             scrollPane.setViewportView(label);
-            tabbedPane.addTab(name, null, scrollPane, null);
+            targetTabs.addTab(name, null, scrollPane, null);
         }
+        return validationActions;
     }
 
-    private abstract class LoggingAction extends AbstractAction implements Runnable {
+    private abstract static class LoggingAction extends AbstractAction implements Runnable {
         @Serial
         private static final long serialVersionUID = 6930278396074971674L;
         protected StringBuilder sb;
@@ -132,19 +158,22 @@ public class DataValidator extends JFrame {
         }
     }
 
-    private class VerifyShipIconsAction extends LoggingAction {
+    private static class VerifyShipIconsAction extends LoggingAction {
         @Serial
         private static final long serialVersionUID = 8333590579621353835L;
+        private final GameData gameData;
+        private final File folder;
 
-        public VerifyShipIconsAction() {
+        public VerifyShipIconsAction(GameData gameData, File folder) {
             super("Missing Ship Icons");
+            this.gameData = gameData;
+            this.folder = folder;
         }
 
         public void run() {
-            File folder = new File(FOLDERNAME);
             SortedSet<String> filenames = new TreeSet<String>();
             int counter = 0;
-            for (Ship ship : App.gameData().ships()) {
+            for (Ship ship : gameData.ships()) {
                 String name = ship.getName();
                 String iconName = ship.getIconName();
                 filenames.add(iconName);
@@ -177,17 +206,19 @@ public class DataValidator extends JFrame {
         }
     }
 
-    private class VerifyTraitsAction extends LoggingAction {
+    private static class VerifyTraitsAction extends LoggingAction {
         @Serial
         private static final long serialVersionUID = 4847994585223344441L;
+        private final GameData gameData;
 
-        public VerifyTraitsAction() {
+        public VerifyTraitsAction(GameData gameData) {
             super("Missing Traits");
+            this.gameData = gameData;
         }
 
         public void run() {
             int counter = 0;
-            for (Ship ship : App.gameData().ships()) {
+            for (Ship ship : gameData.ships()) {
                 boolean isTier6 = ship.getTier().equals(Tier.Tier6);
                 boolean isEpic = ship.getRarity().equals(Rarity.Epic);
                 boolean isFleet = ship.getName().toLowerCase().startsWith("fleet");

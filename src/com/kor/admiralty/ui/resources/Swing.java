@@ -22,10 +22,31 @@ import javax.swing.border.Border;
 import javax.swing.border.LineBorder;
 import java.awt.*;
 import java.awt.event.AWTEventListener;
+import java.awt.event.AWTEventListenerProxy;
 import java.awt.event.MouseWheelEvent;
 import java.awt.event.MouseWheelListener;
 
 public class Swing {
+
+    private static final Object MOUSE_WHEEL_LISTENER_LOCK = new Object();
+    private static final AWTEventListener COMBO_BOX_MOUSE_WHEEL_LISTENER = event -> {
+        // Code to enable mousewheel scrolling to work in combobox
+        // drop-down menus
+        if (event instanceof MouseWheelEvent wheelEvent) {
+            Object source = event.getSource();
+
+            if (source instanceof JScrollPane scroll) {
+                String name = scroll.getName();
+                if (name != null && name.equals("ComboBox.scrollPane")) {
+                    for (MouseWheelListener listener : scroll.getListeners(MouseWheelListener.class)) {
+                        listener.mouseWheelMoved(wheelEvent);
+                    }
+
+                    wheelEvent.consume();
+                }
+            }
+        }
+    };
 
     public static final Color ColorBackground = new Color(8, 11, 20);
     public static final Color ColorBackgroundHighlighted = ColorBackground.brighter().brighter().brighter();
@@ -58,30 +79,31 @@ public class Swing {
         }
     }
 
+    /**
+     * Installs the combobox dropdown mouse-wheel forwarding listener on the
+     * default AWT toolkit at most once across repeated calls.
+     */
     public static void overrideComboBoxMouseWheel() {
-        Toolkit.getDefaultToolkit().addAWTEventListener(new AWTEventListener() {
-            public void eventDispatched(AWTEvent event) {
-                // Code to enable mousewheel scrolling to work in combobox
-                // drop-down menus
-                if (event instanceof MouseWheelEvent wheelEvent) {
-                    Object source = event.getSource();
-
-                    if (source instanceof JScrollPane scroll) {
-                        String name = scroll.getName();
-                        if (name != null && name.equals("ComboBox.scrollPane")) {
-                            MouseWheelEvent sourceEvent = wheelEvent;
-
-                            for (MouseWheelListener listener : scroll.getListeners(MouseWheelListener.class)) {
-                                listener.mouseWheelMoved(sourceEvent);
-                            }
-
-                            sourceEvent.consume();
-                        }
-                    }
-
-                }
+        Toolkit toolkit = Toolkit.getDefaultToolkit();
+        synchronized (MOUSE_WHEEL_LISTENER_LOCK) {
+            if (isComboBoxMouseWheelInstalled(toolkit)) {
+                return;
             }
-        }, AWTEvent.MOUSE_WHEEL_EVENT_MASK);
+            toolkit.addAWTEventListener(COMBO_BOX_MOUSE_WHEEL_LISTENER, AWTEvent.MOUSE_WHEEL_EVENT_MASK);
+        }
+    }
+
+    private static boolean isComboBoxMouseWheelInstalled(Toolkit toolkit) {
+        for (AWTEventListener listener : toolkit.getAWTEventListeners(AWTEvent.MOUSE_WHEEL_EVENT_MASK)) {
+            AWTEventListener unwrapped = listener;
+            while (unwrapped instanceof AWTEventListenerProxy proxy) {
+                unwrapped = proxy.getListener();
+            }
+            if (unwrapped == COMBO_BOX_MOUSE_WHEEL_LISTENER) {
+                return true;
+            }
+        }
+        return false;
     }
 
     public static void setFont(Component component, int style, float size) {

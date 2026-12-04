@@ -21,7 +21,10 @@ import org.junit.jupiter.api.io.TempDir;
 import javax.swing.*;
 import java.awt.Component;
 import java.awt.Container;
+import java.lang.reflect.Constructor;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -67,6 +70,51 @@ class TraitViewerTest {
                 "com.kor.admiralty.ui.TraitViewer",
                 true,
                 TraitViewerTest.class.getClassLoader()));
+    }
+
+    /**
+     * Verifies TraitViewer drops Runnable and retains its narrow domain
+     * constructor rather than accepting AppSession directly.
+     */
+    @Test
+    void dropsRunnableAndRetainsNarrowDomainConstructor() {
+        Constructor<?>[] constructors = TraitViewer.class.getDeclaredConstructors();
+
+        assertAll(
+                () -> assertFalse(Runnable.class.isAssignableFrom(TraitViewer.class),
+                        "TraitViewer must not implement Runnable"),
+                () -> assertThrows(NoSuchMethodException.class,
+                        () -> TraitViewer.class.getDeclaredMethod("run"),
+                        "TraitViewer must not declare Runnable.run()"),
+                () -> assertEquals(1, constructors.length,
+                        "TraitViewer must expose only its narrow domain constructor"),
+                () -> assertArrayEquals(
+                        new Class<?>[]{Collection.class, ShipArtwork.class},
+                        constructors[0].getParameterTypes()));
+    }
+
+    /**
+     * Verifies TraitViewer delegates standalone startup to read-only DesktopLaunch
+     * without configuring Look-and-Feel in its constructor or referencing legacy
+     * App launch helpers.
+     *
+     * @throws Exception if the production source cannot be read
+     */
+    @Test
+    void standaloneLaunchUsesReadOnlyDesktopLaunchWithoutConstructorLookAndFeel() throws Exception {
+        String source = Files.readString(Path.of("src", "com", "kor", "admiralty", "ui", "TraitViewer.java"));
+
+        assertAll(
+                () -> assertTrue(source.contains("DesktopLaunch.launchReadOnly("),
+                        "TraitViewer must launch through DesktopLaunch in read-only mode"),
+                () -> assertFalse(source.contains("setLookAndFeel"),
+                        "TraitViewer must not call Swing.setLookAndFeel() in its constructor"),
+                () -> assertFalse(source.contains("com.kor.admiralty.App;"),
+                        "TraitViewer must not import App"),
+                () -> assertFalse(source.contains("StandaloneArtworkCloseListener"),
+                        "TraitViewer must not attach StandaloneArtworkCloseListener"),
+                () -> assertFalse(source.contains("SwingWorkerExecutor"),
+                        "TraitViewer must not reference SwingWorkerExecutor"));
     }
 
     /**
