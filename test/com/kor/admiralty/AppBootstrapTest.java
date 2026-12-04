@@ -20,6 +20,7 @@ import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.io.AdmiralsStoreException;
 import com.kor.admiralty.io.GameData;
+import com.kor.admiralty.io.GameDataLoadException;
 import com.kor.admiralty.io.GameDataRefresh;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import org.junit.jupiter.api.AfterEach;
@@ -29,6 +30,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
@@ -37,13 +39,19 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Specifies ordered application startup through the AppBootstrap seam.
+ * Specifies ordered application startup, session creation, headless GameData
+ * loading, and ADR-0001 data-directory resolution through {@link AppBootstrap}.
  */
 class AppBootstrapTest {
 
@@ -54,7 +62,7 @@ class AppBootstrapTest {
     Path tempDir;
 
     /**
-     * Starts every bootstrap scenario with an unpublished App holder.
+     * Starts every bootstrap scenario with an unpublished legacy App holder.
      */
     @BeforeEach
     void resetAppBeforeTest() {
@@ -62,7 +70,7 @@ class AppBootstrapTest {
     }
 
     /**
-     * Prevents static application state from leaking into unrelated tests.
+     * Prevents static legacy application state from leaking into unrelated tests.
      */
     @AfterEach
     void resetAppAfterTest() {
@@ -73,7 +81,7 @@ class AppBootstrapTest {
      * Verifies the executable directory wins when it contains the required Ships
      * marker file.
      *
-     * @throws Exception if fixture setup or bootstrap unexpectedly fails
+     * @throws Exception if fixture setup or session opening unexpectedly fails
      */
     @Test
     void executableDirectoryContainingShipsFileWins() throws Exception {
@@ -82,16 +90,17 @@ class AppBootstrapTest {
         copyGameData(executableDirectory);
         copyGameData(workingDirectory);
 
-        new AppBootstrap(executableDirectory, workingDirectory, new RecordingBackgroundJobs()).bootstrap();
-
-        assertEquals(executableDirectory, App.dataDir());
+        try (AppSession session = new AppBootstrap(
+                executableDirectory, workingDirectory, new RecordingRefreshScheduler()).openSession()) {
+            assertEquals(executableDirectory, session.dataDirectory());
+        }
     }
 
     /**
      * Verifies startup falls back to the working directory when no Ships marker is
      * beside the executable.
      *
-     * @throws Exception if fixture setup or bootstrap unexpectedly fails
+     * @throws Exception if fixture setup or session opening unexpectedly fails
      */
     @Test
     void executableDirectoryWithoutShipsFileFallsBackToWorkingDirectory() throws Exception {
@@ -99,16 +108,17 @@ class AppBootstrapTest {
         Path workingDirectory = Files.createDirectory(tempDir.resolve("working"));
         copyGameData(workingDirectory);
 
-        new AppBootstrap(executableDirectory, workingDirectory, new RecordingBackgroundJobs()).bootstrap();
-
-        assertEquals(workingDirectory, App.dataDir());
+        try (AppSession session = new AppBootstrap(
+                executableDirectory, workingDirectory, new RecordingRefreshScheduler()).openSession()) {
+            assertEquals(workingDirectory, session.dataDirectory());
+        }
     }
 
     /**
      * Verifies an IDE launch from the repository root finds GameData in its data
      * subdirectory when no Ships marker is beside the classes or in the root.
      *
-     * @throws Exception if fixture setup or bootstrap unexpectedly fails
+     * @throws Exception if fixture setup or session opening unexpectedly fails
      */
     @Test
     void repositoryWorkingDirectoryUsesDataSubdirectory() throws Exception {
@@ -116,16 +126,119 @@ class AppBootstrapTest {
         Path dataDirectory = Files.createDirectory(tempDir.resolve("data"));
         copyGameData(dataDirectory);
 
-        new AppBootstrap(executableDirectory, tempDir, new RecordingBackgroundJobs()).bootstrap();
+        try (AppSession session = new AppBootstrap(
+                executableDirectory, tempDir, new RecordingRefreshScheduler()).openSession()) {
+            assertEquals(dataDirectory, session.dataDirectory());
+        }
+    }
 
-        assertEquals(dataDirectory, App.dataDir());
+    /**
+     * Verifies candidateExecutableDirectory handles null validation, runtime code
+     * source resolution, JAR file parent resolution, directory resolution, and
+     * null code-source fallback.
+     *
+     * @throws Exception if fixture setup or resolution unexpectedly fails
+     */
+    @Test
+    void candidateExecutableDirectoryResolvesRuntimeFileDirectoryAndFallback() throws Exception {
+        Path workingDirectory = Files.createDirectory(tempDir.resolve("working"));
+        Path jarDir = Files.createDirectory(tempDir.resolve("jar-dir"));
+        Path fakeJar = Files.writeString(jarDir.resolve("aso.jar"), "jar-placeholder");
+        Path classesDir = Files.createDirectory(tempDir.resolve("classes-dir"));
+
+        Path runtimeCandidate = AppBootstrap.candidateExecutableDirectory(workingDirectory);
+
+        assertAll(
+                () -> assertThrows(NullPointerException.class,
+                        () -> AppBootstrap.candidateExecutableDirectory(null)),
+                () -> assertTrue(Files.isDirectory(runtimeCandidate),
+                        "Runtime candidate executable location must resolve to a directory"),
+                () -> assertEquals(workingDirectory,
+                        AppBootstrap.candidateExecutableDirectory(null, workingDirectory)),
+                () -> assertEquals(jarDir,
+                        AppBootstrap.candidateExecutableDirectory(fakeJar.toUri().toURL(), workingDirectory)),
+                () -> assertEquals(classesDir,
+                        AppBootstrap.candidateExecutableDirectory(classesDir.toUri().toURL(), workingDirectory)),
+                () -> assertThrows(AppBootstrapException.class,
+                        () -> AppBootstrap.candidateExecutableDirectory(
+                                URI.create("https://example.invalid/aso.jar").toURL(),
+                                workingDirectory)));
+    }
+
+    /**
+     * Verifies forRuntime() creates a bootstrap instance configured for the
+     * running process.
+     *
+     * @throws Exception if runtime bootstrap creation fails
+     */
+    @Test
+    void forRuntimeCreatesBootstrap() throws Exception {
+        assertNotNull(AppBootstrap.forRuntime());
+    }
+
+    /**
+     * Verifies loadGameData() follows ADR-0001 directory resolution and loads only
+     * GameData without initializing Admirals, opening Ship Artwork, or consulting
+     * GameData Refresh, even when admirals.xml is missing or corrupt.
+     *
+     * @throws Exception if fixture setup or GameData loading unexpectedly fails
+     */
+    @Test
+    void loadGameDataResolvesDirectoryAndSkipsAdmiralsArtworkAndRefresh() throws Exception {
+        Path executableDirectory = Files.createDirectory(tempDir.resolve("classes"));
+        Path dataDirectory = Files.createDirectory(tempDir.resolve("data"));
+        copyGameData(dataDirectory);
+        Files.writeString(dataDirectory.resolve("admirals.xml"), "not valid xml at all <<<");
+
+        AtomicInteger artworkOpens = new AtomicInteger();
+        AtomicInteger freshnessCalls = new AtomicInteger();
+        RecordingRefreshScheduler scheduler = new RecordingRefreshScheduler();
+        AppBootstrap bootstrap = new AppBootstrap(
+                executableDirectory,
+                tempDir,
+                scheduler,
+                refresh -> {
+                    freshnessCalls.incrementAndGet();
+                    return true;
+                },
+                (directory, data, rosterShips) -> {
+                    artworkOpens.incrementAndGet();
+                    return ShipArtwork.open(directory, data, List.of());
+                });
+
+        GameData gameData = bootstrap.loadGameData();
+
+        assertAll(
+                () -> assertNotNull(gameData.ship("U.S.S. Enterprise")),
+                () -> assertEquals(0, artworkOpens.get(), "loadGameData() must not open Ship Artwork"),
+                () -> assertEquals(0, freshnessCalls.get(), "loadGameData() must not check refresh freshness"),
+                () -> assertTrue(scheduler.scheduledRefreshes.isEmpty(),
+                        "loadGameData() must not schedule GameData Refresh"));
+    }
+
+    /**
+     * Verifies loadGameData() wraps GameDataLoadException in AppBootstrapException
+     * when required GameData files are missing.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
+    @Test
+    void loadGameDataWrapsGameDataLoadExceptionInBootstrapException() throws Exception {
+        Path dataDirectory = Files.createDirectory(tempDir.resolve("incomplete-data"));
+        copyGameData(dataDirectory);
+        Files.delete(dataDirectory.resolve("ships.csv"));
+
+        AppBootstrap bootstrap = new AppBootstrap(tempDir.resolve("executable"), dataDirectory);
+
+        AppBootstrapException failure = assertThrows(AppBootstrapException.class, bootstrap::loadGameData);
+        assertInstanceOf(GameDataLoadException.class, failure.getCause());
     }
 
     /**
      * Verifies startup receives canonically restored Admirals that are ready for
      * immediate Roster lookup.
      *
-     * @throws Exception if fixture setup or bootstrap unexpectedly fails
+     * @throws Exception if fixture setup or session opening unexpectedly fails
      */
     @Test
     void admiralsLoadReadyForUseThroughConstructionSafePath() throws Exception {
@@ -133,26 +246,27 @@ class AppBootstrapTest {
         copyGameData(dataDirectory);
         copyResource("/admirals/existing-admirals.xml", dataDirectory.resolve("admirals.xml"));
 
-        new AppBootstrap(tempDir.resolve("executable"), dataDirectory, new RecordingBackgroundJobs()).bootstrap();
-
-        Admiral admiral = App.admirals().findByName("Existing Admiral");
-        assertNotNull(admiral);
-        assertTrue(admiral.getRoster().getOneTimeCards().isEmpty());
-        assertEquals(
-                List.of("Class F Shuttle"),
-                admiral.getRoster().getActiveCards().stream()
-                        .map(card -> card.getShip().getName())
-                        .collect(Collectors.toList()));
+        try (AppSession session = new AppBootstrap(
+                tempDir.resolve("executable"), dataDirectory, new RecordingRefreshScheduler()).openSession()) {
+            Admiral admiral = session.admirals().findByName("Existing Admiral");
+            assertNotNull(admiral);
+            assertTrue(admiral.getRoster().getOneTimeCards().isEmpty());
+            assertEquals(
+                    List.of("Class F Shuttle"),
+                    admiral.getRoster().getActiveCards().stream()
+                            .map(card -> card.getShip().getName())
+                            .collect(Collectors.toList()));
+        }
     }
 
     /**
-     * Verifies corrupt Admiral restoration publishes no App state and schedules no
-     * background work.
+     * Verifies corrupt Admiral restoration throws AppBootstrapException without
+     * opening Ship Artwork or scheduling GameData Refresh.
      *
      * @throws Exception if fixture setup unexpectedly fails
      */
     @Test
-    void corruptAdmiralRestorationPublishesNothing() throws Exception {
+    void corruptAdmiralRestorationFailsBeforeArtworkAndScheduling() throws Exception {
         Path dataDirectory = Files.createDirectory(tempDir.resolve("data"));
         copyGameData(dataDirectory);
         Files.writeString(
@@ -162,23 +276,31 @@ class AppBootstrapTest {
                         + "<name>Valid Name</name><faction>Federation</faction>"
                         + "<usage><entry><key>Class F Shuttle</key><value>-1</value></entry></usage>"
                         + "</admiral></admirals>");
-        RecordingBackgroundJobs jobs = new RecordingBackgroundJobs();
+        RecordingRefreshScheduler scheduler = new RecordingRefreshScheduler();
+        AtomicInteger artworkOpens = new AtomicInteger();
+        AppBootstrap bootstrap = new AppBootstrap(
+                tempDir.resolve("executable"),
+                dataDirectory,
+                scheduler,
+                new RecordingFreshnessChecks(),
+                (directory, data, rosterShips) -> {
+                    artworkOpens.incrementAndGet();
+                    return ShipArtwork.open(directory, data, List.of());
+                });
 
-        AppBootstrapException failure = assertThrows(
-                AppBootstrapException.class,
-                () -> new AppBootstrap(tempDir.resolve("executable"), dataDirectory, jobs).bootstrap());
+        AppBootstrapException failure = assertThrows(AppBootstrapException.class, bootstrap::openSession);
 
-        assertInstanceOf(AdmiralsStoreException.class, failure.getCause());
-        assertTrue(jobs.gameDataRefreshes.isEmpty());
-        assertThrows(IllegalStateException.class, App::gameData);
-        assertThrows(IllegalStateException.class, App::admirals);
-        assertThrows(IllegalStateException.class, App::dataDir);
+        assertAll(
+                () -> assertInstanceOf(AdmiralsStoreException.class, failure.getCause()),
+                () -> assertEquals(0, artworkOpens.get()),
+                () -> assertTrue(scheduler.scheduledRefreshes.isEmpty()));
     }
 
     /**
-     * Verifies an old hashes file requests one download-only GameData Refresh.
+     * Verifies an old hashes file schedules one GameData Refresh through the
+     * opened session.
      *
-     * @throws Exception if fixture setup or bootstrap unexpectedly fails
+     * @throws Exception if fixture setup or session opening unexpectedly fails
      */
     @Test
     void staleHashesFileSchedulesOneGameDataRefresh() throws Exception {
@@ -188,74 +310,117 @@ class AppBootstrapTest {
         Files.setLastModifiedTime(
                 hashesFile,
                 FileTime.from(Instant.now().minus(8, ChronoUnit.DAYS)));
-        RecordingBackgroundJobs jobs = new RecordingBackgroundJobs();
+        RecordingRefreshScheduler scheduler = new RecordingRefreshScheduler();
 
-        new AppBootstrap(tempDir.resolve("executable"), dataDirectory, jobs).bootstrap();
-
-        assertEquals(1, jobs.gameDataRefreshes.size());
+        try (AppSession session = new AppBootstrap(
+                tempDir.resolve("executable"), dataDirectory, scheduler).openSession()) {
+            assertEquals(1, scheduler.scheduledRefreshes.size());
+            assertSame(session, scheduler.scheduledSessions.getFirst());
+        }
     }
 
     /**
-     * Verifies a missing hashes file also requests exactly one download-only
-     * GameData Refresh.
+     * Verifies a missing hashes file schedules one GameData Refresh through the
+     * opened session.
      *
-     * @throws Exception if fixture setup or bootstrap unexpectedly fails
+     * @throws Exception if fixture setup or session opening unexpectedly fails
      */
     @Test
     void missingHashesFileSchedulesOneGameDataRefresh() throws Exception {
         Path dataDirectory = Files.createDirectory(tempDir.resolve("data"));
         copyGameData(dataDirectory);
-        RecordingBackgroundJobs jobs = new RecordingBackgroundJobs();
+        RecordingRefreshScheduler scheduler = new RecordingRefreshScheduler();
 
-        new AppBootstrap(tempDir.resolve("executable"), dataDirectory, jobs).bootstrap();
-
-        assertEquals(1, jobs.gameDataRefreshes.size());
+        try (AppSession session = new AppBootstrap(
+                tempDir.resolve("executable"), dataDirectory, scheduler).openSession()) {
+            assertEquals(1, scheduler.scheduledRefreshes.size());
+            assertSame(session, scheduler.scheduledSessions.getFirst());
+        }
     }
 
     /**
-     * Verifies a recent hashes file does not request a GameData Refresh.
+     * Verifies a recent hashes file does not schedule a GameData Refresh.
      *
-     * @throws Exception if fixture setup or bootstrap unexpectedly fails
+     * @throws Exception if fixture setup or session opening unexpectedly fails
      */
     @Test
     void freshHashesFileSchedulesNoGameDataRefresh() throws Exception {
         Path dataDirectory = Files.createDirectory(tempDir.resolve("data"));
         copyGameData(dataDirectory);
         writeFreshHashes(dataDirectory);
-        RecordingBackgroundJobs jobs = new RecordingBackgroundJobs();
+        RecordingRefreshScheduler scheduler = new RecordingRefreshScheduler();
 
-        new AppBootstrap(tempDir.resolve("executable"), dataDirectory, jobs).bootstrap();
-
-        assertTrue(jobs.gameDataRefreshes.isEmpty());
+        try (AppSession session = new AppBootstrap(
+                tempDir.resolve("executable"), dataDirectory, scheduler).openSession()) {
+            assertTrue(scheduler.scheduledRefreshes.isEmpty());
+            assertEquals(dataDirectory, session.dataDirectory());
+        }
     }
 
     /**
-     * Verifies bootstrap consults and schedules one application-owned GameData
-     * Refresh rather than reconstructing work from the resolved directory.
+     * Verifies openSessionWithoutRefresh() performs full session startup without
+     * consulting freshness or scheduling GameData Refresh even when hashes.md5 is
+     * missing.
      *
-     * @throws Exception if fixture setup or bootstrap unexpectedly fails
+     * @throws Exception if fixture setup or session opening unexpectedly fails
+     */
+    @Test
+    void openSessionWithoutRefreshSkipsFreshnessAndScheduling() throws Exception {
+        Path dataDirectory = Files.createDirectory(tempDir.resolve("data"));
+        copyGameData(dataDirectory);
+        writeMultipleAdmiralsFixture(dataDirectory);
+        AtomicInteger freshnessCalls = new AtomicInteger();
+        RecordingRefreshScheduler scheduler = new RecordingRefreshScheduler();
+        AppBootstrap bootstrap = new AppBootstrap(
+                tempDir.resolve("executable"),
+                dataDirectory,
+                scheduler,
+                refresh -> {
+                    freshnessCalls.incrementAndGet();
+                    return true;
+                },
+                (directory, data, rosterShips) -> ShipArtwork.open(directory, data, List.of()));
+
+        try (AppSession session = bootstrap.openSessionWithoutRefresh()) {
+            assertAll(
+                    () -> assertEquals(dataDirectory, session.dataDirectory()),
+                    () -> assertNotNull(session.admirals().findByName("First Admiral")),
+                    () -> assertNotNull(session.shipArtwork()),
+                    () -> assertEquals(0, freshnessCalls.get(),
+                            "openSessionWithoutRefresh() must not consult freshness"),
+                    () -> assertTrue(scheduler.scheduledRefreshes.isEmpty(),
+                            "openSessionWithoutRefresh() must not schedule refresh"));
+        }
+    }
+
+    /**
+     * Verifies openSession() consults and schedules the exact same
+     * GameDataRefresh instance through the newly opened session.
+     *
+     * @throws Exception if fixture setup or session opening unexpectedly fails
      */
     @Test
     void scheduledGameDataRefreshIsSameInstanceConsultedForFreshness() throws Exception {
         Path dataDirectory = Files.createDirectory(tempDir.resolve("data"));
         copyGameData(dataDirectory);
-        RecordingBackgroundJobs jobs = new RecordingBackgroundJobs();
+        RecordingRefreshScheduler scheduler = new RecordingRefreshScheduler();
         RecordingFreshnessChecks freshnessChecks = new RecordingFreshnessChecks();
 
-        new AppBootstrap(
+        try (AppSession session = new AppBootstrap(
                 tempDir.resolve("executable"),
                 dataDirectory,
-                jobs,
-                freshnessChecks).bootstrap();
-
-        assertSame(freshnessChecks.consultedRefresh, jobs.gameDataRefreshes.getFirst());
+                scheduler,
+                freshnessChecks).openSession()) {
+            assertSame(session, scheduler.scheduledSessions.getFirst());
+            assertSame(freshnessChecks.consultedRefresh, scheduler.scheduledRefreshes.getFirst());
+        }
     }
 
     /**
-     * Verifies bootstrap opens one module with resolved data and canonical current-Roster
-     * Ships before publishing complete application state.
+     * Verifies openSession() opens Ship Artwork once with resolved data and
+     * canonical current-Roster Ship types before constructing AppSession.
      *
-     * @throws Exception if fixture setup or bootstrap unexpectedly fails
+     * @throws Exception if fixture setup or session opening unexpectedly fails
      */
     @Test
     void opensOwnedArtworkAfterLoadingAdmirals() throws Exception {
@@ -265,12 +430,14 @@ class AppBootstrapTest {
         AtomicReference<ShipArtwork> opened = new AtomicReference<>();
         AtomicReference<List<Ship>> initialShips = new AtomicReference<>();
 
-        new AppBootstrap(tempDir.resolve("executable"), dataDirectory,
-                new RecordingBackgroundJobs(), new RecordingFreshnessChecks(),
+        try (AppSession session = new AppBootstrap(
+                tempDir.resolve("executable"),
+                dataDirectory,
+                new RecordingRefreshScheduler(),
+                new RecordingFreshnessChecks(),
                 (directory, data, rosterShips) -> {
                     assertNull(opened.get(), "bootstrap must open Ship Artwork only once");
                     assertEquals(dataDirectory, directory);
-                    assertThrows(IllegalStateException.class, App::shipArtwork);
                     initialShips.set(List.copyOf(rosterShips));
                     for (Ship ship : rosterShips) {
                         assertSame(data.ship(ship.getName()), ship);
@@ -278,35 +445,200 @@ class AppBootstrapTest {
                     ShipArtwork artwork = ShipArtwork.open(directory, data, List.of());
                     opened.set(artwork);
                     return artwork;
-                }).bootstrap();
-
-        assertSame(opened.get(), App.shipArtwork());
-        assertEquals(Set.of("Class F Shuttle", "Danube Runabout", "U.S.S. Enterprise"),
-                initialShips.get().stream().map(Ship::getName).collect(Collectors.toSet()));
+                }).openSession()) {
+            assertSame(opened.get(), session.shipArtwork());
+            assertEquals(Set.of("Class F Shuttle", "Danube Runabout", "U.S.S. Enterprise"),
+                    initialShips.get().stream().map(Ship::getName).collect(Collectors.toSet()));
+        }
     }
 
     /**
-     * Verifies GameData Refresh metadata failures cannot prevent already-readable
-     * application data from starting.
+     * Verifies IOException and SecurityException during GameData Refresh freshness
+     * inspection log a WARNING and remain non-fatal.
      *
      * @throws Exception if fixture setup unexpectedly fails
      */
     @Test
-    void gameDataFreshnessFailureRemainsNonfatal() throws Exception {
-        Path dataDirectory = Files.createDirectory(tempDir.resolve("data"));
+    void gameDataFreshnessIoAndSecurityFailuresLogWarningAndRemainNonfatal() throws Exception {
+        Path ioDir = Files.createDirectory(tempDir.resolve("io-freshness"));
+        Path securityDir = Files.createDirectory(tempDir.resolve("security-freshness"));
+        copyGameData(ioDir);
+        copyGameData(securityDir);
+        RecordingRefreshScheduler scheduler = new RecordingRefreshScheduler();
+
+        Logger logger = Logger.getLogger(AppBootstrap.class.getName());
+        List<LogRecord> warnings = new ArrayList<>();
+        Handler capture = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                if (record.getLevel().intValue() >= Level.WARNING.intValue()) {
+                    warnings.add(record);
+                }
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        logger.addHandler(capture);
+        try {
+            AppBootstrap ioBootstrap = new AppBootstrap(
+                    tempDir.resolve("executable"),
+                    ioDir,
+                    scheduler,
+                    new FailingFreshnessChecks());
+            try (AppSession session = assertDoesNotThrow(ioBootstrap::openSession)) {
+                assertEquals(ioDir, session.dataDirectory());
+                assertNotNull(session.shipArtwork());
+            }
+
+            AppBootstrap securityBootstrap = new AppBootstrap(
+                    tempDir.resolve("executable"),
+                    securityDir,
+                    scheduler,
+                    refresh -> {
+                        throw new SecurityException("simulated restricted manifest metadata");
+                    });
+            try (AppSession session = assertDoesNotThrow(securityBootstrap::openSession)) {
+                assertEquals(securityDir, session.dataDirectory());
+                assertNotNull(session.shipArtwork());
+            }
+        } finally {
+            logger.removeHandler(capture);
+        }
+
+        assertAll(
+                () -> assertTrue(scheduler.scheduledRefreshes.isEmpty()),
+                () -> assertEquals(2, warnings.size(), "Both IOException and SecurityException must log WARNING"),
+                () -> assertInstanceOf(IOException.class, warnings.get(0).getThrown()),
+                () -> assertInstanceOf(SecurityException.class, warnings.get(1).getThrown()));
+    }
+
+    /**
+     * Verifies a failure during freshness inspection after AppSession construction
+     * closes the opened AppSession and Ship Artwork before propagating.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
+    @Test
+    void failureDuringFreshnessCheckClosesOpenedSessionAndArtwork() throws Exception {
+        Path dataDirectory = Files.createDirectory(tempDir.resolve("freshness-runtime-failure"));
         copyGameData(dataDirectory);
-        RecordingBackgroundJobs jobs = new RecordingBackgroundJobs();
+        AtomicReference<ShipArtwork> openedArtwork = new AtomicReference<>();
+        AtomicReference<Ship> sampleShip = new AtomicReference<>();
+        RuntimeException freshnessBug = new IllegalStateException("unexpected freshness failure");
+
         AppBootstrap bootstrap = new AppBootstrap(
                 tempDir.resolve("executable"),
                 dataDirectory,
-                jobs,
-                new FailingFreshnessChecks());
+                new RecordingRefreshScheduler(),
+                refresh -> {
+                    throw freshnessBug;
+                },
+                (directory, data, rosterShips) -> {
+                    sampleShip.set(data.ships().iterator().next());
+                    ShipArtwork artwork = ShipArtwork.open(directory, data, List.of());
+                    openedArtwork.set(artwork);
+                    return artwork;
+                });
 
-        assertDoesNotThrow(bootstrap::bootstrap);
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, bootstrap::openSession);
 
-        assertEquals(dataDirectory, App.dataDir());
-        assertTrue(jobs.gameDataRefreshes.isEmpty());
-        assertNotNull(App.shipArtwork());
+        assertAll(
+                () -> assertSame(freshnessBug, thrown),
+                () -> assertNotNull(openedArtwork.get()),
+                () -> assertThrows(IllegalStateException.class,
+                        () -> openedArtwork.get().forShip(sampleShip.get(), ShipArtwork.Presentation.GENERIC),
+                        "Ship Artwork must be closed when post-construction freshness check fails"));
+    }
+
+    /**
+     * Verifies a failure during refresh scheduling after AppSession construction
+     * closes the opened AppSession and Ship Artwork before propagating.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
+    @Test
+    void failureDuringRefreshSchedulingClosesOpenedSessionAndArtwork() throws Exception {
+        Path dataDirectory = Files.createDirectory(tempDir.resolve("schedule-failure"));
+        copyGameData(dataDirectory);
+        AtomicReference<AppSession> openedSession = new AtomicReference<>();
+        AtomicReference<ShipArtwork> openedArtwork = new AtomicReference<>();
+        AtomicReference<Ship> sampleShip = new AtomicReference<>();
+        RuntimeException scheduleFailure = new IllegalStateException("simulated scheduling failure");
+
+        AppBootstrap bootstrap = new AppBootstrap(
+                tempDir.resolve("executable"),
+                dataDirectory,
+                (session, refresh) -> {
+                    openedSession.set(session);
+                    throw scheduleFailure;
+                },
+                new RecordingFreshnessChecks(),
+                (directory, data, rosterShips) -> {
+                    sampleShip.set(data.ships().iterator().next());
+                    ShipArtwork artwork = ShipArtwork.open(directory, data, List.of());
+                    openedArtwork.set(artwork);
+                    return artwork;
+                });
+
+        IllegalStateException thrown = assertThrows(IllegalStateException.class, bootstrap::openSession);
+
+        assertAll(
+                () -> assertSame(scheduleFailure, thrown),
+                () -> assertNotNull(openedSession.get()),
+                () -> assertThrows(IllegalStateException.class, () -> openedSession.get().dataDirectory(),
+                        "Opened AppSession must be closed when scheduling fails"),
+                () -> assertThrows(IllegalStateException.class,
+                        () -> openedArtwork.get().forShip(sampleShip.get(), ShipArtwork.Presentation.GENERIC),
+                        "Opened Ship Artwork must be closed when scheduling fails"));
+    }
+
+    /**
+     * Verifies partial-open cleanup closes either an opened AppSession or raw
+     * Ship Artwork and attaches any teardown exception as suppressed on the
+     * primary failure.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
+    @Test
+    void partialOpenCleanupAttachesTeardownFailureAsSuppressed() throws Exception {
+        Path dataDirectory = Files.createDirectory(tempDir.resolve("suppressed-cleanup"));
+        copyGameData(dataDirectory);
+        GameData gameData = GameData.load(dataDirectory);
+        Ship sampleShip = gameData.ships().iterator().next();
+
+        // Case 1: failure before AppSession construction closes Ship Artwork directly.
+        ShipArtwork rawArtwork = ShipArtwork.open(dataDirectory, gameData, List.of());
+        RuntimeException preSessionFailure = new IllegalStateException("before session");
+        AppBootstrap.closePartiallyOpened(null, rawArtwork, preSessionFailure);
+        assertThrows(IllegalStateException.class,
+                () -> rawArtwork.forShip(sampleShip, ShipArtwork.Presentation.GENERIC));
+
+        // Case 2: failure after AppSession construction attaches teardown failure as suppressed.
+        ShipArtwork sessionArtwork = ShipArtwork.open(dataDirectory, gameData, List.of());
+        RuntimeException teardownFailure = new IllegalStateException("executor shutdown boom");
+        AppSession session = new AppSession(
+                dataDirectory,
+                gameData,
+                new com.kor.admiralty.beans.Admirals(gameData),
+                new com.kor.admiralty.io.AdmiralsStore(),
+                sessionArtwork,
+                () -> new FailingShutdownExecutorService(teardownFailure));
+        session.scheduleGameDataRefresh(new GameDataRefresh(dataDirectory));
+
+        RuntimeException primaryFailure = new IllegalStateException("primary startup failure");
+        AppBootstrap.closePartiallyOpened(session, sessionArtwork, primaryFailure);
+
+        assertAll(
+                () -> assertArrayEquals(new Throwable[]{teardownFailure}, primaryFailure.getSuppressed()),
+                () -> assertThrows(IllegalStateException.class, session::dataDirectory),
+                () -> assertThrows(IllegalStateException.class,
+                        () -> sessionArtwork.forShip(sampleShip, ShipArtwork.Presentation.GENERIC)));
     }
 
     /**
@@ -322,21 +654,24 @@ class AppBootstrapTest {
         copyResource("/admirals/existing-admirals.xml", dataDirectory.resolve("admirals.xml"));
         writeFreshHashes(dataDirectory);
         Path cacheFile = Files.writeString(dataDirectory.resolve("icons.zip"), "not a zip archive");
-        RecordingBackgroundJobs jobs = new RecordingBackgroundJobs();
-        AppBootstrap bootstrap = new AppBootstrap(tempDir.resolve("executable"), dataDirectory,
-                jobs, new RecordingFreshnessChecks(),
+        RecordingRefreshScheduler scheduler = new RecordingRefreshScheduler();
+        AppBootstrap bootstrap = new AppBootstrap(
+                tempDir.resolve("executable"),
+                dataDirectory,
+                scheduler,
+                new RecordingFreshnessChecks(),
                 (directory, data, rosterShips) -> ShipArtwork.open(directory, data, List.of()));
 
-        assertDoesNotThrow(bootstrap::bootstrap);
-
-        assertEquals("not a zip archive", Files.readString(cacheFile));
-        assertEquals(dataDirectory, App.dataDir());
-        assertNotNull(App.shipArtwork());
+        try (AppSession session = assertDoesNotThrow(bootstrap::openSession)) {
+            assertEquals("not a zip archive", Files.readString(cacheFile));
+            assertEquals(dataDirectory, session.dataDirectory());
+            assertNotNull(session.shipArtwork());
+        }
     }
 
     /**
-     * Verifies missing required Ships data aborts startup before state publication
-     * or job scheduling.
+     * Verifies missing required Ships data aborts session opening before
+     * scheduling any GameData Refresh.
      *
      * @throws Exception if fixture setup unexpectedly fails
      */
@@ -345,13 +680,37 @@ class AppBootstrapTest {
         Path dataDirectory = Files.createDirectory(tempDir.resolve("data"));
         copyGameData(dataDirectory);
         Files.delete(dataDirectory.resolve("ships.csv"));
-        RecordingBackgroundJobs jobs = new RecordingBackgroundJobs();
-        AppBootstrap bootstrap = new AppBootstrap(tempDir.resolve("executable"), dataDirectory, jobs);
+        RecordingRefreshScheduler scheduler = new RecordingRefreshScheduler();
+        AppBootstrap bootstrap = new AppBootstrap(tempDir.resolve("executable"), dataDirectory, scheduler);
 
-        assertThrows(AppBootstrapException.class, bootstrap::bootstrap);
+        assertThrows(AppBootstrapException.class, bootstrap::openSession);
 
-        assertTrue(jobs.gameDataRefreshes.isEmpty());
-        assertThrows(IllegalStateException.class, App::dataDir);
+        assertTrue(scheduler.scheduledRefreshes.isEmpty());
+    }
+
+    /**
+     * Verifies the temporary bootstrap() compatibility path continues publishing
+     * state to App until Swing callers cut over to AppSession.
+     *
+     * @throws Exception if fixture setup or compatibility bootstrap fails
+     */
+    @Test
+    void legacyBootstrapCompatibilityPathPublishesAppStateAndSchedulesRefresh() throws Exception {
+        Path dataDirectory = Files.createDirectory(tempDir.resolve("legacy-data"));
+        copyGameData(dataDirectory);
+        List<GameDataRefresh> legacyRefreshes = new ArrayList<>();
+
+        AppBootstrap.BackgroundJobs legacyJobs = legacyRefreshes::add;
+        new AppBootstrap(
+                tempDir.resolve("executable"),
+                dataDirectory,
+                legacyJobs).bootstrap();
+
+        assertAll(
+                () -> assertEquals(dataDirectory, App.dataDir()),
+                () -> assertNotNull(App.gameData().ship("U.S.S. Enterprise")),
+                () -> assertNotNull(App.shipArtwork()),
+                () -> assertEquals(1, legacyRefreshes.size()));
     }
 
     /**
@@ -420,22 +779,19 @@ class AppBootstrapTest {
     }
 
     /**
-     * Records requested work without starting threads or touching the network.
+     * Records requested session refreshes without starting threads or touching the
+     * network.
      */
-    private static final class RecordingBackgroundJobs implements AppBootstrap.BackgroundJobs {
+    private static final class RecordingRefreshScheduler implements AppBootstrap.RefreshScheduler {
 
-        private final List<GameDataRefresh> gameDataRefreshes = new ArrayList<GameDataRefresh>();
+        private final List<AppSession> scheduledSessions = new ArrayList<>();
+        private final List<GameDataRefresh> scheduledRefreshes = new ArrayList<>();
 
-        /**
-         * Records the exact GameData Refresh scheduled by bootstrap.
-         *
-         * @param refresh scheduled application-owned refresh
-         */
         @Override
-        public void scheduleGameDataRefresh(GameDataRefresh refresh) {
-            gameDataRefreshes.add(refresh);
+        public void scheduleGameDataRefresh(AppSession session, GameDataRefresh refresh) {
+            scheduledSessions.add(session);
+            scheduledRefreshes.add(refresh);
         }
-
     }
 
     /**
@@ -445,18 +801,11 @@ class AppBootstrapTest {
 
         private GameDataRefresh consultedRefresh;
 
-        /**
-         * Records and marks due the exact refresh whose policy bootstrap consults.
-         *
-         * @param refresh application-owned refresh under test
-         * @return always {@code true} so scheduling can be observed
-         */
         @Override
         public boolean isGameDataRefreshDue(GameDataRefresh refresh) {
             consultedRefresh = refresh;
             return true;
         }
-
     }
 
     /**
@@ -464,17 +813,49 @@ class AppBootstrapTest {
      */
     private static final class FailingFreshnessChecks implements AppBootstrap.FreshnessChecks {
 
-        /**
-         * Simulates unreadable GameData Refresh freshness metadata.
-         *
-         * @param refresh application-owned refresh under test
-         * @return never returns
-         * @throws IOException always
-         */
         @Override
         public boolean isGameDataRefreshDue(GameDataRefresh refresh) throws IOException {
             throw new IOException("simulated unreadable GameData freshness metadata");
         }
+    }
 
+    /**
+     * Simulates an executor whose shutdownNow() throws during startup rollback.
+     */
+    private static final class FailingShutdownExecutorService extends java.util.concurrent.AbstractExecutorService {
+
+        private final RuntimeException shutdownFailure;
+
+        private FailingShutdownExecutorService(RuntimeException shutdownFailure) {
+            this.shutdownFailure = shutdownFailure;
+        }
+
+        @Override
+        public void shutdown() {
+        }
+
+        @Override
+        public List<Runnable> shutdownNow() {
+            throw shutdownFailure;
+        }
+
+        @Override
+        public boolean isShutdown() {
+            return false;
+        }
+
+        @Override
+        public boolean isTerminated() {
+            return false;
+        }
+
+        @Override
+        public boolean awaitTermination(long timeout, java.util.concurrent.TimeUnit unit) {
+            return false;
+        }
+
+        @Override
+        public void execute(Runnable command) {
+        }
     }
 }

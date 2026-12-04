@@ -39,9 +39,7 @@ import java.beans.Beans;
 import java.io.Serial;
 import java.lang.Thread.UncaughtExceptionHandler;
 import java.net.URISyntaxException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.CodeSource;
 import java.util.Locale;
 import java.util.SortedMap;
 import java.util.TreeMap;
@@ -217,24 +215,18 @@ public class AdmiraltyConsole extends JFrame implements Runnable, UncaughtExcept
 
     /**
      * Resolves the directory containing the running jar, packaged executable, or
-     * exploded classes.
+     * exploded classes by delegating to {@link AppBootstrap}.
+     * Retained temporarily until existing Swing entry points migrate to {@link AppBootstrap}.
      *
      * @param workingDirectory fallback when the runtime exposes no code source
      * @return candidate executable directory supplied to AppBootstrap
-     * @throws URISyntaxException if the runtime code-source URL cannot be converted
-     *                            to a path
+     * @throws AppBootstrapException if the runtime code-source URL cannot be converted
+     *                               to a path
+     * @throws URISyntaxException    retained temporarily for existing Swing entry-point callers
      */
-    static Path candidateExecutableDirectory(Path workingDirectory) throws URISyntaxException {
-        CodeSource codeSource = AdmiraltyConsole.class.getProtectionDomain().getCodeSource();
-        if (codeSource == null || codeSource.getLocation() == null) {
-            return workingDirectory;
-        }
-
-        Path location = Path.of(codeSource.getLocation().toURI());
-        if (Files.isRegularFile(location) && location.getParent() != null) {
-            return location.getParent();
-        }
-        return location;
+    static Path candidateExecutableDirectory(Path workingDirectory)
+            throws AppBootstrapException, URISyntaxException {
+        return AppBootstrap.candidateExecutableDirectory(workingDirectory);
     }
 
     /**

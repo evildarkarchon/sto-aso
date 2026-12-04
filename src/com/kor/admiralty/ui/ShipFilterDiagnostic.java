@@ -16,15 +16,15 @@
  */
 package com.kor.admiralty.ui;
 
-import com.kor.admiralty.App;
+import com.kor.admiralty.AppBootstrap;
 import com.kor.admiralty.AppBootstrapException;
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.shipfilter.ShipFilters;
 
 import java.io.PrintStream;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Standalone diagnostic for inspecting the headless canonical Ship Filter.
@@ -38,28 +38,30 @@ public final class ShipFilterDiagnostic {
     }
 
     /**
-     * Bootstraps GameData before printing the standalone Ship Filter diagnostic,
-     * then closes the module owned by this short-lived application root.
+     * Loads GameData headlessly before printing the standalone Ship Filter
+     * diagnostic without loading Admirals, opening Ship Artwork, or scheduling
+     * GameData Refresh.
      *
      * @param args ignored command-line arguments
-     * @throws AppBootstrapException if application data cannot be loaded completely
+     * @throws AppBootstrapException if the runtime data directory or GameData
+     *                               cannot be loaded completely
      */
     static void main(String[] args) throws AppBootstrapException {
-        AdmiraltyConsole.bootstrapApplication();
-        run(App.shipArtwork(), App.gameData().ships(), System.out);
+        run(AppBootstrap.forRuntime(), System.out);
     }
 
     /**
-     * Prints the headless projection inside the diagnostic root's owned artwork lifetime.
+     * Loads canonical GameData through the supplied bootstrap and prints the
+     * headless Ship Filter projection. The caller retains ownership of the stream.
      *
-     * @param artwork module opened during application bootstrap and closed on return
-     * @param ships canonical Ships to inspect
-     * @param output caller-owned destination for the diagnostic
+     * @param bootstrap bootstrap resolving the data directory and loading GameData
+     * @param output    caller-owned destination for the diagnostic
+     * @throws AppBootstrapException if GameData cannot be loaded completely
      */
-    static void run(ShipArtwork artwork, Collection<Ship> ships, PrintStream output) {
-        try (artwork) {
-            printShips(ships, output);
-        }
+    static void run(AppBootstrap bootstrap, PrintStream output) throws AppBootstrapException {
+        Objects.requireNonNull(bootstrap, "bootstrap");
+        Objects.requireNonNull(output, "output");
+        printShips(bootstrap.loadGameData().ships(), output);
     }
 
     /**

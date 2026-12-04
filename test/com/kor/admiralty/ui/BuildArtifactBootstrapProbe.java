@@ -8,10 +8,9 @@
  */
 package com.kor.admiralty.ui;
 
-import com.kor.admiralty.App;
 import com.kor.admiralty.AppBootstrap;
+import com.kor.admiralty.AppSession;
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.io.GameDataRefresh;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 
 import java.nio.file.Path;
@@ -26,10 +25,11 @@ public final class BuildArtifactBootstrapProbe {
     }
 
     /**
-     * Resolves the executable directory from the active classpath, bootstraps
-     * the application, compares both paths with caller-supplied expectations, and
-     * requests generic artwork from the packaged module, and closes its owned
-     * lifetime idempotently before the child process exits.
+     * Resolves the executable directory from the active classpath, opens an
+     * {@link AppSession} without background refresh, compares both paths with
+     * caller-supplied expectations, requests generic Ship Artwork from the
+     * packaged module, and closes the session idempotently before the child
+     * process exits.
      *
      * @param args expected executable directory followed by expected GameData
      *             directory
@@ -44,7 +44,7 @@ public final class BuildArtifactBootstrapProbe {
         Path workingDirectory = Path.of(System.getProperty("user.dir")).toRealPath();
         Path expectedExecutableDirectory = Path.of(args[0]).toRealPath();
         Path expectedDataDirectory = Path.of(args[1]).toRealPath();
-        Path executableDirectory = AdmiraltyConsole
+        Path executableDirectory = AppBootstrap
                 .candidateExecutableDirectory(workingDirectory)
                 .toRealPath();
 
@@ -54,44 +54,20 @@ public final class BuildArtifactBootstrapProbe {
                             + " but resolved " + executableDirectory + ".");
         }
 
-        AdmiraltyConsole.bootstrapApplication(
-                executableDirectory,
-                workingDirectory,
-                new NoOpBackgroundJobs());
-
-        ShipArtwork artwork = App.shipArtwork();
-        try {
-            Path dataDirectory = App.dataDir().toRealPath();
+        try (AppSession session = new AppBootstrap(executableDirectory, workingDirectory)
+                .openSessionWithoutRefresh()) {
+            Path dataDirectory = session.dataDirectory().toRealPath();
             if (!expectedDataDirectory.equals(dataDirectory)) {
                 throw new AssertionError(
                         "Expected GameData directory " + expectedDataDirectory
                                 + " but resolved " + dataDirectory + ".");
             }
-            Ship ship = App.gameData().ships().iterator().next();
-            if (artwork.forShip(ship, ShipArtwork.Presentation.GENERIC) == null) {
+            Ship ship = session.gameData().ships().iterator().next();
+            if (session.shipArtwork().forShip(ship, ShipArtwork.Presentation.GENERIC) == null) {
                 throw new AssertionError("Bootstrapped Ship Artwork returned no generic handle.");
             }
-        } finally {
-            // The probe owns a real artwork lifetime even without constructing a frame.
-            artwork.close();
-            artwork.close();
+            // Exercise idempotent close before try-with-resources closes the session again.
+            session.close();
         }
-    }
-
-    /**
-     * Prevents optional refresh work from escaping the synchronous bootstrap probe.
-     */
-    private static final class NoOpBackgroundJobs implements AppBootstrap.BackgroundJobs {
-
-        /**
-         * Accepts the optional GameData Refresh without starting background work.
-         *
-         * @param refresh scheduled application-owned refresh
-         */
-        @Override
-        public void scheduleGameDataRefresh(GameDataRefresh refresh) {
-            // The probe verifies startup and data-directory selection, not refresh execution.
-        }
-
     }
 }

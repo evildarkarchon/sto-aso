@@ -1,0 +1,306 @@
+/**
+ * Copyright (C) 2026 Dave Kor
+ * <p>
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ * <p>
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ * <p>
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+package com.kor.admiralty;
+
+import com.kor.admiralty.beans.Admirals;
+import com.kor.admiralty.io.AdmiralsStore;
+import com.kor.admiralty.io.AdmiralsStoreException;
+import com.kor.admiralty.io.GameData;
+import com.kor.admiralty.io.GameDataRefresh;
+import com.kor.admiralty.ui.artwork.ShipArtwork;
+import com.kor.admiralty.ui.workers.UpdateDataFiles;
+
+import java.nio.file.Path;
+import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.function.Supplier;
+
+/**
+ * Owns one application launch's resolved data directory, loaded GameData,
+ * Admirals state, persistence store, Ship Artwork lifetime, and optional
+ * background GameData Refresh executor.
+ */
+public final class AppSession implements AutoCloseable {
+
+    private final Path dataDirectory;
+    private final GameData gameData;
+    private final Admirals admirals;
+    private final AdmiralsStore admiralsStore;
+    private final ShipArtwork shipArtwork;
+    private final Supplier<ExecutorService> refreshExecutorFactory;
+    private final Object lifecycleLock = new Object();
+    private volatile boolean closed;
+    private ExecutorService refreshExecutor;
+
+    /**
+     * Creates a session owning the loaded application dependencies and using a
+     * lazily created single-thread daemon executor for background GameData Refresh.
+     *
+     * @param dataDirectory resolved application data directory
+     * @param gameData      loaded canonical reference data
+     * @param admirals      loaded or newly created Admirals state
+     * @param admiralsStore initialized Admirals persistence store
+     * @param shipArtwork   opened application-owned Ship Artwork
+     */
+    AppSession(
+            Path dataDirectory,
+            GameData gameData,
+            Admirals admirals,
+            AdmiralsStore admiralsStore,
+            ShipArtwork shipArtwork) {
+        this(
+                dataDirectory,
+                gameData,
+                admirals,
+                admiralsStore,
+                shipArtwork,
+                AppSession::createRefreshExecutor);
+    }
+
+    /**
+     * Creates a session with a replaceable background refresh executor factory for
+     * deterministic lifecycle tests.
+     *
+     * @param dataDirectory          resolved application data directory
+     * @param gameData               loaded canonical reference data
+     * @param admirals               loaded or newly created Admirals state
+     * @param admiralsStore          initialized Admirals persistence store
+     * @param shipArtwork            opened application-owned Ship Artwork
+     * @param refreshExecutorFactory factory lazily invoked only if a GameData Refresh is scheduled
+     */
+    AppSession(
+            Path dataDirectory,
+            GameData gameData,
+            Admirals admirals,
+            AdmiralsStore admiralsStore,
+            ShipArtwork shipArtwork,
+            Supplier<ExecutorService> refreshExecutorFactory) {
+        this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
+        this.gameData = Objects.requireNonNull(gameData, "gameData");
+        this.admirals = Objects.requireNonNull(admirals, "admirals");
+        this.admiralsStore = Objects.requireNonNull(admiralsStore, "admiralsStore");
+        this.shipArtwork = Objects.requireNonNull(shipArtwork, "shipArtwork");
+        this.refreshExecutorFactory = Objects.requireNonNull(
+                refreshExecutorFactory,
+                "refreshExecutorFactory");
+    }
+
+    /**
+     * Creates the single-thread daemon executor used for optional background
+     * GameData Refresh work so background threads never prevent JVM exit.
+     *
+     * @return single-thread daemon executor service
+     */
+    static ExecutorService createRefreshExecutor() {
+        return Executors.newSingleThreadExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "aso-gamedata-refresh");
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
+
+    /**
+     * Returns the resolved directory used for all application data files.
+     *
+     * @return resolved data directory
+     * @throws IllegalStateException if this session has been closed
+     */
+    public Path dataDirectory() {
+        requireOpen();
+        return dataDirectory;
+    }
+
+    /**
+     * Returns the loaded canonical GameData for this session.
+     *
+     * @return loaded GameData
+     * @throws IllegalStateException if this session has been closed
+     */
+    public GameData gameData() {
+        requireOpen();
+        return gameData;
+    }
+
+    /**
+     * Returns the loaded or newly created Admirals container for this session.
+     *
+     * @return session Admirals
+     * @throws IllegalStateException if this session has been closed
+     */
+    public Admirals admirals() {
+        requireOpen();
+        return admirals;
+    }
+
+    /**
+     * Returns the initialized Admirals persistence store for this session.
+     *
+     * @return session AdmiralsStore
+     * @throws IllegalStateException if this session has been closed
+     */
+    public AdmiralsStore admiralsStore() {
+        requireOpen();
+        return admiralsStore;
+    }
+
+    /**
+     * Returns the Ship Artwork lifetime owned by this session.
+     *
+     * @return session ShipArtwork
+     * @throws IllegalStateException if this session has been closed
+     */
+    public ShipArtwork shipArtwork() {
+        requireOpen();
+        return shipArtwork;
+    }
+
+    /**
+     * Schedules the exact GameData Refresh instance consulted during startup on a
+     * lazily created single-thread daemon executor.
+     *
+     * @param refresh exact GameData Refresh instance due for background work
+     * @throws NullPointerException  if {@code refresh} is null
+     * @throws IllegalStateException if this session has been closed
+     */
+    void scheduleGameDataRefresh(GameDataRefresh refresh) {
+        Objects.requireNonNull(refresh, "refresh");
+        synchronized (lifecycleLock) {
+            if (closed) {
+                throw new IllegalStateException("AppSession is closed");
+            }
+            if (refreshExecutor == null) {
+                refreshExecutor = Objects.requireNonNull(
+                        refreshExecutorFactory.get(),
+                        "refreshExecutor");
+            }
+            refreshExecutor.submit(new UpdateDataFiles(refresh));
+        }
+    }
+
+    /**
+     * Persists Admirals to this session's data directory and closes session-owned
+     * resources once. Repeated calls, or calls after {@link #close()}, are no-ops.
+     * Session resources are still closed if persistence fails, with any teardown
+     * failure attached as suppressed on the primary failure.
+     *
+     * @throws AdmiralsStoreException if Admirals persistence fails
+     */
+    public void saveAndClose() throws AdmiralsStoreException {
+        synchronized (lifecycleLock) {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            AdmiralsStoreException saveFailure = null;
+            RuntimeException runtimeFailure = null;
+            Error errorFailure = null;
+            try {
+                admiralsStore.save(dataDirectory, admirals);
+            } catch (AdmiralsStoreException cause) {
+                saveFailure = cause;
+            } catch (RuntimeException cause) {
+                runtimeFailure = cause;
+            } catch (Error cause) {
+                errorFailure = cause;
+            } finally {
+                Throwable primaryFailure = saveFailure != null
+                        ? saveFailure
+                        : (runtimeFailure != null ? runtimeFailure : errorFailure);
+                closeResources(primaryFailure);
+            }
+            if (saveFailure != null) {
+                throw saveFailure;
+            }
+            if (runtimeFailure != null) {
+                throw runtimeFailure;
+            }
+            if (errorFailure != null) {
+                throw errorFailure;
+            }
+        }
+    }
+
+    /**
+     * Closes session-owned resources once without writing {@code admirals.xml}.
+     * Repeated calls, or calls after {@link #saveAndClose()}, are no-ops.
+     */
+    @Override
+    public void close() {
+        synchronized (lifecycleLock) {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            closeResources(null);
+        }
+    }
+
+    /**
+     * Rejects post-close dependency access so closed sessions fail loudly.
+     */
+    private void requireOpen() {
+        if (closed) {
+            throw new IllegalStateException("AppSession is closed");
+        }
+    }
+
+    /**
+     * Shuts down any lazily created refresh executor via {@code shutdownNow()}
+     * (never {@code SwingWorker.cancel(true)}) and closes Ship Artwork, ensuring
+     * both steps run even if one throws.
+     *
+     * @param primaryFailure failure already thrown by {@code saveAndClose()}, or
+     *                       {@code null} if no prior failure occurred
+     */
+    private void closeResources(Throwable primaryFailure) {
+        ExecutorService executor = refreshExecutor;
+        refreshExecutor = null;
+        Throwable teardownFailure = primaryFailure;
+
+        if (executor != null) {
+            try {
+                executor.shutdownNow();
+            } catch (RuntimeException | Error failure) {
+                if (teardownFailure == null) {
+                    teardownFailure = failure;
+                } else {
+                    teardownFailure.addSuppressed(failure);
+                }
+            }
+        }
+
+        try {
+            shipArtwork.close();
+        } catch (RuntimeException | Error failure) {
+            if (teardownFailure == null) {
+                teardownFailure = failure;
+            } else {
+                teardownFailure.addSuppressed(failure);
+            }
+        }
+
+        if (primaryFailure == null && teardownFailure != null) {
+            if (teardownFailure instanceof RuntimeException runtimeFailure) {
+                throw runtimeFailure;
+            }
+            if (teardownFailure instanceof Error errorFailure) {
+                throw errorFailure;
+            }
+        }
+    }
+}

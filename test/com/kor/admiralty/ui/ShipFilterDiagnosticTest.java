@@ -8,6 +8,7 @@
  */
 package com.kor.admiralty.ui;
 
+import com.kor.admiralty.AppBootstrap;
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.SpecialAbility;
@@ -15,44 +16,110 @@ import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
 import com.kor.admiralty.enums.ShipFaction;
 import com.kor.admiralty.enums.Tier;
-import com.kor.admiralty.ui.artwork.ShipArtwork;
-import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.PrintStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Verifies the standalone diagnostic prints the complete headless projection.
+ * Verifies the standalone diagnostic loads GameData headlessly and prints the
+ * complete canonical projection.
  */
 class ShipFilterDiagnosticTest {
+
+    private static final List<String> GAME_DATA_FILES = List.of(
+            "ships.csv", "renamed.csv", "traits.csv", "events.csv", "assignments.csv");
+
+    private static final List<String> EXPECTED_FIXTURE_OUTPUT = List.of(
+            "1: Class F Shuttle",
+            "2: Danube Runabout",
+            "3: R.R.W. Dhelan",
+            "4: I.K.S. Bortas",
+            "5: Jem'Hadar Vanguard Carrier",
+            "6: U.S.S. Enterprise",
+            "6/6 ships.");
 
     @TempDir
     Path directory;
 
-    /** Verifies an offline diagnostic ends its owned module lifetime after printing. */
+    /**
+     * Verifies headless diagnostics succeed via {@link AppBootstrap#loadGameData()}
+     * when {@code admirals.xml} is missing without creating Admirals state,
+     * opening Ship Artwork, or scheduling GameData Refresh.
+     *
+     * @throws Exception if fixture setup or headless diagnostic execution fails
+     */
     @Test
-    void printingClosesTheOwnedArtworkModule() {
-        Ship ship = ship("Test Ship", Tier.Tier6);
-        ShipArtwork artwork = ShipArtworkTestFixture.offline(directory, List.of(ship));
+    void headlessDiagnosticSucceedsWhenAdmiralsFileIsMissing() throws Exception {
+        Path executableDirectory = Files.createDirectory(directory.resolve("executable"));
+        Path dataDirectory = Files.createDirectory(directory.resolve("data"));
+        copyGameData(dataDirectory);
+        Set<String> initialEntries = directoryEntries(dataDirectory);
+        Set<Long> refreshThreadsBefore = activeRefreshThreadIds();
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 
         try (PrintStream output = new PrintStream(bytes, true, StandardCharsets.UTF_8)) {
-            ShipFilterDiagnostic.run(artwork, List.of(ship), output);
+            ShipFilterDiagnostic.run(new AppBootstrap(executableDirectory, dataDirectory), output);
         }
 
-        assertEquals(List.of("1: Test Ship", "1/1 ships."),
-                bytes.toString(StandardCharsets.UTF_8).lines().toList());
-        assertThrows(IllegalStateException.class,
-                () -> artwork.forShip(ship, ShipArtwork.Presentation.GENERIC));
-        artwork.close();
+        assertAll(
+                () -> assertEquals(EXPECTED_FIXTURE_OUTPUT,
+                        bytes.toString(StandardCharsets.UTF_8).lines().toList()),
+                () -> assertTrue(Files.notExists(dataDirectory.resolve("admirals.xml")),
+                        "Headless diagnostic must not create admirals.xml"),
+                () -> assertEquals(initialEntries, directoryEntries(dataDirectory),
+                        "Headless diagnostic must not create Ship Artwork or GameData Refresh files"),
+                () -> assertTrue(refreshThreadsBefore.containsAll(activeRefreshThreadIds()),
+                        "Headless diagnostic must not start a GameData Refresh executor thread"));
+    }
+
+    /**
+     * Verifies headless diagnostics succeed via {@link AppBootstrap#loadGameData()}
+     * even when {@code admirals.xml} is corrupt, proving JAXB/Admirals loading,
+     * Ship Artwork opening, and GameData Refresh scheduling are bypassed.
+     *
+     * @throws Exception if fixture setup or headless diagnostic execution fails
+     */
+    @Test
+    void headlessDiagnosticSucceedsWhenAdmiralsFileIsCorrupt() throws Exception {
+        Path executableDirectory = Files.createDirectory(directory.resolve("executable"));
+        Path dataDirectory = Files.createDirectory(directory.resolve("data"));
+        copyGameData(dataDirectory);
+        Path admiralsFile = Files.writeString(
+                dataDirectory.resolve("admirals.xml"),
+                "<<<corrupt admirals xml>>>",
+                StandardCharsets.UTF_8);
+        Set<String> initialEntries = directoryEntries(dataDirectory);
+        Set<Long> refreshThreadsBefore = activeRefreshThreadIds();
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+
+        try (PrintStream output = new PrintStream(bytes, true, StandardCharsets.UTF_8)) {
+            ShipFilterDiagnostic.run(new AppBootstrap(executableDirectory, dataDirectory), output);
+        }
+
+        assertAll(
+                () -> assertEquals(EXPECTED_FIXTURE_OUTPUT,
+                        bytes.toString(StandardCharsets.UTF_8).lines().toList()),
+                () -> assertEquals("<<<corrupt admirals xml>>>",
+                        Files.readString(admiralsFile, StandardCharsets.UTF_8)),
+                () -> assertEquals(initialEntries, directoryEntries(dataDirectory),
+                        "Headless diagnostic must not create Ship Artwork or GameData Refresh files"),
+                () -> assertTrue(refreshThreadsBefore.containsAll(activeRefreshThreadIds()),
+                        "Headless diagnostic must not start a GameData Refresh executor thread"));
     }
 
     /**
@@ -98,5 +165,48 @@ class ShipFilterDiagnosticTest {
     private static Ship ship(String name, Tier tier) {
         return new ShipImpl(ShipFaction.Federation, tier, Rarity.Common, Role.Eng,
                 name, 10, 20, 30, SpecialAbility.none(), "");
+    }
+
+    /**
+     * Copies the complete small GameData fixture into a temporary directory.
+     *
+     * @param destination directory receiving the fixture files
+     * @throws IOException if a fixture is absent or cannot be copied
+     */
+    private void copyGameData(Path destination) throws IOException {
+        for (String filename : GAME_DATA_FILES) {
+            try (InputStream fixture = getClass().getResourceAsStream("/gamedata/" + filename)) {
+                if (fixture == null) {
+                    throw new IOException("Missing test fixture: " + filename);
+                }
+                Files.copy(fixture, destination.resolve(filename));
+            }
+        }
+    }
+
+    /**
+     * Captures the filenames directly inside one temporary data directory.
+     *
+     * @param dataDirectory directory to list
+     * @return immutable set of entry filenames
+     * @throws IOException if the directory cannot be listed
+     */
+    private static Set<String> directoryEntries(Path dataDirectory) throws IOException {
+        try (Stream<Path> entries = Files.list(dataDirectory)) {
+            return entries.map(path -> path.getFileName().toString()).collect(Collectors.toSet());
+        }
+    }
+
+    /**
+     * Collects thread IDs for any live GameData Refresh executor threads so tests
+     * verify headless diagnostics do not spawn a new refresh worker.
+     *
+     * @return active refresh thread IDs
+     */
+    private static Set<Long> activeRefreshThreadIds() {
+        return Thread.getAllStackTraces().keySet().stream()
+                .filter(thread -> "aso-gamedata-refresh".equals(thread.getName()))
+                .map(Thread::threadId)
+                .collect(Collectors.toSet());
     }
 }
