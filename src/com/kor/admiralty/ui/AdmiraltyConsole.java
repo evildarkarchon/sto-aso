@@ -16,17 +16,12 @@
  *******************************************************************************/
 package com.kor.admiralty.ui;
 
-import com.kor.admiralty.App;
-import com.kor.admiralty.AppBootstrap;
-import com.kor.admiralty.AppBootstrapException;
+import com.kor.admiralty.AppSession;
 import com.kor.admiralty.beans.Admirals;
-import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.io.AdmiralsStoreException;
-import com.kor.admiralty.ui.components.ExceptionDialog;
+import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.resources.Images;
 import com.kor.admiralty.ui.resources.Strings;
 import com.kor.admiralty.ui.resources.Swing;
-import com.kor.admiralty.ui.workers.SwingWorkerExecutor;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -35,27 +30,18 @@ import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.beans.Beans;
 import java.io.Serial;
-import java.lang.Thread.UncaughtExceptionHandler;
-import java.net.URISyntaxException;
-import java.nio.file.Path;
-import java.util.Locale;
-import java.util.SortedMap;
-import java.util.TreeMap;
-import java.util.logging.Level;
-import java.util.logging.Logger;
+import java.util.Objects;
+import java.util.function.Supplier;
 
 import static com.kor.admiralty.ui.resources.Strings.AdmiraltyConsole.*;
 import static com.kor.admiralty.ui.resources.Strings.Empty;
 
-public class AdmiraltyConsole extends JFrame implements Runnable, UncaughtExceptionHandler {
+public class AdmiraltyConsole extends JFrame {
 
     @Serial
     private static final long serialVersionUID = 5802106751292695623L;
-    public static AdmiraltyConsole CONSOLE;
-    public static ShipUsageFrame STATS_FRAME;
-    protected final Action actionAddAdmiral = new AddAdmiralAction();
+    private final Action actionAddAdmiral = new AddAdmiralAction();
     private final Action actionDeleteAdmiral = new DeleteAdmiralAction();
     private final ButtonGroup buttonGroup = new ButtonGroup();
     private final Action actionLeft = new LeftAction();
@@ -73,25 +59,42 @@ public class AdmiraltyConsole extends JFrame implements Runnable, UncaughtExcept
     private final JLabel lblWindow;
     private final JButton btnInfo;
     private final JButton btnUsage;
-    protected Admirals admirals;
-    protected SortedMap<String, Ship> ships;
-    protected JPanel contentPane;
-    private AdmiralWorkspaceHost workspaceHost;
+    private final JPanel contentPane;
+    private final AdmiralWorkspaceHost workspaceHost;
+    private final StatsWindowController statsWindow;
 
     /**
-     * Create the frame.
+     * Creates the primary Admiralty Console frame from an opened
+     * {@link AppSession} on the Swing event-dispatch thread.
+     *
+     * @param session opened application session owning GameData, Admirals,
+     *                persistence, and Ship Artwork
+     * @throws IllegalStateException if constructed outside the Swing event-dispatch
+     *                               thread or if {@code session} is already closed
+     * @throws NullPointerException  if {@code session} is null
      */
-    public AdmiraltyConsole() {
-        Swing.setLookAndFeel();
+    public AdmiraltyConsole(AppSession session) {
+        Swing.requireEventDispatchThread("construct AdmiraltyConsole");
+        Objects.requireNonNull(session, "session");
+        Admirals admirals = session.admirals();
+        ShipArtwork shipArtwork = session.shipArtwork();
+        super();
+        this.statsWindow = new StatsWindowController(() -> adaptStatsFrame(new ShipUsageFrame(admirals, shipArtwork)));
+
         setTitle(Title);
         setIconImage(Images.IMG_ASO);
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent e) {
-                saveApplicationState();
+                statsWindow.dispose();
+            }
+
+            @Override
+            public void windowClosed(WindowEvent e) {
+                statsWindow.dispose();
             }
         });
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         setSize(640, 480);
 
         contentPane = new JPanel();
@@ -138,187 +141,160 @@ public class AdmiraltyConsole extends JFrame implements Runnable, UncaughtExcept
         tabAdmirals = new JTabbedPane(JTabbedPane.LEFT);
         contentPane.add(tabAdmirals, BorderLayout.CENTER);
 
-        if (Beans.isDesignTime()) {
-            initDesignTime();
-        } else {
-            initRunTime();
-        }
+        actionCenter.actionPerformed(null);
+        workspaceHost = createWorkspaceHost(tabAdmirals, session);
     }
 
     /**
-     * Bootstraps all application data synchronously before constructing either
-     * frame, then shows the console on
-     * the Swing event-dispatch thread. Startup failures are shown once through the
-     * existing exception dialog.
+     * Launches the primary Admiralty Console window through the shared mutating
+     * desktop session coordinator so Admirals changes persist and session-owned
+     * resources close when the window closes.
      *
      * @param args ignored command-line arguments
      */
     static void main(String[] args) {
-        try {
-            bootstrapApplication();
-            // Replacement workspaces enforce Swing-thread construction for their entire
-            // lifetime, so frame creation joins the already-deferred display lifecycle.
-            EventQueue.invokeLater(AdmiraltyConsole::createApplicationFrames);
-        } catch (AppBootstrapException cause) {
-            showStartupFailure(cause);
-        }
+        DesktopLaunch.launchMutating(AdmiraltyConsole::new);
     }
 
     /**
-     * Constructs and displays both application frames on the Swing event thread.
-     */
-    private static void createApplicationFrames() {
-        CONSOLE = new AdmiraltyConsole();
-        STATS_FRAME = new ShipUsageFrame();
-        Thread.setDefaultUncaughtExceptionHandler(CONSOLE);
-        Swing.overrideComboBoxMouseWheel();
-        CONSOLE.run();
-    }
-
-    /**
-     * Loads the process-wide application state used by the primary and standalone
-     * entry points.
+     * Creates the production Admiral-tab host from the opened application
+     * session without widening {@link AdmiralWorkspaceHost}'s domain constructors.
      *
-     * @throws AppBootstrapException if the runtime location cannot be resolved or
-     *                               application data cannot be loaded
-     */
-    public static void bootstrapApplication() throws AppBootstrapException {
-        Path workingDirectory = Path.of(System.getProperty("user.dir"));
-        try {
-            bootstrapApplication(
-                    candidateExecutableDirectory(workingDirectory),
-                    workingDirectory,
-                    SwingWorkerExecutor.getInstance());
-        } catch (URISyntaxException cause) {
-            throw new AppBootstrapException("Unable to resolve the application data directory.", cause);
-        }
-    }
-
-    /**
-     * Loads application state through caller-supplied directories and background
-     * work for deterministic launch tests.
-     *
-     * @param candidateExecutableDirectory directory containing the running
-     *                                     application
-     * @param workingDirectory             process working directory and development
-     *                                     fallback
-     * @param backgroundJobs               scheduler for optional refresh work after
-     *                                     state publication
-     * @throws AppBootstrapException if application data cannot be loaded completely
-     */
-    static void bootstrapApplication(
-            Path candidateExecutableDirectory,
-            Path workingDirectory,
-            AppBootstrap.BackgroundJobs backgroundJobs) throws AppBootstrapException {
-        new AppBootstrap(candidateExecutableDirectory, workingDirectory, backgroundJobs).bootstrap();
-    }
-
-    /**
-     * Resolves the directory containing the running jar, packaged executable, or
-     * exploded classes by delegating to {@link AppBootstrap}.
-     * Retained temporarily until existing Swing entry points migrate to {@link AppBootstrap}.
-     *
-     * @param workingDirectory fallback when the runtime exposes no code source
-     * @return candidate executable directory supplied to AppBootstrap
-     * @throws AppBootstrapException if the runtime code-source URL cannot be converted
-     *                               to a path
-     * @throws URISyntaxException    retained temporarily for existing Swing entry-point callers
-     */
-    static Path candidateExecutableDirectory(Path workingDirectory)
-            throws AppBootstrapException, URISyntaxException {
-        return AppBootstrap.candidateExecutableDirectory(workingDirectory);
-    }
-
-    /**
-     * Shows the existing exception dialog without constructing either application
-     * frame.
-     *
-     * @param cause checked startup failure to present to the user
-     */
-    static void showStartupFailure(Throwable cause) {
-        cause.printStackTrace();
-        EventQueue.invokeLater(() -> {
-            ExceptionDialog dialog = new ExceptionDialog(null, TitleError, cause.getMessage(), cause);
-            dialog.setLocationRelativeTo(null);
-            dialog.setVisible(true);
-        });
-    }
-
-    /**
-     * Creates the production Admiral-tab host from the completely bootstrapped
-     * application dependencies.
-     *
-     * @param tabs outer Admiral tab container owned by this frame
+     * @param tabs    outer Admiral tab container owned by this frame
+     * @param session opened application session supplying domain dependencies
      * @return host constructing the behaviorally complete Admiral workspaces
-     * @throws IllegalStateException if App is uninitialized or called off the Swing event thread
+     * @throws NullPointerException  if {@code tabs} or {@code session} is null
+     * @throws IllegalStateException if {@code session} is closed or called off the Swing event thread
      */
-    static AdmiralWorkspaceHost createWorkspaceHost(JTabbedPane tabs) {
+    static AdmiralWorkspaceHost createWorkspaceHost(JTabbedPane tabs, AppSession session) {
+        Swing.requireEventDispatchThread("construct Admiral workspace tabs");
+        Objects.requireNonNull(tabs, "tabs");
+        Objects.requireNonNull(session, "session");
         return new AdmiralWorkspaceHost(
                 tabs,
-                App.admirals(),
-                App.gameData(),
-                App.admiralsStore(),
-                App.dataDir(),
-                App.shipArtwork());
-    }
-
-    protected void initDesignTime() {
-    }
-
-    protected void initRunTime() {
-        actionCenter.actionPerformed(null);
-        // Preserve the console's lower-case-keyed legacy view while sourcing every Ship
-        // from GameData.
-        ships = new TreeMap<String, Ship>();
-        for (Ship ship : App.gameData().ships()) {
-            ships.put(ship.getName().toLowerCase(Locale.ROOT), ship);
-        }
-        admirals = App.admirals();
-        workspaceHost = createWorkspaceHost(tabAdmirals);
-    }
-
-    public SortedMap<String, Ship> getShipDatabase() {
-        return ships;
+                session.admirals(),
+                session.gameData(),
+                session.admiralsStore(),
+                session.dataDirectory(),
+                session.shipArtwork());
     }
 
     /**
-     * Persists Admirals and closes the application-owned Ship Artwork during the
-     * existing window-close lifecycle.
+     * Disposes any lazily created Ship Usage child window before releasing this
+     * frame's native window resources.
      */
-    private void saveApplicationState() {
+    @Override
+    public void dispose() {
         try {
-            App.admiralsStore().save(App.dataDir(), admirals);
-        } catch (AdmiralsStoreException cause) {
-            Logger.getGlobal().log(
-                    Level.WARNING,
-                    String.format(Strings.ExceptionDialog.ErrorWriting, App.dataDir()),
-                    cause);
-        }
-        try {
-            App.shipArtwork().close();
-        } catch (RuntimeException cause) {
-            // Optional artwork shutdown must not prevent the console from exiting.
-            Logger.getGlobal().log(Level.WARNING, "Unable to close Ship Artwork", cause);
+            statsWindow.dispose();
+        } finally {
+            super.dispose();
         }
     }
 
-    public Admirals getAdmirals() {
-        return admirals;
+    /**
+     * Adapts a production {@link ShipUsageFrame} to the console's child-window
+     * lifecycle boundary without coupling {@link ShipUsageFrame} to this class.
+     */
+    private static StatsWindow adaptStatsFrame(ShipUsageFrame frame) {
+        return new StatsWindow() {
+            @Override
+            public void toggleVisibility() {
+                frame.toggleVisibility();
+            }
+
+            @Override
+            public void dispose() {
+                frame.dispose();
+            }
+        };
     }
 
-    @Override
-    public void run() {
-        CONSOLE.setVisible(true);
-        CONSOLE.toFront();
-        CONSOLE.repaint();
+    /**
+     * Minimal child-window operations required by the console's Ship Stats
+     * toggle and teardown lifecycle.
+     */
+    interface StatsWindow {
+
+        /** Toggles the child window's visibility directly on the EDT. */
+        void toggleVisibility();
+
+        /** Disposes the child window and releases its native resources. */
+        void dispose();
     }
 
-    @Override
-    public void uncaughtException(Thread t, Throwable e) {
-        e.printStackTrace();
-        ExceptionDialog dialog = new ExceptionDialog(CONSOLE, TitleError, e.getMessage(), e);
-        dialog.setLocationRelativeTo(CONSOLE);
-        dialog.setVisible(true);
+    /**
+     * Lazily creates at most one child Ship Usage window on first click,
+     * toggles it directly on the EDT, and disposes it at most once on console
+     * close or programmatic disposal.
+     */
+    static final class StatsWindowController {
+
+        private final Supplier<StatsWindow> factory;
+        private final Object lock = new Object();
+        private StatsWindow child;
+        private boolean disposed;
+
+        StatsWindowController(Supplier<StatsWindow> factory) {
+            this.factory = Objects.requireNonNull(factory, "factory");
+        }
+
+        /**
+         * Lazily creates the child window on first invocation and toggles its
+         * visibility directly on the Swing event-dispatch thread. Calling after
+         * {@link #dispose()} is a no-op so no unowned child frame can be created.
+         *
+         * @throws IllegalStateException if invoked outside the Swing event-dispatch thread
+         */
+        void toggle() {
+            Swing.requireEventDispatchThread("toggle Ship Usage window");
+            StatsWindow target;
+            synchronized (lock) {
+                if (disposed) {
+                    return;
+                }
+                target = child;
+            }
+            if (target == null) {
+                StatsWindow created = Objects.requireNonNull(factory.get(), "statsWindow");
+                boolean disposeCreated = false;
+                synchronized (lock) {
+                    if (disposed) {
+                        disposeCreated = true;
+                    } else if (child == null) {
+                        child = created;
+                        target = created;
+                    } else {
+                        disposeCreated = true;
+                        target = child;
+                    }
+                }
+                if (disposeCreated) {
+                    created.dispose();
+                    if (target == null) {
+                        return;
+                    }
+                }
+            }
+            target.toggleVisibility();
+        }
+
+        /**
+         * Permanently marks this controller disposed and disposes the child
+         * window if it was created, leaving repeated calls and unopened
+         * controllers as no-ops.
+         */
+        void dispose() {
+            StatsWindow current;
+            synchronized (lock) {
+                disposed = true;
+                current = child;
+                child = null;
+            }
+            if (current != null) {
+                current.dispose();
+            }
+        }
     }
 
     private class AddAdmiralAction extends AbstractAction {
@@ -424,7 +400,7 @@ public class AdmiraltyConsole extends JFrame implements Runnable, UncaughtExcept
         }
 
         public void actionPerformed(ActionEvent e) {
-            CONSOLE.setAlwaysOnTop(tglbtnStayOnTop.isSelected());
+            AdmiraltyConsole.this.setAlwaysOnTop(tglbtnStayOnTop.isSelected());
         }
     }
 
@@ -440,7 +416,7 @@ public class AdmiraltyConsole extends JFrame implements Runnable, UncaughtExcept
         public void actionPerformed(ActionEvent e) {
             String version = Strings.Version();
             String message = String.format(MsgVersionInfo, version);
-            JOptionPane.showMessageDialog(CONSOLE, message, DescInfo, JOptionPane.INFORMATION_MESSAGE);
+            JOptionPane.showMessageDialog(AdmiraltyConsole.this, message, DescInfo, JOptionPane.INFORMATION_MESSAGE);
         }
     }
 
@@ -454,7 +430,7 @@ public class AdmiraltyConsole extends JFrame implements Runnable, UncaughtExcept
         }
 
         public void actionPerformed(ActionEvent e) {
-            EventQueue.invokeLater(STATS_FRAME);
+            statsWindow.toggle();
         }
     }
 }

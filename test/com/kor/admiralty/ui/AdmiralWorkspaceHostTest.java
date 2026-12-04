@@ -16,7 +16,8 @@
  */
 package com.kor.admiralty.ui;
 
-import com.kor.admiralty.AppTestFixture;
+import com.kor.admiralty.AppBootstrap;
+import com.kor.admiralty.AppSession;
 import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.Admirals;
 import com.kor.admiralty.io.AdmiralsStore;
@@ -31,6 +32,9 @@ import org.junit.jupiter.api.io.TempDir;
 
 import javax.swing.*;
 import java.awt.*;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -45,6 +49,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * Specifies the headless host lifecycle around real Admiral workspaces.
  */
 class AdmiralWorkspaceHostTest {
+
+    private static final List<String> GAME_DATA_FILES = List.of(
+            "ships.csv", "renamed.csv", "traits.csv", "events.csv", "assignments.csv");
 
     @TempDir
     Path tempDir;
@@ -102,13 +109,12 @@ class AdmiralWorkspaceHostTest {
     }
 
     /**
-     * Closes test-owned artwork and restores process-start application state.
+     * Closes test-owned artwork lifetimes after each test.
      */
     @AfterEach
-    void resetApp() {
+    void closeArtworks() {
         openedArtworks.forEach(ShipArtwork::close);
         openedArtworks.clear();
-        AppTestFixture.reset();
     }
 
     /**
@@ -145,18 +151,36 @@ class AdmiralWorkspaceHostTest {
      */
     @Test
     void consoleProductionFactoryConstructsTheSoleWorkspaceHost() throws Exception {
-        GameData gameData = GameData.builder().build();
-        AppTestFixture.initialize(gameData);
-        JTabbedPane tabs = new JTabbedPane(JTabbedPane.LEFT);
-        AtomicReference<AdmiralWorkspaceHost> hostReference = new AtomicReference<AdmiralWorkspaceHost>();
+        Path dataDirectory = prepareGameDataDirectory("console-factory");
+        try (AppSession session = new AppBootstrap(tempDir.resolve("executable"), dataDirectory)
+                .openSessionWithoutRefresh()) {
+            JTabbedPane tabs = new JTabbedPane(JTabbedPane.LEFT);
+            AtomicReference<AdmiralWorkspaceHost> hostReference = new AtomicReference<AdmiralWorkspaceHost>();
 
-        SwingUtilities.invokeAndWait(
-                () -> hostReference.set(AdmiraltyConsole.createWorkspaceHost(tabs)));
+            SwingUtilities.invokeAndWait(
+                    () -> hostReference.set(AdmiraltyConsole.createWorkspaceHost(tabs, session)));
 
-        assertAll(
-                () -> assertInstanceOf(AdmiralWorkspaceHost.class, hostReference.get()),
-                () -> assertEquals(1, tabs.getTabCount()),
-                () -> assertInstanceOf(AdmiralPanel.class, tabs.getComponentAt(0)));
+            assertAll(
+                    () -> assertInstanceOf(AdmiralWorkspaceHost.class, hostReference.get()),
+                    () -> assertEquals(1, tabs.getTabCount()),
+                    () -> assertInstanceOf(AdmiralPanel.class, tabs.getComponentAt(0)));
+        }
+    }
+
+    /**
+     * Copies the small GameData fixture into an isolated directory under {@link #tempDir}.
+     */
+    private Path prepareGameDataDirectory(String name) throws IOException {
+        Path directory = Files.createDirectory(tempDir.resolve(name));
+        for (String filename : GAME_DATA_FILES) {
+            try (InputStream fixture = getClass().getResourceAsStream("/gamedata/" + filename)) {
+                if (fixture == null) {
+                    throw new IOException("Missing test fixture: " + filename);
+                }
+                Files.copy(fixture, directory.resolve(filename));
+            }
+        }
+        return directory;
     }
 
     /**

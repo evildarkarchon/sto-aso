@@ -16,47 +16,41 @@
  *******************************************************************************/
 package com.kor.admiralty.ui;
 
-import com.kor.admiralty.App;
-import com.kor.admiralty.AppBootstrapException;
 import com.kor.admiralty.beans.Admirals;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
+import com.kor.admiralty.ui.resources.Swing;
 
 import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
-import java.beans.Beans;
 import java.io.Serial;
+import java.util.Objects;
 
 import static com.kor.admiralty.ui.resources.Strings.ShipStatistics.Title;
 
 /**
  * Native window hosting the shared, testable Ship usage content.
  */
-public final class ShipUsageFrame extends JFrame implements Runnable {
+public final class ShipUsageFrame extends JFrame {
 
     @Serial
     private static final long serialVersionUID = -7842523811419803589L;
-
-    /**
-     * Creates the usage window after application bootstrap on the event-dispatch thread.
-     *
-     * @throws IllegalStateException if bootstrap is incomplete or construction is off the EDT
-     */
-    public ShipUsageFrame() {
-        this(App.admirals(), App.shipArtwork());
-    }
 
     /**
      * Builds a usage window from the same Admirals and Ship Artwork lifetime
      * supplied by its application root.
      *
      * @param admirals current Roster and usage state to present
-     * @param artwork artwork owned by the constructing root
-     * @throws NullPointerException if either dependency is null
+     * @param artwork  artwork owned by the constructing root
+     * @throws NullPointerException  if either dependency is null
      * @throws IllegalStateException if construction is off the event-dispatch thread
      */
     ShipUsageFrame(Admirals admirals, ShipArtwork artwork) {
+        Swing.requireEventDispatchThread("construct ShipUsageFrame");
+        Objects.requireNonNull(admirals, "admirals");
+        Objects.requireNonNull(artwork, "artwork");
+        super();
         setTitle(Title);
         setDefaultCloseOperation(JFrame.HIDE_ON_CLOSE);
         ShipUsagePanel content = new ShipUsagePanel(admirals, artwork);
@@ -69,57 +63,33 @@ public final class ShipUsageFrame extends JFrame implements Runnable {
             }
         });
 
-        if (Beans.isDesignTime()) {
-            setBounds(0, 0, 640, 480);
-        } else {
-            Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
-            int w = (int) (screen.getWidth() * 0.4);
-            int h = (int) (screen.getHeight() - 34);
-            int x = (int) ((screen.getWidth() - w) / 2);
-            setSize(w, h);
-            setLocation(x, 0);
-        }
+        Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
+        int w = (int) (screen.getWidth() * 0.4);
+        int h = (int) (screen.getHeight() - 34);
+        int x = (int) ((screen.getWidth() - w) / 2);
+        setSize(w, h);
+        setLocation(x, 0);
     }
 
     /**
-     * Bootstraps shared application state before constructing and showing the
-     * standalone usage frame. Window close and failed frame construction release
-     * the Ship Artwork lifetime opened by bootstrap.
+     * Launches the standalone Ship usage window through the shared mutating
+     * desktop session coordinator so cleared Ship usage history persists and
+     * session-owned resources close when the window closes.
      *
      * @param args ignored command-line arguments
      */
     static void main(String[] args) {
-        try {
-            AdmiraltyConsole.bootstrapApplication();
-            ShipArtwork artwork = App.shipArtwork();
-            // The named Ship Filter requires construction as well as display on the EDT.
-            EventQueue.invokeLater(() -> {
-                try {
-                    AdmiraltyConsole.STATS_FRAME = new ShipUsageFrame(App.admirals(), artwork);
-                    // The standalone window has no console to reopen it after closing.
-                    AdmiraltyConsole.STATS_FRAME.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
-                    AdmiraltyConsole.STATS_FRAME.addWindowListener(new StandaloneArtworkCloseListener(artwork));
-                    AdmiraltyConsole.STATS_FRAME.run();
-                } catch (RuntimeException | Error failure) {
-                    // A failed standalone frame must release the module opened by bootstrap.
-                    try {
-                        artwork.close();
-                    } catch (RuntimeException closeFailure) {
-                        failure.addSuppressed(closeFailure);
-                    }
-                    throw failure;
-                }
-            });
-        } catch (AppBootstrapException cause) {
-            AdmiraltyConsole.showStartupFailure(cause);
-        }
+        DesktopLaunch.launchMutating(session -> new ShipUsageFrame(session.admirals(), session.shipArtwork()));
     }
 
     /**
-     * Toggles the usage window on the event-dispatch thread.
+     * Toggles the visibility of this usage window directly on the Swing
+     * event-dispatch thread.
+     *
+     * @throws IllegalStateException if called outside the event-dispatch thread
      */
-    @Override
-    public void run() {
+    public void toggleVisibility() {
+        Swing.requireEventDispatchThread("toggle ShipUsageFrame visibility");
         if (isVisible()) {
             setVisible(false);
         } else {

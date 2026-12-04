@@ -16,7 +16,6 @@
  */
 package com.kor.admiralty.ui;
 
-import com.kor.admiralty.AppTestFixture;
 import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.Admirals;
 import com.kor.admiralty.beans.RosterCard;
@@ -65,10 +64,10 @@ public final class ShipFilterVisualBaseline {
     }
 
     /**
-     * Loads the stable test GameData fixture, publishes isolated application
-     * state, and opens the requested visual comparison view on the Swing event
-     * thread. Smoke and capture modes close the fixture before exit; a visible
-     * interactive window closes it when its lifetime ends.
+     * Loads the stable test GameData fixture and opens the requested visual
+     * comparison view on the Swing event thread. Smoke and capture modes close
+     * the fixture before exit; a visible interactive window closes it when its
+     * lifetime ends.
      *
      * @param args one view name and, optionally, a PNG output path documented by
      *             the visual-baseline README
@@ -127,10 +126,10 @@ public final class ShipFilterVisualBaseline {
 
     /**
      * Attaches the fixture owner to the one visible root opened by this mode.
-     * Called on the event thread after showing the window; closing releases
-     * artwork before exit and clears transitional App state after disposal.
+     * Called on the event thread after showing the window; closing or disposing
+     * releases fixture-owned Ship Artwork before exit.
      *
-     * @param fixture fixture whose artwork and App test state belong to the visible root
+     * @param fixture fixture whose artwork belongs to the visible root
      * @throws IllegalStateException if this mode has zero or multiple visible roots
      */
     private static void attachOwnedLifetime(Fixture fixture) {
@@ -140,9 +139,14 @@ public final class ShipFilterVisualBaseline {
             throw new IllegalStateException("Expected one visible visual-baseline window, found " + visible.size());
         }
         Window root = visible.getFirst();
-        root.addWindowListener(new StandaloneArtworkCloseListener(fixture.artwork()));
         root.addWindowListener(new WindowAdapter() {
-            /** Clears transitional App state after a disposing root has stopped using it. */
+            /** Closes fixture-owned resources before an EXIT_ON_CLOSE frame terminates the process. */
+            @Override
+            public void windowClosing(WindowEvent event) {
+                fixture.close();
+            }
+
+            /** Also closes fixture-owned resources after a disposing root has stopped using them. */
             @Override
             public void windowClosed(WindowEvent event) {
                 fixture.close();
@@ -206,7 +210,7 @@ public final class ShipFilterVisualBaseline {
             case "one-time-roster" -> showAdmiralTab(fixture, "One-Time Ships");
             case "roster-traits" -> showAdmiralTab(fixture, "Starship Traits");
             case "game-data-traits" -> showTraitViewer(fixture);
-            case "ship-usage" -> showShipUsage();
+            case "ship-usage" -> showShipUsage(fixture);
             default -> throw new IllegalArgumentException("Unknown visual baseline view: " + view);
         }
     }
@@ -351,9 +355,11 @@ public final class ShipFilterVisualBaseline {
 
     /**
      * Shows Ship Usage in its established initial Most Used presentation.
+     *
+     * @param fixture isolated visual data and shared artwork lifetime
      */
-    private static void showShipUsage() {
-        ShipUsageFrame frame = new ShipUsageFrame();
+    private static void showShipUsage(Fixture fixture) {
+        ShipUsageFrame frame = new ShipUsageFrame(fixture.admirals(), fixture.artwork());
         frame.setTitle("Ship Filter Before - Ship Usage");
         // The standalone capture has no console to reopen a hidden usage window.
         frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
@@ -374,7 +380,7 @@ public final class ShipFilterVisualBaseline {
                 exerciseDialog(fixture, views, path, outcome);
             }
         }
-        ShipUsageFrame frame = new ShipUsageFrame();
+        ShipUsageFrame frame = new ShipUsageFrame(fixture.admirals(), fixture.artwork());
         try {
             frame.setVisible(true);
             JList<?> list = child(frame, JList.class);
@@ -401,7 +407,7 @@ public final class ShipFilterVisualBaseline {
             verify(list.getModel().getSize() == 5, "Individual Admiral usage must retain fixture rows");
             frame.dispatchEvent(new WindowEvent(frame, WindowEvent.WINDOW_CLOSING));
             verify(!frame.isVisible(), "Usage close must hide the native frame");
-            frame.run();
+            frame.toggleVisibility();
             verify(frame.isVisible(), "Usage frame must reopen after close");
             System.out.println("PASS usage: all filter controls, three order controls, all Admiral choices, close/reopen");
         } finally {
@@ -664,7 +670,7 @@ public final class ShipFilterVisualBaseline {
     }
 
     /**
-     * Loads the stable test GameData fixture and publishes one deterministic
+     * Loads the stable test GameData fixture and creates one deterministic
      * Admiral with Active, Maintenance, One-Time, trait, and usage examples.
      *
      * @return complete visual fixture
@@ -698,11 +704,9 @@ public final class ShipFilterVisualBaseline {
                 dataDirectory, gameData, admirals.getCurrentRosterShipTypes());
         try {
             AdmiralsStore admiralsStore = new AdmiralsStore();
-            AppTestFixture.initialize(gameData, admirals, dataDirectory, admiralsStore,
-                    artwork);
-            return new Fixture(gameData, admiral, admiralsStore, dataDirectory, artwork);
+            return new Fixture(gameData, admirals, admiral, admiralsStore, dataDirectory, artwork);
         } catch (RuntimeException | Error failure) {
-            // Publication has not transferred ownership to the visual root yet.
+            // Fixture creation did not transfer ownership to the visual root yet.
             artwork.close();
             throw failure;
         }
@@ -785,23 +789,24 @@ public final class ShipFilterVisualBaseline {
      * Groups application state needed by every visual baseline mode.
      *
      * @param gameData      loaded test reference data
+     * @param admirals      deterministic Admirals collection containing {@code admiral}
      * @param admiral       deterministic Admiral state
      * @param admiralsStore initialized persistence dependency
      * @param dataDirectory harness-owned scratch directory
-     * @param artwork      isolated offline Ship Artwork lifetime shared by the views
+     * @param artwork       isolated offline Ship Artwork lifetime shared by the views
      */
     private record Fixture(
             GameData gameData,
+            Admirals admirals,
             Admiral admiral,
             AdmiralsStore admiralsStore,
             Path dataDirectory,
             ShipArtwork artwork) implements AutoCloseable {
 
-        /** Closes the root's module and clears the transitional App test state. */
+        /** Closes the fixture's owned Ship Artwork lifetime. */
         @Override
         public void close() {
             artwork.close();
-            AppTestFixture.reset();
         }
     }
 }
