@@ -41,11 +41,11 @@ _Avoid_: bonus, rule (only half of it), reward (only half of it)
 ### Assignments
 
 **Assignment**:
-An Admiralty mission with required Eng/Tac/Sci totals, a target critical rate and up to three ship slots.
+An Admiralty planning entry with required Eng/Tac/Sci totals, optional **Event** modifiers, a target critical rate, duration, and up to three ship slots.
 _Avoid_: mission, task
 
 **Event**:
-A time-limited modifier to an Assignment's requirements or critical rate.
+A time-limited modifier to an **Assignment**'s requirements or critical rate.
 _Avoid_: modifier
 
 **Solution**:
@@ -59,7 +59,7 @@ The Ship cards belonging to one Admiral: each reusable Ship is either Active or 
 _Avoid_: Fleet, inventory, owned Ships
 
 **Admiral**:
-One of the player's characters. Has a Roster, per-Ship usage counts and current Assignments.
+One of the player's characters. Has a **Roster**, per-**Ship** usage counts, and up to three current **Assignment** slots of which one to three actively participate in planning.
 _Avoid_: character, player, profile
 
 **Ship Artwork**:

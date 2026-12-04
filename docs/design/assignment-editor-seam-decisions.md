@@ -1,7 +1,9 @@
 # Assignment editor seam — design decisions
 
-Confirmed in the architecture review and grilling session on 2026-09-04, then
-updated on 2026-09-18 to record the completed follow-up interface contraction.
+Confirmed in the architecture review and grilling session on 2026-09-04,
+updated on 2026-09-18 to record the completed follow-up interface contraction,
+and updated on 2026-12-04 to reflect the converged immutable `Assignment` seam
+(see `docs/design/admiral-assignment-seam-decisions.md`).
 
 Domain terms follow `GLOSSARY.md`. Architecture terms follow `/codebase-design`:
 module, interface, implementation, depth, seam, adapter, leverage, and locality.
@@ -49,11 +51,13 @@ No new domain term, glossary edit, or ADR is required.
 
 ## Surviving seam and synchronous edits — Q5
 
-The owner-facing operations remain:
+The owner-facing operations (updated on 2026-12-04 once `Assignment` itself
+became immutable and `AssignmentView` was retired) are:
 
 - construct the editor with GameData and Ship artwork rendering dependencies;
-- `setAssignmentView(view, intent)` to project state and install its intent owner;
-- `hasAssignmentView()` to inspect whether a view is bound;
+- `setAssignment(assignment, intent)` to project immutable Assignment state and
+  install its intent owner;
+- `hasAssignment()` to inspect whether an Assignment is bound;
 - `setAssignmentSolution(solution)` to present a calculated Solution.
 
 The existing Swing editor remains the presentation adapter. Keep the existing
@@ -75,7 +79,8 @@ comment explaining that suppression.
 
 ## Reversible unbinding and root disposal — Q4
 
-`setAssignmentView(null, ...)` remains a valid, reversible unbind operation. It:
+`setAssignment(null, ...)` (originally `setAssignmentView(null, ...)`) remains a
+valid, reversible unbind operation. It:
 
 1. releases the retained Assignment view;
 2. replaces the intent callback with the existing no-op behavior;
@@ -105,7 +110,7 @@ instead of calling the retired mutable-model setter.
 - Preserve the constructor's non-null dependency requirements.
 - Preserve the existing bound-view requirement for `setAssignmentSolution`,
   including its `IllegalStateException` behavior.
-- Do not introduce new numeric ranges or change AssignmentView validation.
+- Do not introduce new numeric ranges or change Assignment numeric validation.
 
 ## Event-thread enforcement — Q6 and Q12
 
@@ -113,7 +118,7 @@ Construction and the editor's declared mutation operations must reject calls
 outside Swing's event-dispatch thread with `IllegalStateException`, before
 changing editor state. Add an explicit constructor guard.
 
-Preserve the existing guards on `setAssignmentView` and
+Preserve the existing guards on `setAssignment` and
 `setAssignmentSolution`.
 
 The earlier review retained `setShip1`, `setShip2`, `setShip3`,
@@ -178,12 +183,17 @@ ownership, Solution invalidation, deployment, and disposal. They verify the
 complete edit-to-model-to-Solution flow; focused editor tests verify the
 binding and event contract without requiring that entire flow.
 
-Replace the obsolete `getAssignment() == null` inspection with a focused
-architecture assertion that the editor cannot retain or directly bind a mutable
-`Assignment`. Behavioral coverage must continue proving that edits reach the
-correct Admiral through the root. The architecture assertion must not prescribe
-private helper names or Swing layout, or prohibit the root's legitimate model
-ownership.
+Replace the obsolete `getAssignment() == null` inspection with focused
+architecture assertions: originally forbidding `AssignmentPanel` from binding a
+mutable `Assignment`, and updated on 2026-12-04 (once `Assignment` itself became
+an immutable record and `AssignmentView` was retired) to enforce that
+`Assignment` is an immutable record, `AssignmentView` remains absent, and
+`AssignmentPanel` remains final, non-listening, and limited to its declared
+four-operation seam (`GameData`/`ShipArtwork` constructor, `hasAssignment`,
+`setAssignment`, `setAssignmentSolution`). Behavioral coverage must continue
+proving that edits reach the correct Admiral through the root. The architecture
+assertions must not prescribe private helper names or Swing layout, or prohibit
+the root's legitimate model ownership.
 
 ## Delivery and completion evidence — Q10 and Q11
 
