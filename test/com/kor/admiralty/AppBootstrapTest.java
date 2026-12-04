@@ -23,13 +23,12 @@ import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.io.GameDataLoadException;
 import com.kor.admiralty.io.GameDataRefresh;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.reflect.Modifier;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -37,6 +36,7 @@ import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -60,22 +60,6 @@ class AppBootstrapTest {
 
     @TempDir
     Path tempDir;
-
-    /**
-     * Starts every bootstrap scenario with an unpublished legacy App holder.
-     */
-    @BeforeEach
-    void resetAppBeforeTest() {
-        App.resetForTesting();
-    }
-
-    /**
-     * Prevents static legacy application state from leaking into unrelated tests.
-     */
-    @AfterEach
-    void resetAppAfterTest() {
-        App.resetForTesting();
-    }
 
     /**
      * Verifies the executable directory wins when it contains the required Ships
@@ -689,28 +673,44 @@ class AppBootstrapTest {
     }
 
     /**
-     * Verifies the temporary bootstrap() compatibility path continues publishing
-     * state to App until Swing callers cut over to AppSession.
-     *
-     * @throws Exception if fixture setup or compatibility bootstrap fails
+     * Verifies AppBootstrap retires the legacy bootstrap() and BackgroundJobs
+     * compatibility surface while keeping its test seams package-private.
      */
     @Test
-    void legacyBootstrapCompatibilityPathPublishesAppStateAndSchedulesRefresh() throws Exception {
-        Path dataDirectory = Files.createDirectory(tempDir.resolve("legacy-data"));
-        copyGameData(dataDirectory);
-        List<GameDataRefresh> legacyRefreshes = new ArrayList<>();
-
-        AppBootstrap.BackgroundJobs legacyJobs = legacyRefreshes::add;
-        new AppBootstrap(
-                tempDir.resolve("executable"),
-                dataDirectory,
-                legacyJobs).bootstrap();
+    void retiresLegacyBootstrapSurfaceAndKeepsSeamsPackagePrivate() {
+        Class<?> bootstrapClass = AppBootstrap.class;
+        Set<Class<?>> expectedSeams = Set.of(
+                AppBootstrap.RefreshScheduler.class,
+                AppBootstrap.FreshnessChecks.class,
+                AppBootstrap.ArtworkOpener.class);
 
         assertAll(
-                () -> assertEquals(dataDirectory, App.dataDir()),
-                () -> assertNotNull(App.gameData().ship("U.S.S. Enterprise")),
-                () -> assertNotNull(App.shipArtwork()),
-                () -> assertEquals(1, legacyRefreshes.size()));
+                () -> assertTrue(
+                        Arrays.stream(bootstrapClass.getDeclaredMethods())
+                                .noneMatch(method -> "bootstrap".equals(method.getName())),
+                        "AppBootstrap must not declare legacy bootstrap()"),
+                () -> assertTrue(
+                        Arrays.stream(bootstrapClass.getDeclaredClasses())
+                                .noneMatch(nested -> "BackgroundJobs".equals(nested.getSimpleName())),
+                        "AppBootstrap must not declare BackgroundJobs"),
+                () -> assertEquals(
+                        List.of(List.of(Path.class, Path.class)),
+                        Arrays.stream(bootstrapClass.getConstructors())
+                                .map(constructor -> List.of(constructor.getParameterTypes()))
+                                .toList(),
+                        "AppBootstrap must expose only the two-Path public constructor"),
+                () -> assertEquals(
+                        expectedSeams,
+                        Set.of(bootstrapClass.getDeclaredClasses()),
+                        "AppBootstrap should declare only its package-private startup seams"),
+                () -> assertTrue(
+                        expectedSeams.stream().allMatch(seam -> {
+                            int modifiers = seam.getModifiers();
+                            return !Modifier.isPublic(modifiers)
+                                    && !Modifier.isProtected(modifiers)
+                                    && !Modifier.isPrivate(modifiers);
+                        }),
+                        "FreshnessChecks, ArtworkOpener, and RefreshScheduler must stay package-private"));
     }
 
     /**

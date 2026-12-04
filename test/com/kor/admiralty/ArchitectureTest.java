@@ -23,8 +23,8 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Guards the architectural seams established by the GameData migration and the
- * sole Admiral workspace cutover.
+ * Guards the architectural seams established by the GameData migration, the
+ * sole Admiral workspace cutover, and the application lifecycle cutover.
  */
 class ArchitectureTest {
 
@@ -196,6 +196,42 @@ class ArchitectureTest {
                     forbiddenImport.matcher(source).find(),
                     () -> file + " imports " + forbiddenPackage);
         }
+    }
+
+    /**
+     * Scans one Java source file or every Java source beneath a directory and
+     * rejects code-token references to a forbidden simple type name, catching
+     * wildcard imports and fully qualified uses in addition to explicit imports.
+     *
+     * @param sourcePath        source file or directory to scan
+     * @param forbiddenTypeName simple type name that must not appear in code tokens
+     * @throws IOException if a source file cannot be read
+     */
+    private static void assertNoTypeReference(Path sourcePath, String forbiddenTypeName) throws IOException {
+        Pattern reference = Pattern.compile("\\b" + Pattern.quote(forbiddenTypeName) + "\\b");
+        for (Path file : javaSourcesUnder(sourcePath)) {
+            String code = codeTokensOnly(Files.readString(file));
+            assertFalse(
+                    reference.matcher(code).find(),
+                    () -> file + " references " + forbiddenTypeName);
+        }
+    }
+
+    /**
+     * Verifies a named nested seam exists and remains package-private rather than
+     * public or protected.
+     *
+     * @param nestedTypes declared nested types keyed by simple name
+     * @param typeName    expected nested seam name
+     */
+    private static void assertPackagePrivateNestedType(Map<String, Class<?>> nestedTypes, String typeName) {
+        Class<?> nestedType = nestedTypes.get(typeName);
+        assertNotNull(nestedType, () -> "Expected AppBootstrap nested seam " + typeName);
+        int modifiers = nestedType.getModifiers();
+        assertAll(
+                () -> assertFalse(Modifier.isPublic(modifiers), () -> typeName + " must not be public"),
+                () -> assertFalse(Modifier.isProtected(modifiers), () -> typeName + " must not be protected"),
+                () -> assertFalse(Modifier.isPrivate(modifiers), () -> typeName + " must not be private"));
     }
 
     /**
@@ -417,22 +453,32 @@ class ArchitectureTest {
 
     /**
      * Verifies the deleted compatibility store cannot return and domain/io sources
-     * remain independent of Swing UI.
+     * remain independent of Swing UI and application lifecycle orchestration.
      *
      * @throws IOException if project sources cannot be scanned
      */
     @Test
-    void legacyStoreIsAbsentAndLowerLayersDoNotImportUi() throws IOException {
+    void legacyStoreIsAbsentAndLowerLayersDoNotImportUiOrLifecycle() throws IOException {
         Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        Path beansRoot = sourceRoot.resolve("beans");
+        Path ioRoot = sourceRoot.resolve("io");
 
         assertAll(
                 () -> assertFalse(Files.exists(sourceRoot.resolve("io/Datastore.java"))),
-                () -> assertNoImport(sourceRoot.resolve("beans"), "com.kor.admiralty.ui"),
-                () -> assertNoImport(sourceRoot.resolve("io"), "com.kor.admiralty.ui"),
-                () -> assertNoImport(sourceRoot.resolve("beans"), "javax.swing"),
-                () -> assertNoImport(sourceRoot.resolve("beans"), "java.awt"),
-                () -> assertNoImport(sourceRoot.resolve("io"), "javax.swing"),
-                () -> assertNoImport(sourceRoot.resolve("io"), "java.awt"));
+                () -> assertNoImport(beansRoot, "com.kor.admiralty.ui"),
+                () -> assertNoImport(ioRoot, "com.kor.admiralty.ui"),
+                () -> assertNoImport(beansRoot, "javax.swing"),
+                () -> assertNoImport(beansRoot, "java.awt"),
+                () -> assertNoImport(ioRoot, "javax.swing"),
+                () -> assertNoImport(ioRoot, "java.awt"),
+                () -> assertNoImport(beansRoot, "com.kor.admiralty.AppBootstrap"),
+                () -> assertNoImport(beansRoot, "com.kor.admiralty.AppSession"),
+                () -> assertNoImport(ioRoot, "com.kor.admiralty.AppBootstrap"),
+                () -> assertNoImport(ioRoot, "com.kor.admiralty.AppSession"),
+                () -> assertNoTypeReference(beansRoot, "AppBootstrap"),
+                () -> assertNoTypeReference(beansRoot, "AppSession"),
+                () -> assertNoTypeReference(ioRoot, "AppBootstrap"),
+                () -> assertNoTypeReference(ioRoot, "AppSession"));
     }
 
     /**
@@ -457,36 +503,224 @@ class ArchitectureTest {
     }
 
     /**
-     * Verifies remote acquisition has one production owner after the obsolete
-     * standalone downloader and executor operation are removed.
+     * Verifies retired application-lifecycle types and the obsolete standalone
+     * downloader remain deleted and cannot return as production declarations.
      *
-     * @throws IOException if the production executor source cannot be read
+     * @throws IOException if production sources cannot be scanned
      */
     @Test
-    void obsoleteStandaloneGameDataDownloaderIsAbsent() throws IOException {
-        Path workersRoot = Path.of("src", "com", "kor", "admiralty", "ui", "workers");
-        String executorSource = Files.readString(workersRoot.resolve("SwingWorkerExecutor.java"));
+    void retiredLifecycleAndDownloaderTypesRemainAbsent() throws IOException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
 
         assertAll(
-                () -> assertFalse(Files.exists(workersRoot.resolve("FileDownloader.java"))),
-                () -> assertFalse(executorSource.contains("downloadFile(")));
+                () -> assertFalse(Files.exists(sourceRoot.resolve("App.java")),
+                        "Retired App source must remain deleted"),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/workers/SwingWorkerExecutor.java")),
+                        "Retired SwingWorkerExecutor source must remain deleted"),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/StandaloneArtworkCloseListener.java")),
+                        "Retired StandaloneArtworkCloseListener source must remain deleted"),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/workers/FileDownloader.java")),
+                        "Retired FileDownloader source must remain deleted"),
+                () -> assertEquals(0, countSourcesDeclaringType(productionSources, "App"),
+                        "Retired App type must not return"),
+                () -> assertEquals(0, countSourcesDeclaringType(productionSources, "SwingWorkerExecutor"),
+                        "Retired SwingWorkerExecutor type must not return"),
+                () -> assertEquals(0, countSourcesDeclaringType(productionSources, "StandaloneArtworkCloseListener"),
+                        "Retired StandaloneArtworkCloseListener type must not return"),
+                () -> assertEquals(0, countSourcesDeclaringType(productionSources, "FileDownloader"),
+                        "Retired FileDownloader type must not return"));
     }
 
     /**
-     * Verifies the production background adapter schedules the supplied GameData
-     * Refresh without reconstructing another instance from directory state.
+     * Verifies production GameData Refresh scheduling creates one GameDataRefresh
+     * during bootstrap, checks freshness on that instance, and passes the exact
+     * same instance through AppSession into new UpdateDataFiles(refresh) without
+     * reconstructing another instance.
      *
-     * @throws IOException if the production executor source cannot be read
+     * @throws IOException if the lifecycle or worker sources cannot be read
      */
     @Test
-    void productionExecutorSchedulesTheSuppliedGameDataRefresh() throws IOException {
-        Path executor = Path.of(
-                "src", "com", "kor", "admiralty", "ui", "workers", "SwingWorkerExecutor.java");
-        String executorSource = Files.readString(executor);
+    void productionLifecycleSchedulesTheConsultedGameDataRefresh() throws IOException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        String bootstrapCode = codeTokensOnly(Files.readString(sourceRoot.resolve("AppBootstrap.java")));
+        String sessionCode = codeTokensOnly(Files.readString(sourceRoot.resolve("AppSession.java")));
+        String workerCode = codeTokensOnly(Files.readString(sourceRoot.resolve("ui/workers/UpdateDataFiles.java")));
+
+        Pattern newRefresh = Pattern.compile("\\bnew\\s+GameDataRefresh\\s*\\(");
+        long bootstrapRefreshConstructions = newRefresh.matcher(bootstrapCode).results().count();
+        var refreshBinding = Pattern.compile("\\bGameDataRefresh\\s+(\\w+)\\s*=\\s*new\\s+GameDataRefresh\\s*\\(")
+                .matcher(bootstrapCode);
+        boolean foundRefreshBinding = refreshBinding.find();
+        String refreshVariable = foundRefreshBinding ? refreshBinding.group(1) : "";
+
+        var sessionRefreshParam = Pattern.compile(
+                "\\bvoid\\s+scheduleGameDataRefresh\\s*\\(\\s*GameDataRefresh\\s+(\\w+)\\s*\\)")
+                .matcher(sessionCode);
+        boolean foundSessionParam = sessionRefreshParam.find();
+        String sessionParam = foundSessionParam ? sessionRefreshParam.group(1) : "";
 
         assertAll(
-                () -> assertTrue(executorSource.contains("exec(new UpdateDataFiles(refresh));")),
-                () -> assertFalse(executorSource.contains("new GameDataRefresh(")));
+                () -> assertTrue(
+                        Pattern.compile("\\bAppSession\\s*::\\s*scheduleGameDataRefresh\\b")
+                                .matcher(bootstrapCode)
+                                .find(),
+                        "AppBootstrap must wire AppSession::scheduleGameDataRefresh as the production scheduler"),
+                () -> assertEquals(1, bootstrapRefreshConstructions,
+                        "AppBootstrap must construct exactly one GameDataRefresh instance"),
+                () -> assertTrue(foundRefreshBinding,
+                        "AppBootstrap must bind the single GameDataRefresh instance to a local variable"),
+                () -> assertTrue(
+                        foundRefreshBinding && Pattern.compile(
+                                        "\\bisGameDataRefreshDue\\s*\\(\\s*" + Pattern.quote(refreshVariable) + "\\s*\\)")
+                                .matcher(bootstrapCode)
+                                .find(),
+                        "AppBootstrap must consult freshness on the exact GameDataRefresh instance"),
+                () -> assertTrue(
+                        foundRefreshBinding && Pattern.compile(
+                                        "\\brefreshScheduler\\s*\\.\\s*scheduleGameDataRefresh\\s*\\(\\s*\\w+\\s*,\\s*"
+                                                + Pattern.quote(refreshVariable) + "\\s*\\)")
+                                .matcher(bootstrapCode)
+                                .find(),
+                        "AppBootstrap must pass the exact consulted GameDataRefresh to refreshScheduler"),
+                () -> assertTrue(foundSessionParam,
+                        "AppSession must declare scheduleGameDataRefresh(GameDataRefresh)"),
+                () -> assertTrue(
+                        foundSessionParam && Pattern.compile(
+                                        "\\brefreshExecutor\\s*\\.\\s*submit\\s*\\(\\s*new\\s+UpdateDataFiles\\s*\\(\\s*"
+                                                + Pattern.quote(sessionParam) + "\\s*\\)\\s*\\)")
+                                .matcher(sessionCode)
+                                .find(),
+                        "AppSession must submit new UpdateDataFiles(refresh) for the supplied GameDataRefresh"),
+                () -> assertFalse(newRefresh.matcher(sessionCode).find(),
+                        "AppSession must not reconstruct GameDataRefresh"),
+                () -> assertFalse(newRefresh.matcher(workerCode).find(),
+                        "UpdateDataFiles must not reconstruct GameDataRefresh"));
+    }
+
+    /**
+     * Keeps AppBootstrap free of its retired bootstrap() compatibility method and
+     * BackgroundJobs type while keeping internal startup seams package-private.
+     *
+     * @throws IOException if production sources cannot be scanned
+     */
+    @Test
+    void appBootstrapExposesNoLegacyBootstrapOrPublicInternalSeams() throws IOException {
+        Class<?> bootstrap = AppBootstrap.class;
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
+        List<String> legacyBootstrapMethods = Arrays.stream(bootstrap.getDeclaredMethods())
+                .filter(method -> "bootstrap".equals(method.getName()))
+                .map(method -> method.toGenericString())
+                .toList();
+        Map<String, Class<?>> nestedTypes = Arrays.stream(bootstrap.getDeclaredClasses())
+                .collect(Collectors.toMap(Class::getSimpleName, type -> type));
+        List<String> publicNestedTypes = Arrays.stream(bootstrap.getDeclaredClasses())
+                .filter(type -> Modifier.isPublic(type.getModifiers()))
+                .map(Class::getSimpleName)
+                .sorted()
+                .toList();
+
+        assertAll(
+                () -> assertEquals(List.of(), legacyBootstrapMethods,
+                        "AppBootstrap must not expose retired bootstrap()"),
+                () -> assertFalse(nestedTypes.containsKey("BackgroundJobs"),
+                        "AppBootstrap must not declare retired BackgroundJobs"),
+                () -> assertEquals(0, countSourcesDeclaringType(productionSources, "BackgroundJobs"),
+                        "Retired BackgroundJobs type must not return"),
+                () -> assertEquals(List.of(), publicNestedTypes,
+                        "AppBootstrap internal seams must remain non-public"),
+                () -> assertPackagePrivateNestedType(nestedTypes, "FreshnessChecks"),
+                () -> assertPackagePrivateNestedType(nestedTypes, "ArtworkOpener"),
+                () -> assertPackagePrivateNestedType(nestedTypes, "RefreshScheduler"));
+    }
+
+    /**
+     * Keeps AppSession final, constructed only inside its owning package, and
+     * free of public static mutable state.
+     */
+    @Test
+    void appSessionRemainsFinalWithoutPublicConstructorsOrPublicStaticMutableFields() {
+        Class<?> session = AppSession.class;
+        List<String> publicConstructors = Arrays.stream(session.getDeclaredConstructors())
+                .filter(constructor -> Modifier.isPublic(constructor.getModifiers()))
+                .map(constructor -> constructor.toGenericString())
+                .sorted()
+                .toList();
+        List<String> publicStaticMutableFields = Arrays.stream(session.getDeclaredFields())
+                .filter(field -> !field.isSynthetic())
+                .filter(field -> Modifier.isPublic(field.getModifiers())
+                        && Modifier.isStatic(field.getModifiers())
+                        && !Modifier.isFinal(field.getModifiers()))
+                .map(field -> field.getName())
+                .sorted()
+                .toList();
+        List<String> mutableStaticFields = Arrays.stream(session.getDeclaredFields())
+                .filter(field -> !field.isSynthetic())
+                .filter(field -> Modifier.isStatic(field.getModifiers())
+                        && !Modifier.isFinal(field.getModifiers()))
+                .map(field -> field.getName())
+                .sorted()
+                .toList();
+
+        assertAll(
+                () -> assertTrue(Modifier.isFinal(session.getModifiers()),
+                        "AppSession must remain final"),
+                () -> assertEquals(List.of(), publicConstructors,
+                        "AppSession must not expose public constructors"),
+                () -> assertEquals(List.of(), publicStaticMutableFields,
+                        "AppSession must not expose public static mutable fields"),
+                () -> assertEquals(List.of(), mutableStaticFields,
+                        "AppSession must not hold mutable static fields"));
+    }
+
+    /**
+     * Keeps AdmiraltyConsole free of retired static window holders, inline
+     * bootstrap entry points, legacy global accessors, and design-time guards.
+     *
+     * @throws IOException if the AdmiraltyConsole source cannot be scanned
+     */
+    @Test
+    void admiraltyConsoleDeclaresNoRetiredHoldersAccessorsOrDesignTimeChecks() throws IOException {
+        Class<?> console = com.kor.admiralty.ui.AdmiraltyConsole.class;
+        Path consoleSource = Path.of("src", "com", "kor", "admiralty", "ui", "AdmiraltyConsole.java");
+        String consoleCode = codeTokensOnly(Files.readString(consoleSource));
+
+        Set<String> retiredFields = Set.of("CONSOLE", "STATS_FRAME");
+        Set<String> retiredMethods = Set.of("bootstrapApplication", "getShipDatabase", "getAdmirals");
+
+        List<String> declaredRetiredFields = Arrays.stream(console.getDeclaredFields())
+                .map(field -> field.getName())
+                .filter(retiredFields::contains)
+                .sorted()
+                .toList();
+        List<String> declaredRetiredMethods = Arrays.stream(console.getDeclaredMethods())
+                .map(method -> method.getName())
+                .filter(retiredMethods::contains)
+                .sorted()
+                .toList();
+
+        assertAll(
+                () -> assertEquals(List.of(), declaredRetiredFields,
+                        "AdmiraltyConsole must not declare retired static holder fields"),
+                () -> assertEquals(List.of(), declaredRetiredMethods,
+                        "AdmiraltyConsole must not declare retired bootstrap or accessor methods"),
+                () -> assertNoImport(consoleSource, "java.beans.Beans"),
+                () -> assertFalse(
+                        Pattern.compile("\\bjava\\s*\\.\\s*beans\\s*\\.\\s*Beans\\b")
+                                .matcher(consoleCode)
+                                .find(),
+                        "AdmiraltyConsole must not reference java.beans.Beans"),
+                () -> assertFalse(
+                        Pattern.compile("\\bBeans\\s*\\.\\s*isDesignTime\\s*\\(")
+                                .matcher(consoleCode)
+                                .find(),
+                        "AdmiraltyConsole must not call Beans.isDesignTime()"),
+                () -> assertFalse(
+                        Pattern.compile("\\bisDesignTime\\s*\\(")
+                                .matcher(consoleCode)
+                                .find(),
+                        "AdmiraltyConsole must not call isDesignTime()"));
     }
 
     /**

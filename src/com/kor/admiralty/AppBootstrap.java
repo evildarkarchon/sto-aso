@@ -63,7 +63,6 @@ public final class AppBootstrap {
 
     private final Path candidateExecutableDirectory;
     private final Path workingDirectory;
-    private final BackgroundJobs backgroundJobs;
     private final RefreshScheduler refreshScheduler;
     private final FreshnessChecks freshnessChecks;
     private final ArtworkOpener artworkOpener;
@@ -80,29 +79,6 @@ public final class AppBootstrap {
         this(
                 candidateExecutableDirectory,
                 workingDirectory,
-                null,
-                SESSION_REFRESH_SCHEDULER,
-                FILE_FRESHNESS_CHECKS,
-                ShipArtwork::open);
-    }
-
-    /**
-     * Creates startup orchestration for the temporary {@link #bootstrap()}
-     * compatibility path while existing Swing entry points migrate to {@link AppSession}.
-     *
-     * @param candidateExecutableDirectory directory containing the running jar, EXE, or classes
-     * @param workingDirectory             process working directory used as the development fallback
-     * @param backgroundJobs               scheduler used after legacy App publication completes
-     * @throws NullPointerException if any dependency is null
-     */
-    public AppBootstrap(
-            Path candidateExecutableDirectory,
-            Path workingDirectory,
-            BackgroundJobs backgroundJobs) {
-        this(
-                candidateExecutableDirectory,
-                workingDirectory,
-                Objects.requireNonNull(backgroundJobs, "backgroundJobs"),
                 SESSION_REFRESH_SCHEDULER,
                 FILE_FRESHNESS_CHECKS,
                 ShipArtwork::open);
@@ -123,7 +99,6 @@ public final class AppBootstrap {
         this(
                 candidateExecutableDirectory,
                 workingDirectory,
-                null,
                 refreshScheduler,
                 FILE_FRESHNESS_CHECKS,
                 ShipArtwork::open);
@@ -147,7 +122,6 @@ public final class AppBootstrap {
         this(
                 candidateExecutableDirectory,
                 workingDirectory,
-                null,
                 refreshScheduler,
                 freshnessChecks,
                 ShipArtwork::open);
@@ -170,27 +144,10 @@ public final class AppBootstrap {
             RefreshScheduler refreshScheduler,
             FreshnessChecks freshnessChecks,
             ArtworkOpener artworkOpener) {
-        this(
-                candidateExecutableDirectory,
-                workingDirectory,
-                null,
-                refreshScheduler,
-                freshnessChecks,
-                artworkOpener);
-    }
-
-    private AppBootstrap(
-            Path candidateExecutableDirectory,
-            Path workingDirectory,
-            BackgroundJobs backgroundJobs,
-            RefreshScheduler refreshScheduler,
-            FreshnessChecks freshnessChecks,
-            ArtworkOpener artworkOpener) {
         this.candidateExecutableDirectory = Objects.requireNonNull(
                 candidateExecutableDirectory,
                 "candidateExecutableDirectory");
         this.workingDirectory = Objects.requireNonNull(workingDirectory, "workingDirectory");
-        this.backgroundJobs = backgroundJobs;
         this.refreshScheduler = Objects.requireNonNull(refreshScheduler, "refreshScheduler");
         this.freshnessChecks = Objects.requireNonNull(freshnessChecks, "freshnessChecks");
         this.artworkOpener = Objects.requireNonNull(artworkOpener, "artworkOpener");
@@ -296,45 +253,6 @@ public final class AppBootstrap {
     }
 
     /**
-     * Resolves GameData and Admirals, opens one Ship Artwork lifetime with the current
-     * Roster Ship types, then publishes complete state through {@link App}.
-     * Retained temporarily until existing Swing entry points migrate to {@link AppSession}.
-     *
-     * @throws AppBootstrapException if GameData or Admirals cannot be loaded completely
-     * @throws IllegalStateException if a required bundled composition resource is unavailable
-     *                               or this bootstrap was not configured with {@link BackgroundJobs}
-     */
-    public void bootstrap() throws AppBootstrapException {
-        if (backgroundJobs == null) {
-            throw new IllegalStateException("Legacy bootstrap() requires BackgroundJobs");
-        }
-        Path dataDirectory = resolveDataDirectory();
-        GameDataRefresh gameDataRefresh = new GameDataRefresh(dataDirectory);
-        try {
-            GameData gameData = GameData.load(dataDirectory);
-            AdmiralsStore admiralsStore = new AdmiralsStore();
-            Admirals admirals = admiralsStore.loadOrCreate(dataDirectory, gameData);
-            ShipArtwork shipArtwork = Objects.requireNonNull(artworkOpener.open(
-                    dataDirectory, gameData, admirals.getCurrentRosterShipTypes()), "shipArtwork");
-
-            // Production schedulers may run immediately, so publish all shared application state first.
-            try {
-                App.initialize(gameData, admirals, dataDirectory, admiralsStore, shipArtwork);
-            } catch (RuntimeException | Error failure) {
-                // Publication can reject a repeated bootstrap; do not orphan the new lifetime.
-                closePartiallyOpened(null, shipArtwork, failure);
-                throw failure;
-            }
-            boolean gameDataRefreshDue = isGameDataRefreshDue(gameDataRefresh);
-            if (gameDataRefreshDue) {
-                backgroundJobs.scheduleGameDataRefresh(gameDataRefresh);
-            }
-        } catch (GameDataLoadException | AdmiralsStoreException cause) {
-            throw new AppBootstrapException("Unable to load application data from " + dataDirectory, cause);
-        }
-    }
-
-    /**
      * Executes ordered session creation and optional non-fatal refresh scheduling,
      * cleaning up any already-opened session or Ship Artwork on failure.
      *
@@ -426,21 +344,6 @@ public final class AppBootstrap {
             return developmentDataDirectory;
         }
         return workingDirectory;
-    }
-
-    /**
-     * Temporary boundary for optional GameData Refresh work on the retained
-     * {@link #bootstrap()} compatibility path.
-     */
-    public interface BackgroundJobs {
-
-        /**
-         * Schedules the application-owned GameData Refresh instance already
-         * consulted by bootstrap.
-         *
-         * @param refresh exact GameData Refresh instance due for background work
-         */
-        void scheduleGameDataRefresh(GameDataRefresh refresh);
     }
 
     /**

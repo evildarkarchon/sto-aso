@@ -8,7 +8,6 @@
  */
 package com.kor.admiralty.ui.panels;
 
-import com.kor.admiralty.AppTestFixture;
 import com.kor.admiralty.beans.*;
 import com.kor.admiralty.beans.Event;
 import com.kor.admiralty.enums.*;
@@ -21,7 +20,6 @@ import com.kor.admiralty.ui.renderers.ShipCellRenderer;
 import com.kor.admiralty.ui.resources.Images;
 import com.kor.admiralty.ui.util.TextFileFilter;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -383,14 +381,6 @@ class AdmiralPanelTest {
                 messageDialog,
                 selectionDialog)));
         return rootReference.get();
-    }
-
-    /**
-     * Makes application-global state unavailable before every root-seam test.
-     */
-    @BeforeEach
-    void resetApp() {
-        AppTestFixture.reset();
     }
 
     /** Closes every test-owned artwork lifetime after the workspace assertions. */
