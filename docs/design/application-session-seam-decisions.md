@@ -54,7 +54,8 @@ and lifecycle seams:
   `AppBootstrap.loadGameData()`, resolving the data directory through the same
   ADR-0001 rule and loading only `GameData` — avoiding JAXB initialization,
   `Admirals` loading, `Ship Artwork` opening/prewarming, and `GameData Refresh`
-  scheduling.
+  scheduling. Its now-obsolete `run(ShipArtwork, Collection<Ship>, PrintStream)`
+  helper is deleted.
 
 ## `AppBootstrap` and `AppSession` boundaries — Q2, Q7, Q12, and Q13
 
@@ -82,8 +83,9 @@ public final class AppBootstrap {
   `admirals.getCurrentRosterShipTypes()`, constructs `AppSession`, and — if
   freshness checks succeed and report due — schedules the single consulted
   `GameDataRefresh` instance through the session. If any failure occurs after
-  `Ship Artwork` opens, `AppBootstrap` closes `Ship Artwork` before propagating
-  the failure (attaching any close error as suppressed).
+  `Ship Artwork` opens, `AppBootstrap` closes `AppSession` (or `Ship Artwork`
+  directly if `AppSession` has not yet been constructed) before propagating the
+  failure, attaching any close error as suppressed.
 - `openSessionWithoutRefresh()` performs the same startup without consulting or
   scheduling `GameData Refresh` (used by `BuildArtifactBootstrapProbe` and
   deterministic tests).
@@ -144,10 +146,13 @@ public final class AppSession implements AutoCloseable {
   `AppSession` lazily creates a single-thread **daemon** `ExecutorService` and
   submits `new UpdateDataFiles(refresh)` (preserving `UpdateDataFiles` and its
   EDT outcome logging). On `close()` / `saveAndClose()`, `AppSession` calls
-  `shutdownNow()` on that executor if created — interrupting pre-install
-  downloads safely while `GameDataRefresh` guarantees any in-progress
-  installation still completes commit or rollback, and daemon threads never hang
-  JVM exit.
+  `shutdownNow()` on that executor if created — never `SwingWorker.cancel(true)`,
+  because `UpdateDataFiles.done()` calls `get()` without catching
+  `CancellationException`. With `shutdownNow()`, a queued refresh is dropped
+  before starting (so `done()` never fires), while an in-flight refresh is
+  interrupted safely through `GameDataRefresh`'s interruption contract (which
+  returns a normal outcome before installation or completes commit/rollback once
+  installation has started), and daemon threads never hang JVM exit.
 
 ## Shared desktop launch and frame cleanup — Q5, Q9, Q11, and Q14
 
@@ -171,10 +176,11 @@ duplicated launch and close glue across `AdmiraltyConsole`, `ShipUsageFrame`,
    (read-only roots), catching and logging `WARNING` on save/close errors so
    exit is never blocked.
 6. Displays the frame (`setVisible(true)`, `toFront()`, `repaint()`).
-7. If any `RuntimeException` or `Error` occurs during EDT setup or frame
-   construction, immediately calls `session.close()` (attaching any close
-   failure as suppressed, never writing `admirals.xml`) before reporting or
-   rethrowing.
+7. If a `RuntimeException` occurs during EDT setup or frame construction,
+   immediately calls `session.close()` (attaching any close failure as
+   suppressed, never writing `admirals.xml`) and reports the failure via
+   `ExceptionDialog`; if an `Error` occurs, calls `session.close()` (attaching
+   any close failure as suppressed) and rethrows it.
 
 Frame and global retirements (clean cutover, no deprecated shims):
 
@@ -184,13 +190,17 @@ Frame and global retirements (clean cutover, no deprecated shims):
   `bootstrapApplication`, `candidateExecutableDirectory`, `getShipDatabase()`,
   `getAdmirals()`, `Beans.isDesignTime()`, `implements Runnable`, and
   `implements UncaughtExceptionHandler`. Replace `CONSOLE` references with
-  `this`, default to `DISPOSE_ON_CLOSE` in the constructor, accept `AppSession`,
-  own a private **lazily constructed** `ShipUsageFrame` child (created on first
-  "Ship Stats" click, toggled directly on the EDT via `toggleVisibility()`, and
-  disposed when `AdmiraltyConsole` closes/disposes).
-- On `ShipUsageFrame`: remove the no-arg `App`-reading constructor, drop
-  `implements Runnable`, remove `Beans.isDesignTime()`, keep `HIDE_ON_CLOSE` in
-  its constructor, and add an explicit `toggleVisibility()` method.
+  `this`, accept `AppSession` while enforcing `Swing.requireEventDispatchThread`
+  at construction, keep `createWorkspaceHost(JTabbedPane, AppSession)`
+  package-private for headless host tests, default to `DISPOSE_ON_CLOSE` in the
+  constructor, and own a private **lazily constructed** `ShipUsageFrame` child
+  (created on first "Ship Stats" click, toggled directly on the EDT via
+  `toggleVisibility()`, and disposed when `AdmiraltyConsole` closes/disposes).
+- On `ShipUsageFrame`: remove the no-arg `App`-reading constructor, keep
+  `ShipUsageFrame(Admirals, ShipArtwork)` package-private (all callers live in
+  `com.kor.admiralty.ui`), drop `implements Runnable`, remove
+  `Beans.isDesignTime()`, keep `HIDE_ON_CLOSE` in its constructor, and add an
+  explicit `toggleVisibility()` method.
 - On `TraitViewer`: drop `implements Runnable` and remove `Swing.setLookAndFeel()`
   from its constructor.
 - On `DataValidator`: inject `GameData` through its constructor rather than
@@ -227,9 +237,13 @@ Test suite cutover:
   `Ship Artwork` cleanup).
 - Migrate `AdmiralWorkspaceHostTest` (`createWorkspaceHost(tabs, session)`),
   `BuildArtifactBootstrapProbe` (`AppBootstrap.candidateExecutableDirectory` +
-  `openSessionWithoutRefresh()`), `ShipFilterDiagnosticTest`, and
-  `ShipFilterVisualBaseline` (direct `ShipUsageFrame(admirals, artwork)` without
-  `AppTestFixture` or `StandaloneArtworkCloseListener`).
+  `openSessionWithoutRefresh()`), `ShipFilterDiagnosticTest` (replacing
+  `printingClosesTheOwnedArtworkModule` with a `loadGameData()` test proving
+  headless diagnostics succeed without `admirals.xml` or `Ship Artwork`), and
+  `ShipFilterVisualBaseline` (retaining `Admirals` on `Fixture`, constructing
+  `new ShipUsageFrame(fixture.admirals(), fixture.artwork())`, and replacing
+  `StandaloneArtworkCloseListener` with a local window listener calling
+  `fixture.close()` without `AppTestFixture`).
 
 `ArchitectureTest` updates:
 
