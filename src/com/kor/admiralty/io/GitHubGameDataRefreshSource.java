@@ -36,7 +36,7 @@ final class GitHubGameDataRefreshSource implements GameDataRefreshSource {
      */
     @Override
     public InputStream openManifest() throws IOException {
-        return openRemote(Globals.FILENAME_HASHES);
+        return openRemote(GameDataFiles.HASHES);
     }
 
     /**

@@ -18,10 +18,12 @@ package com.kor.admiralty.beans;
 
 import com.kor.admiralty.enums.*;
 
+import java.util.Objects;
+
 public class ShipImpl implements Ship, Cloneable {
 
     protected static final ShipImpl singleton = new ShipImpl(ShipFaction.Federation, Tier.Tier1, Rarity.Epic, Role.Tac,
-            "N/A", 0, 0, 0, SpecialAbility.none(), "");
+            "N/A", 0, 0, 0, SpecialAbility.none(), StarshipTrait.none());
     protected ShipFaction faction;
     protected Tier tier;
     protected Rarity rarity;
@@ -31,10 +33,25 @@ public class ShipImpl implements Ship, Cloneable {
     protected int tac;
     protected int sci;
     protected SpecialAbility ability;
-    protected String trait;
+    protected StarshipTrait trait;
 
+    /**
+     * Creates a Ship with a canonical non-null {@link StarshipTrait}.
+     *
+     * @param faction  Ship faction
+     * @param tier     Ship tier
+     * @param rarity   Ship rarity
+     * @param category Ship role
+     * @param name     Ship display name
+     * @param eng      Engineering stat
+     * @param tac      Tactical stat
+     * @param sci      Science stat
+     * @param rule     parsed Special Ability
+     * @param trait    non-null Starship Trait
+     * @throws NullPointerException if {@code trait} is {@code null}
+     */
     public ShipImpl(ShipFaction faction, Tier tier, Rarity rarity, Role category, String name, int eng, int tac,
-                    int sci, SpecialAbility rule, String trait) {
+                    int sci, SpecialAbility rule, StarshipTrait trait) {
         this.faction = faction;
         this.tier = tier;
         this.rarity = rarity;
@@ -44,7 +61,27 @@ public class ShipImpl implements Ship, Cloneable {
         this.tac = tac;
         this.sci = sci;
         this.ability = rule;
-        this.trait = trait;
+        this.trait = Objects.requireNonNull(trait, "trait");
+    }
+
+    /**
+     * Transitional constructor accepting a raw Starship Trait name and converting
+     * it via {@link StarshipTrait#named(String)}.
+     *
+     * @param faction  Ship faction
+     * @param tier     Ship tier
+     * @param rarity   Ship rarity
+     * @param category Ship role
+     * @param name     Ship display name
+     * @param eng      Engineering stat
+     * @param tac      Tactical stat
+     * @param sci      Science stat
+     * @param rule     parsed Special Ability
+     * @param trait    raw Starship Trait name, or {@code null}/blank when absent
+     */
+    public ShipImpl(ShipFaction faction, Tier tier, Rarity rarity, Role category, String name, int eng, int tac,
+                    int sci, SpecialAbility rule, String trait) {
+        this(faction, tier, rarity, category, name, eng, tac, sci, rule, StarshipTrait.named(trait));
     }
 
     public static ShipImpl nullShip() {
@@ -153,18 +190,18 @@ public class ShipImpl implements Ship, Cloneable {
     }
 
     @Override
-    public String getTrait() {
+    public StarshipTrait getTrait() {
         return trait;
     }
 
     @Override
-    public void setTrait(String trait) {
-        this.trait = trait;
+    public void setTrait(StarshipTrait trait) {
+        this.trait = Objects.requireNonNull(trait, "trait");
     }
 
     @Override
     public boolean hasTrait() {
-        return this.trait.length() > 0;
+        return this.trait.isPresent();
     }
 
     @Override

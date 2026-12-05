@@ -37,8 +37,6 @@ import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import static com.kor.admiralty.Globals.FILENAME_SHIPCACHE;
-
 /**
  * Resolves the application data directory per ADR-0001 and loads application
  * state in one explicit order before any Swing frame is constructed.
@@ -332,15 +330,15 @@ public final class AppBootstrap {
      * data still produces a normal GameData load error
      */
     private Path resolveDataDirectory() {
-        if (Files.isRegularFile(candidateExecutableDirectory.resolve(FILENAME_SHIPCACHE))) {
+        if (GameData.hasDataDirectoryMarker(candidateExecutableDirectory)) {
             return candidateExecutableDirectory;
         }
-        if (Files.isRegularFile(workingDirectory.resolve(FILENAME_SHIPCACHE))) {
+        if (GameData.hasDataDirectoryMarker(workingDirectory)) {
             return workingDirectory;
         }
         Path developmentDataDirectory = workingDirectory.resolve("data");
         // IDE launches use the repository root as CWD, while bundled CSVs live in data/.
-        if (Files.isRegularFile(developmentDataDirectory.resolve(FILENAME_SHIPCACHE))) {
+        if (GameData.hasDataDirectoryMarker(developmentDataDirectory)) {
             return developmentDataDirectory;
         }
         return workingDirectory;

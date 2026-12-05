@@ -22,7 +22,7 @@ import java.nio.file.Path;
 /**
  * Reports a checked failure while loading required GameData files.
  */
-public class GameDataLoadException extends Exception {
+public final class GameDataLoadException extends Exception {
 
     @Serial
     private static final long serialVersionUID = 1L;

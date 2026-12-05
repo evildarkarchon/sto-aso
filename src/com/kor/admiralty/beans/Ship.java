@@ -63,9 +63,20 @@ public interface Ship extends Comparable<Ship> {
 
     void setSpecialAbility(SpecialAbility rule);
 
-    String getTrait();
+    /**
+     * Returns this Ship's Starship Trait, or {@link StarshipTrait#none()} when absent.
+     *
+     * @return non-null Starship Trait
+     */
+    StarshipTrait getTrait();
 
-    void setTrait(String trait);
+    /**
+     * Replaces this Ship's Starship Trait.
+     *
+     * @param trait non-null Starship Trait, or {@link StarshipTrait#none()}
+     * @throws NullPointerException if {@code trait} is {@code null}
+     */
+    void setTrait(StarshipTrait trait);
 
     boolean hasTrait();
 

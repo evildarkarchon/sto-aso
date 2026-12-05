@@ -8,8 +8,6 @@
  */
 package com.kor.admiralty.io;
 
-import com.kor.admiralty.Globals;
-
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
@@ -34,13 +32,6 @@ public final class GameDataRefresh {
     private static final String BACKUP_SUFFIX = ".backup";
     private static final String FAILED_MANIFEST_SUFFIX = ".failed";
     private static final String RECOVERY_MARKER = ".recovery-required";
-    private static final List<String> GAME_DATA_FILENAMES = List.of(
-            Globals.FILENAME_SHIPCACHE,
-            Globals.FILENAME_RENAMED,
-            Globals.FILENAME_EVENTS,
-            Globals.FILENAME_ASSIGNMENTS,
-            Globals.FILENAME_TRAITS);
-    private static final Set<String> GAME_DATA_FILENAME_SET = Set.copyOf(GAME_DATA_FILENAMES);
     private static final Pattern MD5_DIGEST = Pattern.compile("[0-9a-fA-F]{32}");
     private static final char[] LOWER_HEX_DIGITS = "0123456789abcdef".toCharArray();
 
@@ -91,7 +82,7 @@ public final class GameDataRefresh {
         this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
         this.source = Objects.requireNonNull(source, "source");
         this.replacement = Objects.requireNonNull(replacement, "replacement");
-        manifest = dataDirectory.resolve(Globals.FILENAME_HASHES);
+        manifest = dataDirectory.resolve(GameDataFiles.HASHES);
     }
 
     /**
@@ -127,7 +118,7 @@ public final class GameDataRefresh {
      */
     private static List<String> findChangedFiles(Properties localManifest, Properties remoteManifest) {
         List<String> changedFiles = new ArrayList<String>();
-        for (String filename : GAME_DATA_FILENAMES) {
+        for (String filename : GameDataFiles.REQUIRED_CSV_FILES) {
             String localDigest = localManifest.getProperty(filename);
             String remoteDigest = remoteManifest.getProperty(filename);
             if (!remoteDigest.equalsIgnoreCase(localDigest)) {
@@ -170,7 +161,7 @@ public final class GameDataRefresh {
      * @return quarantined manifest path
      */
     private static Path failedManifestPath(Path stagingDirectory) {
-        return stagingDirectory.resolve(Globals.FILENAME_HASHES + FAILED_MANIFEST_SUFFIX);
+        return stagingDirectory.resolve(GameDataFiles.HASHES + FAILED_MANIFEST_SUFFIX);
     }
 
     /**
@@ -182,12 +173,12 @@ public final class GameDataRefresh {
      */
     private static List<Throwable> deleteStagingDirectory(Path stagingDirectory) {
         List<Throwable> cleanupDiagnostics = new ArrayList<Throwable>();
-        for (String filename : GAME_DATA_FILENAMES) {
+        for (String filename : GameDataFiles.REQUIRED_CSV_FILES) {
             deleteStagingPath(stagingDirectory.resolve(filename), cleanupDiagnostics);
             deleteStagingPath(backupPath(stagingDirectory, filename), cleanupDiagnostics);
         }
-        deleteStagingPath(stagingDirectory.resolve(Globals.FILENAME_HASHES), cleanupDiagnostics);
-        deleteStagingPath(backupPath(stagingDirectory, Globals.FILENAME_HASHES), cleanupDiagnostics);
+        deleteStagingPath(stagingDirectory.resolve(GameDataFiles.HASHES), cleanupDiagnostics);
+        deleteStagingPath(backupPath(stagingDirectory, GameDataFiles.HASHES), cleanupDiagnostics);
         deleteStagingPath(failedManifestPath(stagingDirectory), cleanupDiagnostics);
         deleteStagingPath(stagingDirectory.resolve(RECOVERY_MARKER), cleanupDiagnostics);
         deleteStagingPath(stagingDirectory, cleanupDiagnostics);
@@ -230,11 +221,11 @@ public final class GameDataRefresh {
         } catch (InvalidPathException cause) {
             throw new IllegalArgumentException("Invalid GameData manifest filename.", cause);
         }
-        if (!filenames.equals(GAME_DATA_FILENAME_SET)) {
+        if (!filenames.equals(GameDataFiles.REQUIRED_CSV_FILE_SET)) {
             throw new IllegalArgumentException(
-                    "GameData manifest must contain exactly " + GAME_DATA_FILENAME_SET + "; received " + filenames);
+                    "GameData manifest must contain exactly " + GameDataFiles.REQUIRED_CSV_FILE_SET + "; received " + filenames);
         }
-        for (String filename : GAME_DATA_FILENAMES) {
+        for (String filename : GameDataFiles.REQUIRED_CSV_FILES) {
             String digest = remoteManifest.getProperty(filename);
             if (!MD5_DIGEST.matcher(digest).matches()) {
                 throw new IllegalArgumentException("Invalid MD5 digest for GameData file: " + filename);
@@ -458,7 +449,7 @@ public final class GameDataRefresh {
                 outcome = interruptedBeforeInstallation();
             }
             if (outcome == null) {
-                Path stagedManifest = stagingDirectory.resolve(Globals.FILENAME_HASHES);
+                Path stagedManifest = stagingDirectory.resolve(GameDataFiles.HASHES);
                 try (Writer writer = Files.newBufferedWriter(stagedManifest, StandardCharsets.UTF_8)) {
                     remoteManifest.store(writer, "");
                 }
@@ -599,7 +590,7 @@ public final class GameDataRefresh {
         if (Files.exists(manifest)) {
             Files.copy(
                     manifest,
-                    backupPath(stagingDirectory, Globals.FILENAME_HASHES),
+                    backupPath(stagingDirectory, GameDataFiles.HASHES),
                     StandardCopyOption.REPLACE_EXISTING,
                     StandardCopyOption.COPY_ATTRIBUTES);
         }
@@ -647,7 +638,7 @@ public final class GameDataRefresh {
             try {
                 if (manifestExisted) {
                     Files.copy(
-                            backupPath(stagingDirectory, Globals.FILENAME_HASHES),
+                            backupPath(stagingDirectory, GameDataFiles.HASHES),
                             manifest,
                             StandardCopyOption.REPLACE_EXISTING,
                             StandardCopyOption.COPY_ATTRIBUTES);
@@ -657,7 +648,7 @@ public final class GameDataRefresh {
             } catch (IOException cause) {
                 recoveryFailures.add(new IOException(
                         "Unable to restore the GameData manifest " + manifest
-                                + " from " + backupPath(stagingDirectory, Globals.FILENAME_HASHES) + ".",
+                                + " from " + backupPath(stagingDirectory, GameDataFiles.HASHES) + ".",
                         cause));
                 invalidateManifest(stagingDirectory, recoveryFailures);
             }
@@ -794,7 +785,7 @@ public final class GameDataRefresh {
         }
 
         Properties properties = new Properties();
-        for (String filename : GAME_DATA_FILENAMES) {
+        for (String filename : GameDataFiles.REQUIRED_CSV_FILES) {
             properties.setProperty(filename, calculateHash(dataDirectory.resolve(filename)));
         }
         return properties;
@@ -818,8 +809,8 @@ public final class GameDataRefresh {
         }
 
         Path stagingDirectory = Files.createTempDirectory(dataDirectory, STAGING_PREFIX);
-        Path stagedManifest = stagingDirectory.resolve(Globals.FILENAME_HASHES);
-        Path attemptedManifest = backupPath(stagingDirectory, Globals.FILENAME_HASHES);
+        Path stagedManifest = stagingDirectory.resolve(GameDataFiles.HASHES);
+        Path attemptedManifest = backupPath(stagingDirectory, GameDataFiles.HASHES);
         List<Throwable> cleanupDiagnostics = new ArrayList<Throwable>();
         IOException operationFailure = null;
         boolean retainStagingDirectory = false;

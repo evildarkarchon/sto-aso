@@ -11,6 +11,7 @@ import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.ShipUsageRow;
 import com.kor.admiralty.beans.SpecialAbility;
+import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
@@ -95,7 +96,7 @@ public final class ShipArtworkVisualBaseline {
      */
     private static void captureLiveReplacement(Path output) throws Exception {
         Files.createDirectories(output);
-        Ship ship = ship("Live Capture Cruiser", ShipFaction.Federation, Role.Eng, Rarity.Epic, "");
+        Ship ship = ship("Live Capture Cruiser", ShipFaction.Federation, Role.Eng, Rarity.Epic, StarshipTrait.none());
         String resource = "/com/kor/admiralty/ui/resources/" + ship.getIconName();
         if (ShipArtworkVisualBaseline.class.getResource(resource) != null) {
             throw new IllegalStateException("Live capture Ship unexpectedly has a bundled source");
@@ -208,10 +209,14 @@ public final class ShipArtworkVisualBaseline {
      * @throws IllegalStateException if called outside the Swing event-dispatch thread
      */
     static SurfaceSet surfaces(Path scratch) {
-        Ship cruiser = ship("Cruiser", ShipFaction.Federation, Role.Eng, Rarity.Epic, "Artwork baseline trait");
-        Ship warbird = ship("Dhelan Warbird", ShipFaction.Romulan, Role.Sci, Rarity.VeryRare, "");
+        Ship cruiser = ship("Cruiser", ShipFaction.Federation, Role.Eng, Rarity.Epic,
+                StarshipTrait.named("Artwork baseline trait"));
+        Ship warbird = ship("Dhelan Warbird", ShipFaction.Romulan, Role.Sci, Rarity.VeryRare, StarshipTrait.none());
         GameData data = GameData.builder().ships(List.of(cruiser, warbird))
-                .traits(Map.of("Artwork baseline trait", "A stable trait description for artwork review.")).build();
+                .traits(List.of(new StarshipTrait(
+                        "Artwork baseline trait",
+                        "",
+                        "A stable trait description for artwork review."))).build();
         Admiral admiral = Admiral.restore(data, "Artwork baseline", PlayerFaction.RomulanFed,
                 List.of(cruiser, warbird), List.of(), List.of(cruiser), Map.of(), true);
         ShipArtwork artwork = ShipArtworkTestFixture.offline(scratch, data, List.of(cruiser, warbird));
@@ -255,7 +260,7 @@ public final class ShipArtworkVisualBaseline {
     }
 
     /** Creates synthetic Ship facts; the caller selects a bundled or deliberately unbundled name. */
-    private static Ship ship(String name, ShipFaction faction, Role role, Rarity rarity, String trait) {
+    private static Ship ship(String name, ShipFaction faction, Role role, Rarity rarity, StarshipTrait trait) {
         return new ShipImpl(faction, Tier.Tier6, rarity, role, name, 50, 50, 50,
                 SpecialAbility.none(), trait);
     }

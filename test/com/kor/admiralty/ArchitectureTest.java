@@ -1247,6 +1247,124 @@ class ArchitectureTest {
     }
 
     /**
+     * Limits the io package's public types to its ten agreed seams while keeping
+     * GameDataLoadException final and leaving internal ingestion and refresh
+     * helpers package-private.
+     *
+     * @throws IOException if io sources cannot be scanned
+     */
+    @Test
+    void ioModuleExposesOnlyItsTenNamedPublicSeams() throws IOException {
+        Path ioRoot = Path.of("src", "com", "kor", "admiralty", "io");
+        Set<String> supportedSeams = Set.of(
+                "AdmiralsStore",
+                "AdmiralsStoreException",
+                "Builder",
+                "FailureCategory",
+                "GameData",
+                "GameDataLoadException",
+                "GameDataRefresh",
+                "GameDataRefreshOutcome",
+                "RosterTextTransfer",
+                "Status");
+        Set<String> exposedTypes = publicTypesUnder(ioRoot, supportedSeams, "io");
+
+        assertAll(
+                () -> assertEquals(supportedSeams, exposedTypes),
+                () -> assertTrue(Modifier.isFinal(com.kor.admiralty.io.GameDataLoadException.class.getModifiers()),
+                        "GameDataLoadException must remain final"));
+    }
+
+    /**
+     * Verifies the retired public CSV parsers remain deleted as source files
+     * and cannot return as type declarations anywhere in production sources.
+     *
+     * @throws IOException if production sources cannot be scanned
+     */
+    @Test
+    void retiredCsvParsersRemainAbsent() throws IOException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
+        for (String retired : List.of(
+                "AssignmentsParser",
+                "EventsParser",
+                "RenamedShipParser",
+                "ShipDatabaseParser",
+                "TraitsParser")) {
+            long matchingFiles = productionSources.stream()
+                    .filter(path -> path.getFileName().toString().equals(retired + ".java"))
+                    .count();
+            long declaringSources = countSourcesDeclaringType(productionSources, retired);
+            assertAll(
+                    () -> assertFalse(Files.exists(sourceRoot.resolve("io/" + retired + ".java")),
+                            () -> "Retired CSV parser source must remain deleted: " + retired),
+                    () -> assertEquals(0L, matchingFiles,
+                            () -> "Retired CSV parser file must not return anywhere: " + retired),
+                    () -> assertEquals(0L, declaringSources,
+                            () -> "Retired CSV parser type must not return: " + retired));
+        }
+    }
+
+    /**
+     * Verifies Markdown-to-HTML rendering through txtmark remains confined to
+     * StarshipTraitCellRenderer throughout production sources.
+     *
+     * @throws IOException if project sources cannot be scanned
+     */
+    @Test
+    void onlyStarshipTraitCellRendererImportsTxtmark() throws IOException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        Path traitRenderer = sourceRoot.resolve("ui/renderers/StarshipTraitCellRenderer.java");
+
+        assertOnlyFileImports(sourceRoot, "com.github.rjeschke.txtmark", traitRenderer);
+    }
+
+    /**
+     * Keeps StarshipTrait a final immutable domain record without UI, Swing,
+     * AWT, or txtmark imports.
+     *
+     * @throws IOException if the StarshipTrait source cannot be scanned
+     */
+    @Test
+    void starshipTraitRemainsAnImmutableDomainRecordWithoutUiOrTxtmarkImports() throws IOException {
+        Class<?> trait = com.kor.admiralty.beans.StarshipTrait.class;
+        Path traitSource = Path.of("src", "com", "kor", "admiralty", "beans", "StarshipTrait.java");
+
+        assertAll(
+                () -> assertTrue(trait.isRecord(),
+                        "StarshipTrait must remain an immutable record"),
+                () -> assertTrue(Modifier.isFinal(trait.getModifiers()),
+                        "StarshipTrait must remain final"),
+                () -> assertNoImport(traitSource, "com.kor.admiralty.ui"),
+                () -> assertNoImport(traitSource, "javax.swing"),
+                () -> assertNoImport(traitSource, "java.awt"),
+                () -> assertNoImport(traitSource, "com.github.rjeschke.txtmark"));
+    }
+
+    /**
+     * Verifies retired GameData and digest filename constants remain absent
+     * from Globals so io remains the sole owner of reference-data filenames.
+     */
+    @Test
+    void globalsDeclaresNoRetiredGameDataFilenameConstants() {
+        Set<String> retiredConstants = Set.of(
+                "FILENAME_SHIPCACHE",
+                "FILENAME_EVENTS",
+                "FILENAME_ASSIGNMENTS",
+                "FILENAME_RENAMED",
+                "FILENAME_TRAITS",
+                "FILENAME_HASHES");
+        List<String> declaredRetiredConstants = Arrays.stream(Globals.class.getDeclaredFields())
+                .map(field -> field.getName())
+                .filter(retiredConstants::contains)
+                .sorted()
+                .toList();
+
+        assertEquals(List.of(), declaredRetiredConstants,
+                "Globals must not declare retired GameData or digest filename constants");
+    }
+
+    /**
      * Lexical regions relevant to excluding non-code text from simple source
      * dependency discovery.
      */

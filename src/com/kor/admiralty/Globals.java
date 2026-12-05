@@ -23,12 +23,6 @@ public class Globals {
     // GameData files must come from the repository that publishes their digest manifest.
     public static final String URL_UPDATE = "https://github.com/evildarkarchon/sto-aso/raw/master/%s";
     public static final String FILENAME_ADMIRALS = "admirals.xml";
-    public static final String FILENAME_SHIPCACHE = "ships.csv";
-    public static final String FILENAME_EVENTS = "events.csv";
-    public static final String FILENAME_ASSIGNMENTS = "assignments.csv";
-    public static final String FILENAME_RENAMED = "renamed.csv";
-    public static final String FILENAME_TRAITS = "traits.csv";
-    public static final String FILENAME_HASHES = "hashes.md5";
     public static boolean DEBUG;
 
     static {

@@ -16,7 +16,9 @@
  *******************************************************************************/
 package com.kor.admiralty.ui.renderers;
 
+import com.github.rjeschke.txtmark.Processor;
 import com.kor.admiralty.beans.Ship;
+import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 
 import javax.swing.*;
@@ -24,6 +26,8 @@ import javax.swing.text.html.HTMLEditorKit;
 import javax.swing.text.html.StyleSheet;
 import java.awt.*;
 import java.io.Serial;
+import java.util.HashMap;
+import java.util.Map;
 
 public class StarshipTraitCellRenderer extends BasicShipCellRenderer {
 
@@ -38,6 +42,7 @@ public class StarshipTraitCellRenderer extends BasicShipCellRenderer {
     private static final CustomHTMLEditorKit HTML_KIT = new CustomHTMLEditorKit(customStyleSheet(STARSHIP_TRAIT_CSS));
 
     protected JTextPane lblStarshipTrait;
+    private final Map<StarshipTrait, String> htmlCache = new HashMap<>();
 
     /**
      * Creates a Starship Trait renderer with canonical Ship Artwork presentation.
@@ -102,12 +107,40 @@ public class StarshipTraitCellRenderer extends BasicShipCellRenderer {
             ShipArtwork.Presentation presentation,
             boolean isSelected) {
         super.renderShip(ship, displayName, presentation, isSelected);
-        if (ship == null) {
-            lblStarshipTrait.setText("");
-        } else {
-            lblStarshipTrait.setText(ship.getTrait());
-        }
+        StarshipTrait trait = ship == null ? null : ship.getTrait();
+        lblStarshipTrait.setText(renderTraitHtml(trait));
         return this;
+    }
+
+    /**
+     * Returns the compiled HTML presentation for a Starship Trait, caching the
+     * compiled result per immutable {@link StarshipTrait} value so repeated
+     * Swing list repaints do not re-run Markdown compilation.
+     *
+     * @param trait canonical Starship Trait value, or {@code null}
+     * @return compiled HTML markup, or an empty string when no trait is present
+     */
+    String renderTraitHtml(StarshipTrait trait) {
+        if (trait == null || !trait.isPresent()) {
+            return "";
+        }
+        return htmlCache.computeIfAbsent(trait, StarshipTraitCellRenderer::compileTraitHtml);
+    }
+
+    /**
+     * Synthesizes Starship Trait Markdown and compiles it into Swing HTML.
+     *
+     * @param trait present canonical Starship Trait
+     * @return HTML string wrapped in {@code <html>...</html>}
+     */
+    private static String compileTraitHtml(StarshipTrait trait) {
+        String title = trait.hasAttributes()
+                ? trait.name() + " (" + trait.attributes() + ")"
+                : trait.name();
+        String markdown = trait.hasDescription()
+                ? "#" + title + "\n" + trait.description()
+                : "#" + title;
+        return "<html>" + Processor.process(markdown) + "</html>";
     }
 
 }

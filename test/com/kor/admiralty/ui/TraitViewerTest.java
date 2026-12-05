@@ -11,6 +11,7 @@ package com.kor.admiralty.ui;
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.SpecialAbility;
+import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
@@ -43,10 +44,10 @@ class TraitViewerTest {
      *
      * @param name  canonical Ship name
      * @param tier  canonical tier used by presentation ordering
-     * @param trait Starship Trait description, or empty when none is unlocked
+     * @param trait canonical Starship Trait, or {@link StarshipTrait#none()} when none is unlocked
      * @return canonical test Ship
      */
-    private static Ship ship(String name, Tier tier, String trait) {
+    private static Ship ship(String name, Tier tier, StarshipTrait trait) {
         return new ShipImpl(
                 ShipFaction.Federation,
                 tier,
@@ -126,9 +127,9 @@ class TraitViewerTest {
      */
     @Test
     void gameDataTraitPresentationRetainsOrderingScrollingAndArtwork() throws Exception {
-        Ship tierSix = ship("Tier Six Trait", Tier.Tier6, "Tier Six");
-        Ship tierOne = ship("Tier One Trait", Tier.Tier1, "Tier One");
-        Ship noTrait = ship("No Trait", Tier.Tier3, "");
+        Ship tierSix = ship("Tier Six Trait", Tier.Tier6, new StarshipTrait("Tier Six", "", "Tier Six description"));
+        Ship tierOne = ship("Tier One Trait", Tier.Tier1, new StarshipTrait("Tier One", "", "Tier One description"));
+        Ship noTrait = ship("No Trait", Tier.Tier3, StarshipTrait.none());
         AtomicInteger acquisitions = new AtomicInteger();
         try (ShipArtwork artwork = ShipArtworkTestFixture.scripted(
                 tempDir.resolve("trait-presentation"), List.of(tierSix, noTrait, tierOne),
@@ -168,10 +169,10 @@ class TraitViewerTest {
      */
     @Test
     void replacementRetainsOnlyTraitsInStableCanonicalOrder() throws Exception {
-        Ship alpha = ship("Alpha", Tier.Tier6, "First Trait");
-        Ship equalAlpha = ship("Alpha", Tier.Tier6, "Second Trait");
-        Ship zulu = ship("Zulu", Tier.Tier6, "Last Trait");
-        Ship noTrait = ship("No Trait", Tier.Tier1, "");
+        Ship alpha = ship("Alpha", Tier.Tier6, StarshipTrait.named("First Trait"));
+        Ship equalAlpha = ship("Alpha", Tier.Tier6, StarshipTrait.named("Second Trait"));
+        Ship zulu = ship("Zulu", Tier.Tier6, StarshipTrait.named("Last Trait"));
+        Ship noTrait = ship("No Trait", Tier.Tier1, StarshipTrait.none());
 
         try (ShipArtwork artwork = ShipArtworkTestFixture.offline(
                 tempDir.resolve("trait-replacement"), List.of(zulu, noTrait, alpha))) {

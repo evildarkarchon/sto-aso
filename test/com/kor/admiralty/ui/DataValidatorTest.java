@@ -19,6 +19,7 @@ package com.kor.admiralty.ui;
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.SpecialAbility;
+import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
 import com.kor.admiralty.enums.ShipFaction;
@@ -35,7 +36,6 @@ import java.lang.reflect.Constructor;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -58,7 +58,7 @@ class DataValidatorTest {
     /**
      * Creates a canonical Ship for exercising DataValidator rules.
      */
-    private static Ship ship(String name, Tier tier, Rarity rarity, String trait) {
+    private static Ship ship(String name, Tier tier, Rarity rarity, StarshipTrait trait) {
         return new ShipImpl(
                 ShipFaction.Federation,
                 tier,
@@ -129,14 +129,21 @@ class DataValidatorTest {
      */
     @Test
     void missingTraitsValidationUsesInjectedGameDataAndPreservesRules() throws Exception {
-        Ship missingTrait = ship("Arbiter Battlecruiser", Tier.Tier6, Rarity.UltraRare, "");
-        Ship hasTrait = ship("Gagarin Miracle Worker", Tier.Tier6, Rarity.UltraRare, "Entwined Tactical Matrices");
-        Ship epicNoTrait = ship("Epic Event Ship", Tier.Tier6, Rarity.Epic, "");
-        Ship fleetNoTrait = ship("Fleet Arbiter Battlecruiser", Tier.Tier6, Rarity.UltraRare, "");
-        Ship tierFiveNoTrait = ship("Avenger Battlecruiser", Tier.Tier5, Rarity.UltraRare, "");
+        Ship missingTrait = ship("Arbiter Battlecruiser", Tier.Tier6, Rarity.UltraRare, StarshipTrait.none());
+        Ship hasTrait = ship(
+                "Gagarin Miracle Worker",
+                Tier.Tier6,
+                Rarity.UltraRare,
+                StarshipTrait.named("Entwined Tactical Matrices"));
+        Ship epicNoTrait = ship("Epic Event Ship", Tier.Tier6, Rarity.Epic, StarshipTrait.none());
+        Ship fleetNoTrait = ship("Fleet Arbiter Battlecruiser", Tier.Tier6, Rarity.UltraRare, StarshipTrait.none());
+        Ship tierFiveNoTrait = ship("Avenger Battlecruiser", Tier.Tier5, Rarity.UltraRare, StarshipTrait.none());
         GameData gameData = GameData.builder()
                 .ships(List.of(missingTrait, hasTrait, epicNoTrait, fleetNoTrait, tierFiveNoTrait))
-                .traits(Map.of("Entwined Tactical Matrices", "Torpedo Spread grants FAW and CSV"))
+                .traits(List.of(new StarshipTrait(
+                        "Entwined Tactical Matrices",
+                        "",
+                        "Torpedo Spread grants FAW and CSV")))
                 .build();
 
         String traitsHtml = runAndReadTabHtml(gameData, tempDir, "Missing Traits");
@@ -154,12 +161,19 @@ class DataValidatorTest {
      */
     @Test
     void missingTraitsValidationReportsSuccessWhenNoneMissing() throws Exception {
-        Ship hasTrait = ship("Gagarin Miracle Worker", Tier.Tier6, Rarity.UltraRare, "Entwined Tactical Matrices");
-        Ship epicNoTrait = ship("Epic Event Ship", Tier.Tier6, Rarity.Epic, "");
-        Ship fleetNoTrait = ship("Fleet Gagarin", Tier.Tier6, Rarity.UltraRare, "");
+        Ship hasTrait = ship(
+                "Gagarin Miracle Worker",
+                Tier.Tier6,
+                Rarity.UltraRare,
+                StarshipTrait.named("Entwined Tactical Matrices"));
+        Ship epicNoTrait = ship("Epic Event Ship", Tier.Tier6, Rarity.Epic, StarshipTrait.none());
+        Ship fleetNoTrait = ship("Fleet Gagarin", Tier.Tier6, Rarity.UltraRare, StarshipTrait.none());
         GameData gameData = GameData.builder()
                 .ships(List.of(hasTrait, epicNoTrait, fleetNoTrait))
-                .traits(Map.of("Entwined Tactical Matrices", "Torpedo Spread grants FAW and CSV"))
+                .traits(List.of(new StarshipTrait(
+                        "Entwined Tactical Matrices",
+                        "",
+                        "Torpedo Spread grants FAW and CSV")))
                 .build();
 
         String traitsHtml = runAndReadTabHtml(gameData, tempDir, "Missing Traits");
@@ -175,8 +189,8 @@ class DataValidatorTest {
      */
     @Test
     void missingShipIconsValidationReportsMissingAndUnaccountedPngs() throws Exception {
-        Ship present = ship("Present Ship", Tier.Tier6, Rarity.Epic, "");
-        Ship missing = ship("Missing Ship", Tier.Tier6, Rarity.Epic, "");
+        Ship present = ship("Present Ship", Tier.Tier6, Rarity.Epic, StarshipTrait.none());
+        Ship missing = ship("Missing Ship", Tier.Tier6, Rarity.Epic, StarshipTrait.none());
         GameData gameData = GameData.builder().ships(List.of(present, missing)).build();
         Path iconsDir = Files.createDirectory(tempDir.resolve("icons"));
         Files.writeString(iconsDir.resolve(present.getIconName()), "png");
@@ -204,7 +218,7 @@ class DataValidatorTest {
      */
     @Test
     void missingShipIconsValidationReportsAllMatchedAndLogsMissingFolderError() throws Exception {
-        Ship present = ship("Present Ship", Tier.Tier6, Rarity.Epic, "");
+        Ship present = ship("Present Ship", Tier.Tier6, Rarity.Epic, StarshipTrait.none());
         GameData gameData = GameData.builder().ships(List.of(present)).build();
         Path iconsDir = Files.createDirectory(tempDir.resolve("matched-icons"));
         Files.writeString(iconsDir.resolve(present.getIconName()), "png");

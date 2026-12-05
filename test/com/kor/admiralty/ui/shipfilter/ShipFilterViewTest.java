@@ -21,6 +21,7 @@ import com.kor.admiralty.beans.RosterCard;
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.SpecialAbility;
+import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.ShipDetailsPanel;
@@ -140,7 +141,7 @@ class ShipFilterViewTest {
         SwingUtilities.invokeAndWait(() -> {
             Ship alpha = ship("Alpha", ShipFaction.Universal);
             Ship hidden = ship("No Trait", ShipFaction.Universal);
-            ((ShipImpl) alpha).setTrait("<h1>Alpha Trait</h1><p>Trait details</p>");
+            alpha.setTrait(new StarshipTrait("Alpha Trait", "", "Trait details"));
             Admiral admiral = new Admiral(GameData.builder().ships(List.of(alpha, hidden)).build());
             admiral.addReusableShips(List.of(hidden, alpha), com.kor.admiralty.beans.RosterState.ACTIVE);
             List<RosterCard> cards = admiral.getRoster().getReusableCards();
@@ -440,7 +441,7 @@ class ShipFilterViewTest {
                 20,
                 30,
                 SpecialAbility.none(),
-                "");
+                StarshipTrait.none());
     }
 
     /**
