@@ -32,6 +32,13 @@ public abstract class BasicShipCellRenderer extends JPanel implements ListCellRe
     @Serial
     private static final long serialVersionUID = 3185543403004009734L;
 
+    private static final Color COLOR_COMMON = new Color(255, 255, 255);
+    private static final Color COLOR_UNCOMMON = new Color(0, 204, 0);
+    private static final Color COLOR_RARE = new Color(0, 153, 255);
+    private static final Color COLOR_VERY_RARE = new Color(162, 69, 185);
+    private static final Color COLOR_ULTRA_RARE = new Color(109, 101, 188);
+    private static final Color COLOR_EPIC = new Color(255, 165, 0);
+
     private final JLabel lblIcon;
     private final JLabel lblName;
     private final ShipArtwork artwork;
@@ -134,11 +141,11 @@ public abstract class BasicShipCellRenderer extends JPanel implements ListCellRe
         if (ship == null) {
             lblIcon.setIcon(Images.ICON_BLANK);
             lblName.setText("No Ship");
-            lblName.setForeground(Rarity.Common.getColor());
+            lblName.setForeground(rarityColor(Rarity.Common));
         } else {
             lblIcon.setIcon(artwork.forShip(ship, presentation));
             lblName.setText(displayName);
-            lblName.setForeground(ship.getRarity().getColor());
+            lblName.setForeground(rarityColor(ship.getRarity()));
         }
         if (isSelected) {
             setBorder(Swing.BorderHighlighted);
@@ -148,6 +155,26 @@ public abstract class BasicShipCellRenderer extends JPanel implements ListCellRe
             setBackground(Swing.ColorBackground);
         }
         return this;
+    }
+
+    /**
+     * Maps a Ship rarity to its Swing foreground color.
+     *
+     * @param rarity Ship rarity, or {@code null} for the default Common color
+     * @return foreground color for the Ship name label
+     */
+    private static Color rarityColor(Rarity rarity) {
+        if (rarity == null) {
+            return COLOR_COMMON;
+        }
+        return switch (rarity) {
+            case Uncommon -> COLOR_UNCOMMON;
+            case Rare -> COLOR_RARE;
+            case VeryRare -> COLOR_VERY_RARE;
+            case UltraRare -> COLOR_ULTRA_RARE;
+            case Epic -> COLOR_EPIC;
+            case None, Common -> COLOR_COMMON;
+        };
     }
 
 }

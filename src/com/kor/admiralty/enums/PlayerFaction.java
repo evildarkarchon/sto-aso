@@ -16,43 +16,27 @@
  *******************************************************************************/
 package com.kor.admiralty.enums;
 
-import static com.kor.admiralty.ui.resources.Strings.Shared.*;
-
 /**
- * Enumeration of all player factions in STO
- *
- *
+ * Enumeration of all player factions in STO.
  */
 public enum PlayerFaction {
-    Federation, Klingon, RomulanFed, RomulanKDF, JemHadarFed, JemHadarKDF;
 
-    private static String toString(PlayerFaction faction) {
-        return switch (faction) {
-            case Federation -> PlayerFederation;
-            case Klingon -> PlayerKlingon;
-            case RomulanFed -> PlayerRomulanFed;
-            case RomulanKDF -> PlayerRomulanKDF;
-            case JemHadarFed -> PlayerJemHadarFed;
-            case JemHadarKDF -> PlayerJemHadarKDF;
-            default -> PlayerUnknown;
-        };
-    }
+    Federation("Federation"),
+    Klingon("Klingon"),
+    RomulanFed("Romulan (Fed)"),
+    RomulanKDF("Romulan (KDF)"),
+    JemHadarFed("Jem'Hadar (Fed)"),
+    JemHadarKDF("Jem'Hadar (KDF)");
 
-    public static PlayerFaction fromString(String string) {
-        if (string == null) {
-            throw new IllegalArgumentException();
-        }
-        for (PlayerFaction faction : values()) {
-            if (faction.toString().equalsIgnoreCase(string)) {
-                return faction;
-            }
-        }
-        throw new IllegalArgumentException();
+    private final String label;
+
+    PlayerFaction(String label) {
+        this.label = label;
     }
 
     @Override
     public String toString() {
-        return toString(this);
+        return label;
     }
 
 }

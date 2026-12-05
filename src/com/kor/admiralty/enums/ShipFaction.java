@@ -16,44 +16,27 @@
  *******************************************************************************/
 package com.kor.admiralty.enums;
 
-import static com.kor.admiralty.ui.resources.Strings.Shared.*;
-
+/**
+ * Canonical Ship faction classifications.
+ */
 public enum ShipFaction {
-    None, Federation, Klingon, Romulan, JemHadar, Universal;
 
-    private static String toString(ShipFaction faction) {
-        switch (faction) {
-            case Federation:
-                return ShipFactionFederation;
-            case Klingon:
-                return ShipFactionKlingon;
-            case Romulan:
-                return ShipFactionRomulan;
-            case JemHadar:
-                return ShipFactionJemHadar;
-            case Universal:
-                return ShipFactionUniversal;
-            case None:
-            default:
-                return ShipFactionUnknown;
-        }
-    }
+    None("Faction"),
+    Federation("Federation"),
+    Klingon("Klingon"),
+    Romulan("Romulan"),
+    JemHadar("JemHadar"),
+    Universal("Universal");
 
-    public static ShipFaction fromString(String string) {
-        if (string == null) {
-            throw new IllegalArgumentException();
-        }
-        for (ShipFaction faction : values()) {
-            if (faction.toString().equalsIgnoreCase(string)) {
-                return faction;
-            }
-        }
-        throw new IllegalArgumentException();
+    private final String label;
+
+    ShipFaction(String label) {
+        this.label = label;
     }
 
     @Override
     public String toString() {
-        return toString(this);
+        return label;
     }
 
 }

@@ -16,73 +16,48 @@
  *******************************************************************************/
 package com.kor.admiralty.enums;
 
-import java.awt.*;
+import java.util.Objects;
 
-import static com.kor.admiralty.ui.resources.Strings.Shared.*;
-import static com.kor.admiralty.ui.resources.Swing.*;
-
+/**
+ * Canonical rarity levels for Ships and Assignments.
+ */
 public enum Rarity {
 
-    None, Common, Uncommon, Rare, VeryRare, UltraRare, Epic;
+    None("Rarity"),
+    Common("Common"),
+    Uncommon("Uncommon"),
+    Rare("Rare"),
+    VeryRare("Very Rare"),
+    UltraRare("Ultra Rare"),
+    Epic("Epic");
 
-    private static String toString(Rarity rarity) {
-        switch (rarity) {
-            case Common:
-                return RarityCommon;
-            case Uncommon:
-                return RarityUncommon;
-            case Rare:
-                return RarityRare;
-            case VeryRare:
-                return RarityVeryRare;
-            case UltraRare:
-                return RarityUltraRare;
-            case Epic:
-                return RarityEpic;
-            case None:
-            default:
-                return RarityUnknown;
-        }
+    private final String label;
+
+    Rarity(String label) {
+        this.label = label;
     }
 
-    private static Color getColor(Rarity rarity) {
-        switch (rarity) {
-            case Uncommon:
-                return ColorUncommon;
-            case Rare:
-                return ColorRare;
-            case VeryRare:
-                return ColorVeryRare;
-            case UltraRare:
-                return ColorUltraRare;
-            case Epic:
-                return ColorEpic;
-            case None:
-            case Common:
-            default:
-                return ColorCommon;
-        }
-    }
-
-    public static Rarity fromString(String string) {
-        if (string == null) {
-            throw new IllegalArgumentException();
-        }
+    /**
+     * Parses a canonical rarity label case-insensitively.
+     *
+     * @param value rarity label to match
+     * @return matching {@code Rarity} constant
+     * @throws NullPointerException     if {@code value} is {@code null}
+     * @throws IllegalArgumentException if {@code value} does not match any rarity label
+     */
+    public static Rarity fromString(String value) {
+        Objects.requireNonNull(value, "rarity");
         for (Rarity rarity : values()) {
-            if (rarity.toString().equalsIgnoreCase(string)) {
+            if (rarity.label.equalsIgnoreCase(value)) {
                 return rarity;
             }
         }
-        throw new IllegalArgumentException();
-    }
-
-    public Color getColor() {
-        return getColor(this);
+        throw new IllegalArgumentException("Unknown Rarity: " + value);
     }
 
     @Override
     public String toString() {
-        return toString(this);
+        return label;
     }
 
 }

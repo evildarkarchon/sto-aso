@@ -54,12 +54,6 @@ public class Swing {
     public static final Color ColorBordersHighlighted = ColorBorders.brighter().brighter().brighter();
     public static final Border BorderDefault = new LineBorder(ColorBorders);
     public static final Border BorderHighlighted = new LineBorder(ColorBordersHighlighted);
-    public static Color ColorCommon = new Color(255, 255, 255);
-    public static Color ColorUncommon = new Color(0, 204, 0);
-    public static Color ColorRare = new Color(0, 153, 255);
-    public static Color ColorVeryRare = new Color(162, 69, 185);
-    public static Color ColorUltraRare = new Color(109, 101, 188);
-    public static Color ColorEpic = new Color(255, 165, 0);
 
     public static void setLookAndFeel() {
         try {

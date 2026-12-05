@@ -25,58 +25,6 @@ public class Strings {
         return VERSION;
     }
 
-    public final class Shared {
-        public static final String TierSmallCraft = "Small Craft";
-        public static final String TierOne = "Tier 1";
-        public static final String TierTwo = "Tier 2";
-        public static final String TierThree = "Tier 3";
-        public static final String TierFour = "Tier 4";
-        public static final String TierFive = "Tier 5";
-        public static final String TierSix = "Tier 6";
-        public static final String TierUnknown = "Unknown Tier";
-
-        public static final String MaintSmallCraft = "5m";
-        public static final String MaintTier1 = "30m";
-        public static final String MaintTier2 = "2h";
-        public static final String MaintTier3 = "4h 30m";
-        public static final String MaintTier4 = "8h";
-        public static final String MaintTier5 = "12h 30m";
-        public static final String MaintTier6 = "18h";
-        public static final String MaintUnknown = "--";
-
-        public static final String RarityUnknown = "Rarity";
-        public static final String RarityCommon = "Common";
-        public static final String RarityUncommon = "Uncommon";
-        public static final String RarityRare = "Rare";
-        public static final String RarityVeryRare = "Very Rare";
-        public static final String RarityUltraRare = "Ultra Rare";
-        public static final String RarityEpic = "Epic";
-
-        public static final String RoleEng = "Engineering Ship";
-        public static final String RoleSci = "Science Ship";
-        public static final String RoleTac = "Tactical Ship";
-        public static final String RoleSmc = "Small Craft";
-        public static final String RoleUnknown = "None";
-
-        public static final String PlayerFederation = "Federation";
-        public static final String PlayerKlingon = "Klingon";
-        public static final String PlayerRomulanFed = "Romulan (Fed)";
-        public static final String PlayerRomulanKDF = "Romulan (KDF)";
-        public static final String PlayerJemHadarFed = "Jem'Hadar (Fed)";
-        public static final String PlayerJemHadarKDF = "Jem'Hadar (KDF)";
-        public static final String PlayerUnknown = "Unknown";
-
-        public static final String ShipFactionUnknown = "Faction";
-        public static final String ShipFactionFederation = "Federation";
-        public static final String ShipFactionKlingon = "Klingon";
-        public static final String ShipFactionRomulan = "Romulan";
-        public static final String ShipFactionJemHadar = "JemHadar";
-        public static final String ShipFactionUniversal = "Universal";
-
-        public static final String PriorityActive = "Active Ships";
-        public static final String PriorityOneTime = "One-Time Ships";
-    }
-
     public final class AdmiraltyConsole {
         public static final String Title = "STO Admiralty System Optimizer";
         public static final String LabelWindowPosition = "Window Position: ";

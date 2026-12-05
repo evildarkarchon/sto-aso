@@ -22,7 +22,6 @@ final class Solver {
 
     private static final Comparator<AssignmentCandidate> ASSIGNMENT_COMPARATOR = (left,
                                                                                   right) -> compareAssignmentCandidates(left, right);
-    private static final Comparator<HasScore> COMPARATOR = new ScoreComparator();
     private static final Comparator<CompositeCandidate> COMPOSITE_COMPARATOR = (left,
                                                                                 right) -> compareCompositeCandidates(left, right);
     //private static final double WEIGHT_POSITIVE = 1.0d;
@@ -172,7 +171,7 @@ final class Solver {
      * @param numSolutions maximum number to return
      * @return ordered candidates retained for publication or combination
      */
-    private static <S extends HasScore> List<S> getTopCandidates(SortedSet<S> candidates, int numSolutions) {
+    private static <S> List<S> getTopCandidates(SortedSet<S> candidates, int numSolutions) {
         int num = Math.min(numSolutions, candidates.size());
         List<S> top = new ArrayList<S>(candidates);
         candidates.clear();
@@ -239,7 +238,7 @@ final class Solver {
      * @return comparator result
      */
     private static int compareAssignmentCandidates(AssignmentCandidate left, AssignmentCandidate right) {
-        int scoreComparison = COMPARATOR.compare(left, right);
+        int scoreComparison = compareScores(left.score, right.score);
         if (scoreComparison != 0) {
             return scoreComparison;
         }
@@ -255,7 +254,7 @@ final class Solver {
      * @return comparator result
      */
     private static int compareCompositeCandidates(CompositeCandidate left, CompositeCandidate right) {
-        int scoreComparison = COMPARATOR.compare(left, right);
+        int scoreComparison = compareScores(left.score, right.score);
         if (scoreComparison != 0) {
             return scoreComparison;
         }
@@ -270,6 +269,26 @@ final class Solver {
             if (selectionComparison != 0) {
                 return selectionComparison;
             }
+        }
+        return 0;
+    }
+
+    /**
+     * Compares two candidate scores using legacy floating-point ordering.
+     *
+     * @param left  first candidate score
+     * @param right second candidate score
+     * @return {@code -1}, {@code 1}, or {@code 0} for ties and {@code NaN} comparisons
+     */
+    private static int compareScores(double left, double right) {
+        // Deliberately treat NaN as a tie (0) rather than using Double.compare so index
+        // tie-breaking preserves the NaN-before-Infinity ranking verified by
+        // AdmiralScoringBaselineTest.zeroTotalRequirementsRetainNanInfinityAndIndexRanking().
+        if (left < right) {
+            return -1;
+        }
+        if (left > right) {
+            return 1;
         }
         return 0;
     }
@@ -369,7 +388,7 @@ final class Solver {
     }
 
     /** Scored selection whose candidate indexes never leave Solver. */
-    private static final class AssignmentCandidate implements HasScore {
+    private static final class AssignmentCandidate {
         private final int eventCritRate;
         private final long planningRevision;
         private final int eng;
@@ -404,7 +423,6 @@ final class Solver {
             this.shipIndexes = shipIndexes;
         }
 
-        @Override
         public double getScore() {
             return score;
         }
@@ -428,7 +446,7 @@ final class Solver {
     }
 
     /** Ordered Assignment candidates and their score before public publication. */
-    private static final class CompositeCandidate implements HasScore {
+    private static final class CompositeCandidate {
         private final AssignmentCandidate[] candidates;
         private final double score;
 
@@ -447,7 +465,6 @@ final class Solver {
             score = total;
         }
 
-        @Override
         public double getScore() {
             return score;
         }

@@ -16,35 +16,23 @@
  *******************************************************************************/
 package com.kor.admiralty.enums;
 
-import static com.kor.admiralty.ui.resources.Strings.Shared.PriorityActive;
-import static com.kor.admiralty.ui.resources.Strings.Shared.PriorityOneTime;
-
+/**
+ * Planner priority orderings between reusable Active Ships and One-Time Ships.
+ */
 public enum ShipPriority {
-    Active, OneTime;
 
-    private static String toString(ShipPriority faction) {
-        return switch (faction) {
-            case Active -> PriorityActive;
-            case OneTime -> PriorityOneTime;
-            default -> PriorityActive;
-        };
-    }
+    Active("Active Ships"),
+    OneTime("One-Time Ships");
 
-    public static ShipPriority fromString(String string) {
-        if (string == null) {
-            throw new IllegalArgumentException();
-        }
-        for (ShipPriority faction : values()) {
-            if (faction.toString().equalsIgnoreCase(string)) {
-                return faction;
-            }
-        }
-        throw new IllegalArgumentException();
+    private final String label;
+
+    ShipPriority(String label) {
+        this.label = label;
     }
 
     @Override
     public String toString() {
-        return toString(this);
+        return label;
     }
 
 }

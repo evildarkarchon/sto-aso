@@ -16,75 +16,40 @@
  *******************************************************************************/
 package com.kor.admiralty.enums;
 
-import static com.kor.admiralty.ui.resources.Strings.Shared.*;
-
+/**
+ * Canonical Ship tiers and their maintenance durations.
+ */
 public enum Tier {
 
-    None, SmallCraft, Tier1, Tier2, Tier3, Tier4, Tier5, Tier6;
+    None("Unknown Tier", "--"),
+    SmallCraft("Small Craft", "5m"),
+    Tier1("Tier 1", "30m"),
+    Tier2("Tier 2", "2h"),
+    Tier3("Tier 3", "4h 30m"),
+    Tier4("Tier 4", "8h"),
+    Tier5("Tier 5", "12h 30m"),
+    Tier6("Tier 6", "18h");
 
-    private static String getMaintenanceTime(Tier tier) {
-        switch (tier) {
-            case SmallCraft:
-                return MaintSmallCraft;
-            case Tier1:
-                return MaintTier1;
-            case Tier2:
-                return MaintTier2;
-            case Tier3:
-                return MaintTier3;
-            case Tier4:
-                return MaintTier4;
-            case Tier5:
-                return MaintTier5;
-            case Tier6:
-                return MaintTier6;
-            case None:
-            default:
-                return MaintUnknown;
-        }
+    private final String label;
+    private final String maintenanceTime;
+
+    Tier(String label, String maintenanceTime) {
+        this.label = label;
+        this.maintenanceTime = maintenanceTime;
     }
 
-    private static String toString(Tier tier) {
-        switch (tier) {
-            case SmallCraft:
-                return TierSmallCraft;
-            case Tier1:
-                return TierOne;
-            case Tier2:
-                return TierTwo;
-            case Tier3:
-                return TierThree;
-            case Tier4:
-                return TierFour;
-            case Tier5:
-                return TierFive;
-            case Tier6:
-                return TierSix;
-            case None:
-            default:
-                return TierUnknown;
-        }
-    }
-
-    public static Tier fromString(String string) {
-        if (string == null) {
-            throw new IllegalArgumentException();
-        }
-        for (Tier tier : values()) {
-            if (tier.toString().equalsIgnoreCase(string)) {
-                return tier;
-            }
-        }
-        throw new IllegalArgumentException();
-    }
-
+    /**
+     * Returns the canonical maintenance duration label for this tier.
+     *
+     * @return maintenance duration string
+     */
     public String getMaintenanceTime() {
-        return getMaintenanceTime(this);
+        return maintenanceTime;
     }
 
     @Override
     public String toString() {
-        return toString(this);
+        return label;
     }
 
 }

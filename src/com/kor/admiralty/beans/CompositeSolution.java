@@ -21,7 +21,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
-public final class CompositeSolution implements HasScore {
+public final class CompositeSolution {
 
     private final AssignmentSolution[] solutions;
     private final double score;
@@ -55,7 +55,6 @@ public final class CompositeSolution implements HasScore {
         score = totalScore;
     }
 
-    @Override
     public double getScore() {
         return score;
     }

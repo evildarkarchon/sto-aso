@@ -16,42 +16,26 @@
  *******************************************************************************/
 package com.kor.admiralty.enums;
 
-import static com.kor.admiralty.ui.resources.Strings.Shared.*;
-
+/**
+ * Canonical Admiralty Ship roles.
+ */
 public enum Role {
-    None, Eng, Sci, Tac, Smc;
 
-    private static String toString(Role role) {
-        switch (role) {
-            case Eng:
-                return RoleEng;
-            case Sci:
-                return RoleSci;
-            case Tac:
-                return RoleTac;
-            case Smc:
-                return RoleSmc;
-            case None:
-            default:
-                return RoleUnknown;
-        }
-    }
+    None("None"),
+    Eng("Engineering Ship"),
+    Sci("Science Ship"),
+    Tac("Tactical Ship"),
+    Smc("Small Craft");
 
-    public static Role fromString(String string) {
-        if (string == null) {
-            throw new IllegalArgumentException();
-        }
-        for (Role role : values()) {
-            if (role.toString().equalsIgnoreCase(string)) {
-                return role;
-            }
-        }
-        throw new IllegalArgumentException();
+    private final String label;
+
+    Role(String label) {
+        this.label = label;
     }
 
     @Override
     public String toString() {
-        return toString(this);
+        return label;
     }
 
 }

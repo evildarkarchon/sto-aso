@@ -1478,6 +1478,110 @@ class ArchitectureTest {
     }
 
     /**
+     * Keeps the enums package independent of UI, Swing, AWT, beans, io, and
+     * application lifecycle orchestration.
+     *
+     * @throws IOException if enum sources cannot be scanned
+     */
+    @Test
+    void domainEnumsDoNotImportUiSwingAwtBeansIoOrLifecycle() throws IOException {
+        Path enumsRoot = Path.of("src", "com", "kor", "admiralty", "enums");
+
+        assertAll(
+                () -> assertNoImport(enumsRoot, "com.kor.admiralty.ui"),
+                () -> assertNoImport(enumsRoot, "javax.swing"),
+                () -> assertNoImport(enumsRoot, "java.awt"),
+                () -> assertNoImport(enumsRoot, "com.kor.admiralty.beans"),
+                () -> assertNoImport(enumsRoot, "com.kor.admiralty.io"),
+                () -> assertNoImport(enumsRoot, "com.kor.admiralty.AppBootstrap"),
+                () -> assertNoImport(enumsRoot, "com.kor.admiralty.AppSession"),
+                () -> assertNoTypeReference(enumsRoot, "AppBootstrap"),
+                () -> assertNoTypeReference(enumsRoot, "AppSession"));
+    }
+
+    /**
+     * Verifies retired ship-usage comparator and scoring types remain absent as
+     * files and declarations anywhere under production sources, and Strings
+     * no longer declares the retired Shared nested namespace.
+     *
+     * @throws IOException if production sources cannot be scanned
+     */
+    @Test
+    void retiredComparatorScoringAndSharedStringTypesRemainAbsent() throws IOException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
+        List<String> declaredSharedClasses = Arrays.stream(
+                        com.kor.admiralty.ui.resources.Strings.class.getDeclaredClasses())
+                .map(Class::getSimpleName)
+                .filter("Shared"::equals)
+                .toList();
+
+        for (String retired : List.of(
+                "DeploymentCountShipComparator",
+                "LeastUsedShipComparator",
+                "MostUsedShipComparator",
+                "HasScore",
+                "ScoreComparator")) {
+            long matchingFiles = productionSources.stream()
+                    .filter(path -> path.getFileName().toString().equals(retired + ".java"))
+                    .count();
+            long declaringSources = countSourcesDeclaringType(productionSources, retired);
+            assertAll(
+                    () -> assertEquals(0L, matchingFiles,
+                            () -> "Retired file must not return anywhere: " + retired),
+                    () -> assertEquals(0L, declaringSources,
+                            () -> "Retired type must not return: " + retired));
+        }
+        assertEquals(List.of(), declaredSharedClasses,
+                "Strings must not declare retired Shared nested class");
+    }
+
+    /**
+     * Keeps Rarity free of Swing color lookup, Swing free of retired rarity
+     * color fields, and sort-order enums free of comparator methods.
+     */
+    @Test
+    void raritySwingAndSortOrderEnumsExcludeRetiredMembers() {
+        List<String> rarityColorMethods = Arrays.stream(com.kor.admiralty.enums.Rarity.class.getDeclaredMethods())
+                .map(method -> method.getName())
+                .filter("getColor"::equals)
+                .toList();
+        Set<String> retiredSwingColorFields = Set.of(
+                "ColorCommon",
+                "ColorUncommon",
+                "ColorRare",
+                "ColorVeryRare",
+                "ColorUltraRare",
+                "ColorEpic");
+        List<String> declaredSwingColorFields = Arrays.stream(
+                        com.kor.admiralty.ui.resources.Swing.class.getDeclaredFields())
+                .map(field -> field.getName())
+                .filter(retiredSwingColorFields::contains)
+                .sorted()
+                .toList();
+        List<String> shipSortOrderComparators = Arrays.stream(
+                        com.kor.admiralty.enums.ShipSortOrder.class.getDeclaredMethods())
+                .map(method -> method.getName())
+                .filter("comparator"::equals)
+                .toList();
+        List<String> shipUsageSortOrderComparators = Arrays.stream(
+                        com.kor.admiralty.enums.ShipUsageSortOrder.class.getDeclaredMethods())
+                .map(method -> method.getName())
+                .filter("comparator"::equals)
+                .toList();
+
+        assertAll(
+                () -> assertEquals(List.of(), rarityColorMethods,
+                        "Rarity must not declare retired getColor"),
+                () -> assertEquals(List.of(), declaredSwingColorFields,
+                        "Swing must not declare retired rarity color fields"),
+                () -> assertEquals(List.of(), shipSortOrderComparators,
+                        "ShipSortOrder must not declare retired comparator()"),
+                () -> assertEquals(List.of(), shipUsageSortOrderComparators,
+                        "ShipUsageSortOrder must not declare retired comparator()"));
+    }
+
+    /**
      * Lexical regions relevant to excluding non-code text from simple source
      * dependency discovery.
      */

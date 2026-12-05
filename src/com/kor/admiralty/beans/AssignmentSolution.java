@@ -19,7 +19,7 @@ package com.kor.admiralty.beans;
 import java.util.Arrays;
 
 /** Frozen scored values and exact Roster-card slots for one Assignment. */
-public final class AssignmentSolution implements HasScore {
+public final class AssignmentSolution {
 
     private final RosterCard[] rosterCards;
     private final long planningRevision;
@@ -113,7 +113,6 @@ public final class AssignmentSolution implements HasScore {
         return critRate;
     }
 
-    @Override
     public double getScore() {
         return score;
     }

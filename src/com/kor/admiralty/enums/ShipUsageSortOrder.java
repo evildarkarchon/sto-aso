@@ -16,33 +16,13 @@
  */
 package com.kor.admiralty.enums;
 
-import com.kor.admiralty.beans.LeastUsedShipComparator;
-import com.kor.admiralty.beans.MostUsedShipComparator;
-import com.kor.admiralty.beans.ShipUsageRow;
-
-import java.util.Comparator;
-
 /**
- * Available Ship Statistics orderings over immutable usage rows.
+ * Available Ship Statistics ordering tokens over immutable usage rows.
  */
 public enum ShipUsageSortOrder {
 
-    Default((left, right) -> left.ship().compareTo(right.ship())),
-    MostUsed(new MostUsedShipComparator()),
-    LeastUsed(new LeastUsedShipComparator());
+    Default,
+    MostUsed,
+    LeastUsed;
 
-    private final Comparator<ShipUsageRow> comparator;
-
-    ShipUsageSortOrder(Comparator<ShipUsageRow> comparator) {
-        this.comparator = comparator;
-    }
-
-    /**
-     * Returns the immutable-row comparator for this order.
-     *
-     * @return row comparator
-     */
-    public Comparator<ShipUsageRow> comparator() {
-        return comparator;
-    }
 }

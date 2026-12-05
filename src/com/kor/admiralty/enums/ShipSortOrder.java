@@ -16,22 +16,11 @@
  *******************************************************************************/
 package com.kor.admiralty.enums;
 
-import com.kor.admiralty.beans.Ship;
-
-import java.util.Comparator;
-
+/**
+ * Available ordering tokens for Ship and Roster card views.
+ */
 public enum ShipSortOrder {
 
-    Default(Comparator.naturalOrder());
-
-    private final Comparator<Ship> comparator;
-
-    ShipSortOrder(Comparator<Ship> comparator) {
-        this.comparator = comparator;
-    }
-
-    public Comparator<Ship> comparator() {
-        return comparator;
-    }
+    Default;
 
 }
