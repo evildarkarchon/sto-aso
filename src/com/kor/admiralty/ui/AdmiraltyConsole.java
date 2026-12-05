@@ -174,7 +174,6 @@ public class AdmiraltyConsole extends JFrame {
                 tabs,
                 session.admirals(),
                 session.gameData(),
-                session.admiralsStore(),
                 session.dataDirectory(),
                 session.shipArtwork());
     }

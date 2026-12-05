@@ -20,8 +20,6 @@ import com.kor.admiralty.AppBootstrap;
 import com.kor.admiralty.AppSession;
 import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.Admirals;
-import com.kor.admiralty.io.AdmiralsStore;
-import com.kor.admiralty.io.AdmiralsStoreException;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
@@ -312,13 +310,12 @@ class AdmiralWorkspaceHostTest {
 
         private final GameData gameData;
         private final Admirals admirals;
-        private final AdmiralsStore admiralsStore;
         private final JTabbedPane tabs;
 
         /**
          * Creates named Admirals and their isolated production host dependencies.
          */
-        private HostScenario(String... names) throws AdmiralsStoreException {
+        private HostScenario(String... names) {
             gameData = GameData.builder().build();
             List<Admiral> restoredAdmirals = new ArrayList<Admiral>();
             for (String name : names) {
@@ -327,7 +324,6 @@ class AdmiralWorkspaceHostTest {
                 restoredAdmirals.add(admiral);
             }
             admirals = Admirals.restore(gameData, restoredAdmirals);
-            admiralsStore = new AdmiralsStore();
             tabs = new JTabbedPane(JTabbedPane.LEFT);
         }
 
@@ -346,7 +342,6 @@ class AdmiralWorkspaceHostTest {
                     tabs,
                     admirals,
                     gameData,
-                    admiralsStore,
                     tempDir,
                     testArtwork(gameData));
         }
@@ -360,7 +355,6 @@ class AdmiralWorkspaceHostTest {
                     tabs,
                     admirals,
                     gameData,
-                    admiralsStore,
                     tempDir,
                     testArtwork(gameData),
                     deletionConfirmation);

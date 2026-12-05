@@ -19,7 +19,6 @@ package com.kor.admiralty.ui.panels;
 import com.kor.admiralty.beans.*;
 import com.kor.admiralty.enums.PlayerFaction;
 import com.kor.admiralty.enums.ShipPriority;
-import com.kor.admiralty.io.AdmiralsStore;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.resources.Swing;
@@ -33,10 +32,8 @@ import java.awt.event.ActionListener;
 import java.beans.Beans;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
-import java.io.File;
 import java.io.Serial;
 import java.nio.file.Path;
-import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 
@@ -61,14 +58,12 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
 
     /**
      * Creates the sole Admiral workspace and supplies every child from the
-     * same explicit GameData, persistence, data-directory, and Ship-presentation
-     * seam.
+     * same explicit GameData, data-directory, and Ship-presentation seam.
      * Construction and subsequent interaction are expected on the Swing event
      * thread.
      *
      * @param admiral       fixed initial Admiral selection
      * @param gameData      read-only reference data used by Ship, Assignment, and Event lookup
-     * @param admiralsStore concrete Admirals persistence used for Roster file transfer
      * @param dataDirectory resolved application data directory used by file choosers
      * @param shipArtwork   shared artwork for reusable and One-Time Ship presentation
      * @throws NullPointerException  if any dependency is {@code null}
@@ -77,13 +72,11 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
     public AdmiralPanel(
             Admiral admiral,
             GameData gameData,
-            AdmiralsStore admiralsStore,
             Path dataDirectory,
             ShipArtwork shipArtwork) {
         this(
                 admiral,
                 gameData,
-                admiralsStore,
                 dataDirectory,
                 shipArtwork,
                 ShipRosterPanel.RosterFileDialog.swing());
@@ -95,7 +88,6 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
      *
      * @param admiral          fixed initial Admiral selection
      * @param gameData         read-only reference data used by Ship, Assignment, and Event lookup
-     * @param admiralsStore    concrete Admirals persistence used for Roster file transfer
      * @param dataDirectory    resolved application data directory used by file choosers
      * @param shipArtwork      shared artwork for reusable and One-Time Ship presentation
      * @param rosterFileDialog file selection and outcome-presentation boundary
@@ -105,14 +97,12 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
     AdmiralPanel(
             Admiral admiral,
             GameData gameData,
-            AdmiralsStore admiralsStore,
             Path dataDirectory,
             ShipArtwork shipArtwork,
             ShipRosterPanel.RosterFileDialog rosterFileDialog) {
         this(
                 admiral,
                 gameData,
-                admiralsStore,
                 dataDirectory,
                 shipArtwork,
                 rosterFileDialog,
@@ -125,7 +115,6 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
      *
      * @param admiral                 fixed construction-time Admiral
      * @param gameData                read-only reference data used by Ship, Assignment, and Event lookup
-     * @param admiralsStore           concrete Admirals persistence used for Roster file transfer
      * @param dataDirectory           resolved application data directory used by file choosers
      * @param shipArtwork             shared artwork for reusable and One-Time Ship presentation
      * @param rosterFileDialog        file selection and outcome-presentation boundary
@@ -136,7 +125,6 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
     AdmiralPanel(
             Admiral admiral,
             GameData gameData,
-            AdmiralsStore admiralsStore,
             Path dataDirectory,
             ShipArtwork shipArtwork,
             ShipRosterPanel.RosterFileDialog rosterFileDialog,
@@ -144,7 +132,6 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
         this(
                 admiral,
                 gameData,
-                admiralsStore,
                 dataDirectory,
                 shipArtwork,
                 rosterFileDialog,
@@ -159,7 +146,6 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
      *
      * @param admiral                 fixed construction-time Admiral
      * @param gameData                read-only reference data used by Ship, Assignment, and Event lookup
-     * @param admiralsStore           concrete Admirals persistence used for Roster file transfer
      * @param dataDirectory           resolved application data directory used by file choosers
      * @param shipArtwork             shared artwork for reusable and One-Time Ship presentation
      * @param rosterFileDialog        file selection and outcome-presentation boundary
@@ -171,7 +157,6 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
     AdmiralPanel(
             Admiral admiral,
             GameData gameData,
-            AdmiralsStore admiralsStore,
             Path dataDirectory,
             ShipArtwork shipArtwork,
             ShipRosterPanel.RosterFileDialog rosterFileDialog,
@@ -180,7 +165,6 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
         Swing.requireEventDispatchThread("construct an Admiral workspace");
         this.admiral = Objects.requireNonNull(admiral, "admiral");
         Objects.requireNonNull(gameData, "gameData");
-        Objects.requireNonNull(admiralsStore, "admiralsStore");
         Objects.requireNonNull(dataDirectory, "dataDirectory");
         Objects.requireNonNull(shipArtwork, "shipArtwork");
         Objects.requireNonNull(rosterFileDialog, "rosterFileDialog");
@@ -309,7 +293,7 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
                 shipArtwork,
                 rosterFileDialog,
                 rosterSelectionDialog,
-                createRosterActions(gameData, admiralsStore));
+                createRosterActions());
         tabAdmiral.addTab(TabPrimary, null, pnlPrimaryShips, null);
 
         pnlOneTime = new OneTimeShipPanel(
@@ -478,7 +462,7 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
     /**
      * Creates the narrow reusable-Roster intent boundary owned by this root.
      */
-    private ShipRosterPanel.Actions createRosterActions(GameData gameData, AdmiralsStore admiralsStore) {
+    private ShipRosterPanel.Actions createRosterActions() {
         return new ShipRosterPanel.Actions() {
 
             @Override
@@ -500,16 +484,6 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
                 if (acceptsUserIntent()) {
                     admiral.removeReusableCards(cards);
                 }
-            }
-
-            @Override
-            public boolean exportShipNames(File file, Collection<Ship> ships) {
-                return acceptsUserIntent() && admiralsStore.exportShipNames(file, ships);
-            }
-
-            @Override
-            public int importShipNames(File file) {
-                return acceptsUserIntent() ? admiralsStore.importShipNames(file, gameData, admiral) : -1;
             }
         };
     }

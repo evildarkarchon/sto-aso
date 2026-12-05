@@ -27,9 +27,15 @@ import javax.xml.bind.annotation.XmlAttribute;
 import javax.xml.bind.annotation.XmlElement;
 import javax.xml.bind.annotation.XmlRootElement;
 import javax.xml.bind.annotation.XmlType;
-import java.io.*;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.CopyOption;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.*;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -37,15 +43,14 @@ import java.util.logging.Logger;
 import static com.kor.admiralty.Globals.FILENAME_ADMIRALS;
 
 /**
- * Persists Admirals and their Ship-name lists without assuming a working
- * directory.
+ * Persists Admirals XML without assuming a working directory.
  */
-public class AdmiralsStore {
+public final class AdmiralsStore {
 
     private static final Logger LOGGER = Logger.getLogger(AdmiralsStore.class.getName());
 
-    private final Marshaller marshaller;
-    private final Unmarshaller unmarshaller;
+    private final JAXBContext jaxbContext;
+    private final FileMover fileMover;
 
     /**
      * Builds the JAXB machinery eagerly so configuration failures surface during
@@ -55,12 +60,21 @@ public class AdmiralsStore {
      *                                be initialized
      */
     public AdmiralsStore() throws AdmiralsStoreException {
+        this(Files::move);
+    }
+
+    /**
+     * Supplies the narrow file-move boundary used by atomic installation and
+     * rollback tests.
+     *
+     * @param fileMover filesystem move operation used to install staged XML files
+     * @throws AdmiralsStoreException if the Admirals persistence machinery cannot
+     *                                be initialized
+     */
+    AdmiralsStore(FileMover fileMover) throws AdmiralsStoreException {
+        this.fileMover = Objects.requireNonNull(fileMover, "fileMover");
         try {
-            JAXBContext context = JAXBContext.newInstance(PersistedAdmirals.class);
-            Marshaller configuredMarshaller = context.createMarshaller();
-            configuredMarshaller.setProperty(Marshaller.JAXB_FORMATTED_OUTPUT, true);
-            marshaller = configuredMarshaller;
-            unmarshaller = context.createUnmarshaller();
+            this.jaxbContext = JAXBContext.newInstance(PersistedAdmirals.class);
         } catch (JAXBException cause) {
             throw new AdmiralsStoreException("Unable to initialize Admirals XML persistence", cause);
         }
@@ -240,86 +254,148 @@ public class AdmiralsStore {
             return admirals;
         }
         try {
-            PersistedAdmirals persisted = (PersistedAdmirals) unmarshaller.unmarshal(file.toFile());
+            Unmarshaller unmarshaller = jaxbContext.createUnmarshaller();
+            PersistedAdmirals persisted;
+            try (InputStream input = Files.newInputStream(file)) {
+                persisted = (PersistedAdmirals) unmarshaller.unmarshal(input);
+            }
             return restore(persisted, gameData);
-        } catch (JAXBException | RuntimeException cause) {
+        } catch (JAXBException | IOException | RuntimeException cause) {
             throw new AdmiralsStoreException("Unable to read Admirals XML from " + file, cause);
         }
     }
 
     /**
-     * Saves Admirals to the configured filename in a caller-supplied directory.
+     * Saves Admirals atomically to the configured filename in a caller-supplied
+     * directory, falling back to backup-and-rollback replacement when atomic moves
+     * are unavailable.
      *
      * @param directory directory that receives the Admirals XML file
      * @param admirals  Admirals container to persist
-     * @throws AdmiralsStoreException if the container cannot be marshalled
+     * @throws AdmiralsStoreException if the container cannot be marshalled or
+     *                                installed
      */
     public void save(Path directory, Admirals admirals) throws AdmiralsStoreException {
         Objects.requireNonNull(admirals, "admirals");
-        Path file = admiralsFile(directory);
+        Path target = admiralsFile(directory);
+        Path stagingFile = null;
+        Throwable failure = null;
         try {
-            marshaller.marshal(persist(admirals), file.toFile());
-        } catch (JAXBException cause) {
-            throw new AdmiralsStoreException("Unable to write Admirals XML to " + file, cause);
-        }
-    }
-
-    /**
-     * Exports Ship display names using the legacy text format and platform
-     * encoding.
-     *
-     * @param file  text file that receives one display name per line
-     * @param ships Ships to export in collection iteration order
-     * @return {@code true} when the complete list was written; {@code false} when
-     * the file could not be opened
-     */
-    public boolean exportShipNames(File file, Collection<Ship> ships) {
-        Objects.requireNonNull(file, "file");
-        Objects.requireNonNull(ships, "ships");
-        try (PrintStream output = new PrintStream(file)) {
-            for (Ship ship : ships) {
-                output.println(ship.getDisplayName());
+            Marshaller marshaller = jaxbContext.createMarshaller();
+            marshaller.setProperty(Marshaller.JAXB_FORMATTED_OUTPUT, true);
+            stagingFile = Files.createTempFile(directory, ".admirals-", ".xml.tmp");
+            try (OutputStream output = Files.newOutputStream(stagingFile)) {
+                marshaller.marshal(persist(admirals), output);
             }
-            return true;
-        } catch (FileNotFoundException cause) {
-            cause.printStackTrace();
-            return false;
-        }
-    }
-
-    /**
-     * Imports known Ship names into an Admiral, resolving case and renames through
-     * GameData.
-     * Recognized lines are counted as before even when the Admiral already contains
-     * the Ship, then committed once.
-     *
-     * @param file     text file containing one Ship name per line
-     * @param gameData reference data used to resolve each line
-     * @param admiral  Admiral that receives canonical active Ship names
-     * @return number of recognized lines, or {@code -1} when the file cannot be
-     * read
-     */
-    public int importShipNames(File file, GameData gameData, Admiral admiral) {
-        Objects.requireNonNull(file, "file");
-        Objects.requireNonNull(gameData, "gameData");
-        Objects.requireNonNull(admiral, "admiral");
-        int importedCount = 0;
-        List<Ship> importedShips = new ArrayList<Ship>();
-        try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                Ship ship = gameData.ship(line.trim());
-                if (ship != null) {
-                    importedShips.add(ship);
-                    importedCount++;
+            try {
+                fileMover.move(
+                        stagingFile,
+                        target,
+                        StandardCopyOption.ATOMIC_MOVE,
+                        StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException | FileAlreadyExistsException unsupported) {
+                installWithRollback(directory, stagingFile, target);
+            }
+        } catch (JAXBException | IOException cause) {
+            AdmiralsStoreException storeFailure = new AdmiralsStoreException(
+                    "Unable to write Admirals XML to " + target, cause);
+            failure = storeFailure;
+            throw storeFailure;
+        } catch (RuntimeException | Error cause) {
+            failure = cause;
+            throw cause;
+        } finally {
+            if (stagingFile != null) {
+                try {
+                    Files.deleteIfExists(stagingFile);
+                } catch (IOException cleanupFailure) {
+                    if (failure != null) {
+                        failure.addSuppressed(cleanupFailure);
+                    } else {
+                        LOGGER.log(Level.WARNING,
+                                "Cannot remove staging Admirals XML file: " + stagingFile,
+                                cleanupFailure);
+                    }
                 }
             }
-        } catch (IOException cause) {
-            cause.printStackTrace();
-            return -1;
         }
-        admiral.addReusableShips(importedShips, RosterState.ACTIVE);
-        return importedCount;
+    }
+
+    /**
+     * Installs the completed staging file non-atomically while retaining a
+     * restorable prior Admirals XML file. If restoration itself fails, the prior
+     * bytes remain at the sibling backup path.
+     *
+     * @param directory   directory holding the live Admirals XML file
+     * @param stagingFile completed staged replacement file
+     * @param target      live Admirals XML path
+     * @throws IOException if installing the replacement fails
+     */
+    private void installWithRollback(Path directory, Path stagingFile, Path target) throws IOException {
+        if (Files.notExists(target)) {
+            fileMover.move(stagingFile, target, StandardCopyOption.REPLACE_EXISTING);
+            return;
+        }
+
+        Path backup = Files.createTempFile(directory, ".admirals-", ".xml.bak");
+        try {
+            // Finish the backup before allowing a non-atomic provider to touch the live file.
+            Files.copy(target, backup,
+                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+        } catch (IOException backupFailure) {
+            try {
+                Files.deleteIfExists(backup);
+            } catch (IOException cleanupFailure) {
+                backupFailure.addSuppressed(cleanupFailure);
+            }
+            throw backupFailure;
+        }
+
+        try {
+            fileMover.move(stagingFile, target, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException installationFailure) {
+            try {
+                Files.copy(backup, target,
+                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
+            } catch (IOException restorationFailure) {
+                // Retain the sibling backup when even restoring known-good bytes is unavailable.
+                installationFailure.addSuppressed(restorationFailure);
+                throw installationFailure;
+            }
+            try {
+                Files.deleteIfExists(backup);
+            } catch (IOException cleanupFailure) {
+                // A redundant backup is safer than obscuring the original installation failure.
+                installationFailure.addSuppressed(cleanupFailure);
+            }
+            throw installationFailure;
+        }
+
+        try {
+            Files.deleteIfExists(backup);
+        } catch (IOException cleanupFailure) {
+            // The newly installed file is valid; leftover rollback evidence is nonfatal.
+            LOGGER.log(Level.WARNING,
+                    "Cannot remove prior Admirals XML backup: " + backup,
+                    cleanupFailure);
+        }
+    }
+
+    /**
+     * Moves a staged Admirals XML file using filesystem-provider semantics.
+     */
+    @FunctionalInterface
+    interface FileMover {
+        /**
+         * Moves the staged file to the target location with the requested copy
+         * options.
+         *
+         * @param source  staged file path
+         * @param target  destination path
+         * @param options provider move options
+         * @throws IOException if the move fails
+         */
+        void move(Path source, Path target, CopyOption... options) throws IOException;
     }
 
     /**

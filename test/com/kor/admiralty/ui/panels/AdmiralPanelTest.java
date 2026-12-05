@@ -11,7 +11,6 @@ package com.kor.admiralty.ui.panels;
 import com.kor.admiralty.beans.*;
 import com.kor.admiralty.beans.Event;
 import com.kor.admiralty.enums.*;
-import com.kor.admiralty.io.AdmiralsStore;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.AssignmentPanel;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
@@ -354,7 +353,6 @@ class AdmiralPanelTest {
      *
      * @param admiral         fixed Admiral for the workspace lifetime
      * @param gameData        reference data supplied to every child panel
-     * @param admiralsStore   persistence module used by Roster transfer
      * @param artwork         canonical Ship Artwork lifetime
      * @param fileDialog      Roster import/export dialog adapter
      * @param messageDialog   Assignment/deployment message adapter
@@ -365,7 +363,6 @@ class AdmiralPanelTest {
     private AdmiralPanel createRootOnEventThread(
             Admiral admiral,
             GameData gameData,
-            AdmiralsStore admiralsStore,
             ShipArtwork artwork,
             ShipRosterPanel.RosterFileDialog fileDialog,
             AssignmentSelectionPanel.MessageDialog messageDialog,
@@ -374,7 +371,6 @@ class AdmiralPanelTest {
         SwingUtilities.invokeAndWait(() -> rootReference.set(new AdmiralPanel(
                 admiral,
                 gameData,
-                admiralsStore,
                 tempDir,
                 artwork,
                 fileDialog,
@@ -409,11 +405,10 @@ class AdmiralPanelTest {
         first.addReusableShips(List.of(firstShip), RosterState.ACTIVE);
         second.addReusableShips(List.of(secondShip), RosterState.ACTIVE);
         first.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
-        AdmiralsStore admiralsStore = new AdmiralsStore();
 
         AtomicReference<AdmiralPanel> panelReference = new AtomicReference<AdmiralPanel>();
         SwingUtilities.invokeAndWait(() -> panelReference.set(
-                new AdmiralPanel(first, gameData, admiralsStore, tempDir, artwork)));
+                new AdmiralPanel(first, gameData, tempDir, artwork)));
         AdmiralPanel panel = panelReference.get();
         ShipRosterPanel rosterPanel = child(panel, ShipRosterPanel.class);
         AssignmentSelectionPanel assignmentPanel = child(panel, AssignmentSelectionPanel.class);
@@ -448,12 +443,10 @@ class AdmiralPanelTest {
         Admiral admiral = new Admiral(gameData);
         admiral.setName("Initial Admiral");
         AdmiralPanel[] root = new AdmiralPanel[1];
-        AdmiralsStore admiralsStore = new AdmiralsStore();
 
         SwingUtilities.invokeAndWait(() -> root[0] = new AdmiralPanel(
                 admiral,
                 gameData,
-                admiralsStore,
                 tempDir,
                 testArtwork(gameData)));
 
@@ -489,13 +482,11 @@ class AdmiralPanelTest {
         TrackingAdmiral admiral = new TrackingAdmiral(gameData);
         admiral.setName("Bound Admiral");
         admiral.addReusableShips(List.of(initialShip), RosterState.ACTIVE);
-        AdmiralsStore admiralsStore = new AdmiralsStore();
 
         AtomicReference<AdmiralPanel> panelReference = new AtomicReference<AdmiralPanel>();
         SwingUtilities.invokeAndWait(() -> panelReference.set(new AdmiralPanel(
                 admiral,
                 gameData,
-                admiralsStore,
                 tempDir,
                 testArtwork(gameData))));
         AdmiralPanel panel = panelReference.get();
@@ -538,13 +529,11 @@ class AdmiralPanelTest {
         TrackingAdmiral admiral = new TrackingAdmiral(gameData);
         admiral.setAssignmentCount(3);
         admiral.setAssignment(1, Assignment.empty().withDuration(120));
-        AdmiralsStore admiralsStore = new AdmiralsStore();
         AtomicReference<AdmiralPanel> rootReference = new AtomicReference<AdmiralPanel>();
 
         SwingUtilities.invokeAndWait(() -> rootReference.set(new AdmiralPanel(
                 admiral,
                 gameData,
-                admiralsStore,
                 tempDir,
                 testArtwork(gameData))));
         AssignmentSelectionPanel assignments = child(rootReference.get(), AssignmentSelectionPanel.class);
@@ -589,7 +578,7 @@ class AdmiralPanelTest {
         TrackingAdmiral admiral = new TrackingAdmiral(gameData);
         admiral.addReusableShips(List.of(plannedShip), RosterState.ACTIVE);
         admiral.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
-        AdmiralPanel root = createRootOnEventThread(admiral, gameData, new AdmiralsStore(),
+        AdmiralPanel root = createRootOnEventThread(admiral, gameData,
                 testArtwork(gameData), ShipRosterPanel.RosterFileDialog.swing(),
                 new RecordingAssignmentMessageDialog(), RosterSelectionDialog.swing());
         AssignmentSelectionPanel assignments = child(root, AssignmentSelectionPanel.class);
@@ -658,7 +647,6 @@ class AdmiralPanelTest {
         admiral.addReusableShips(List.of(traitShip), RosterState.ACTIVE);
         admiral.adjustOneTimeShipQuantity(oneTimeShip, 1);
         RosterCard activeCard = admiral.getRoster().getActiveCards().getFirst();
-        AdmiralsStore admiralsStore = new AdmiralsStore();
         AtomicReference<AdmiralPanel> rootReference = new AtomicReference<AdmiralPanel>();
         AtomicReference<RosterView> committedView = new AtomicReference<RosterView>();
         admiral.addRosterChangeListener(change -> committedView.set(change.getAfter()));
@@ -666,7 +654,6 @@ class AdmiralPanelTest {
         SwingUtilities.invokeAndWait(() -> rootReference.set(new AdmiralPanel(
                 admiral,
                 gameData,
-                admiralsStore,
                 tempDir,
                 testArtwork(gameData))));
         AdmiralPanel root = rootReference.get();
@@ -715,14 +702,12 @@ class AdmiralPanelTest {
         Admiral admiral = new Admiral(gameData);
         admiral.addReusableShips(List.of(activeShip), RosterState.ACTIVE);
         admiral.addReusableShips(List.of(maintenanceShip), RosterState.MAINTENANCE);
-        AdmiralsStore admiralsStore = new AdmiralsStore();
         RecordingRosterSelectionDialog selectionDialog = new RecordingRosterSelectionDialog(
                 addedReusableShip,
                 oneTimeShip);
         AdmiralPanel root = createRootOnEventThread(
                 admiral,
                 gameData,
-                admiralsStore,
                 testArtwork(gameData),
                 ShipRosterPanel.RosterFileDialog.swing(),
                 AssignmentSelectionPanel.MessageDialog.swing(),
@@ -802,7 +787,6 @@ class AdmiralPanelTest {
         second.addReusableShips(List.of(secondShip), RosterState.ACTIVE);
         first.setAssignment(0, Assignment.empty().withRequirements(30, 20, 10, 0));
         second.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
-        AdmiralsStore admiralsStore = new AdmiralsStore();
         AtomicReference<AdmiralPanel> firstRootReference = new AtomicReference<AdmiralPanel>();
         AtomicReference<AdmiralPanel> secondRootReference = new AtomicReference<AdmiralPanel>();
 
@@ -810,13 +794,11 @@ class AdmiralPanelTest {
             firstRootReference.set(new AdmiralPanel(
                     first,
                     gameData,
-                    admiralsStore,
                     tempDir,
                     testArtwork(gameData)));
             secondRootReference.set(new AdmiralPanel(
                     second,
                     gameData,
-                    admiralsStore,
                     tempDir,
                     testArtwork(gameData)));
         });
@@ -872,18 +854,16 @@ class AdmiralPanelTest {
         GameData gameData = GameData.builder().ships(List.of(ship)).build();
         Admiral admiral = new Admiral(gameData);
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
-        AdmiralsStore admiralsStore = new AdmiralsStore();
         ShipArtwork artwork = testArtwork(gameData);
 
         assertThrows(
                 IllegalStateException.class,
-                () -> new AdmiralPanel(admiral, gameData, admiralsStore, tempDir, artwork));
+                () -> new AdmiralPanel(admiral, gameData, tempDir, artwork));
 
         AtomicReference<AdmiralPanel> rootReference = new AtomicReference<AdmiralPanel>();
         SwingUtilities.invokeAndWait(() -> rootReference.set(new AdmiralPanel(
                 admiral,
                 gameData,
-                admiralsStore,
                 tempDir,
                 artwork)));
         AdmiralPanel root = rootReference.get();
@@ -928,12 +908,11 @@ class AdmiralPanelTest {
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
         admiral.adjustOneTimeShipQuantity(ship, 1);
         ShipArtwork artwork = testArtwork(gameData);
-        AdmiralsStore admiralsStore = new AdmiralsStore();
 
         AtomicReference<AdmiralPanel> panelReference = new AtomicReference<AdmiralPanel>();
         SwingUtilities.invokeAndWait(
                 () -> panelReference.set(
-                        new AdmiralPanel(admiral, gameData, admiralsStore, tempDir, artwork)));
+                        new AdmiralPanel(admiral, gameData, tempDir, artwork)));
         AdmiralPanel panel = panelReference.get();
         ShipRosterPanel rosterPanel = child(panel, ShipRosterPanel.class);
         OneTimeShipPanel oneTimePanel = child(panel, OneTimeShipPanel.class);
@@ -993,7 +972,7 @@ class AdmiralPanelTest {
             ImageIcon specific = artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
             ImageIcon generic = artwork.forShip(ship, ShipArtwork.Presentation.GENERIC);
             AdmiralPanel root = createRootOnEventThread(
-                    admiral, gameData, new AdmiralsStore(), artwork,
+                    admiral, gameData, artwork,
                     ShipRosterPanel.RosterFileDialog.swing(),
                     AssignmentSelectionPanel.MessageDialog.swing(), RosterSelectionDialog.swing());
             assertTrue(requested.await(5, TimeUnit.SECONDS), "Specific artwork was not requested");
@@ -1093,12 +1072,11 @@ class AdmiralPanelTest {
         Admiral admiral = new Admiral(gameData);
         AdmAssignment assignmentChoice = gameData.assignments().iterator().next();
         Event eventChoice = gameData.events().iterator().next();
-        AdmiralsStore admiralsStore = new AdmiralsStore();
 
         AtomicReference<AdmiralPanel> panelReference = new AtomicReference<AdmiralPanel>();
         SwingUtilities.invokeAndWait(
                 () -> panelReference.set(
-                        new AdmiralPanel(admiral, gameData, admiralsStore, tempDir, testArtwork(gameData))));
+                        new AdmiralPanel(admiral, gameData, tempDir, testArtwork(gameData))));
         AdmiralPanel panel = panelReference.get();
         AssignmentSelectionPanel assignments = child(panel, AssignmentSelectionPanel.class);
         AssignmentPanel firstAssignment = assignments.pnlAssignments[0];
@@ -1164,7 +1142,7 @@ class AdmiralPanelTest {
         Event eventChoice = gameData.events().iterator().next();
         Admiral admiral = new Admiral(gameData);
         admiral.addReusableShips(List.of(enterprise), RosterState.ACTIVE);
-        AdmiralPanel root = createRootOnEventThread(admiral, gameData, new AdmiralsStore(),
+        AdmiralPanel root = createRootOnEventThread(admiral, gameData,
                 testArtwork(gameData), ShipRosterPanel.RosterFileDialog.swing(),
                 new RecordingAssignmentMessageDialog(), RosterSelectionDialog.swing());
         AssignmentSelectionPanel assignments = child(root, AssignmentSelectionPanel.class);
@@ -1209,12 +1187,10 @@ class AdmiralPanelTest {
     void planningWithoutASolutionUsesTheRootMessageSeam() throws Exception {
         GameData gameData = GameData.builder().build();
         Admiral admiral = new Admiral(gameData);
-        AdmiralsStore admiralsStore = new AdmiralsStore();
         RecordingAssignmentMessageDialog messageDialog = new RecordingAssignmentMessageDialog();
         AdmiralPanel root = createRootOnEventThread(
                 admiral,
                 gameData,
-                admiralsStore,
                 testArtwork(gameData),
                 ShipRosterPanel.RosterFileDialog.swing(),
                 messageDialog,
@@ -1245,12 +1221,10 @@ class AdmiralPanelTest {
         for (int index = 0; index < 3; index++) {
             admiral.setAssignment(index, Assignment.empty().withRequirements(10, 20, 30, 0));
         }
-        AdmiralsStore admiralsStore = new AdmiralsStore();
         RecordingAssignmentMessageDialog messageDialog = new RecordingAssignmentMessageDialog();
         AdmiralPanel root = createRootOnEventThread(
                 admiral,
                 gameData,
-                admiralsStore,
                 testArtwork(gameData),
                 ShipRosterPanel.RosterFileDialog.swing(),
                 messageDialog,
@@ -1353,7 +1327,6 @@ class AdmiralPanelTest {
         AdmiralPanel root = createRootOnEventThread(
                 admiral,
                 gameData,
-                new AdmiralsStore(),
                 testArtwork(gameData),
                 ShipRosterPanel.RosterFileDialog.swing(),
                 new RecordingAssignmentMessageDialog(),
@@ -1399,12 +1372,11 @@ class AdmiralPanelTest {
     }
 
     /**
-     * Verifies the root supplies one concrete persistence module and resolved data
-     * directory to the Roster controls, whose file operations preserve canonical
-     * names and the established success, no-op, and failure meanings.
+     * Verifies the root supplies GameData and the resolved data directory to the
+     * Roster controls, whose text-transfer operations preserve canonical names
+     * and the established success, no-op, and failure meanings.
      *
-     * @throws Exception if file setup, persistence initialization, or Swing
-     *                   event-thread dispatch fails
+     * @throws Exception if file setup or Swing event-thread dispatch fails
      */
     @Test
     void rosterImportExportUsesSuppliedDependenciesAndPreservesOutcomes() throws Exception {
@@ -1421,7 +1393,6 @@ class AdmiralPanelTest {
         admiral.addReusableShips(List.of(exportedActive), RosterState.ACTIVE);
         admiral.addReusableShips(List.of(exportedMaintenance), RosterState.MAINTENANCE);
         admiral.adjustOneTimeShipQuantity(oneTimeOnly, 1);
-        AdmiralsStore admiralsStore = new AdmiralsStore();
         Path defaultRosterFile = tempDir.resolve(admiral.getName() + ".txt");
         Path exportedFile = tempDir.resolve("exported.txt");
         Path noImportFile = tempDir.resolve("unknown.txt");
@@ -1444,7 +1415,6 @@ class AdmiralPanelTest {
                 new AdmiralPanel(
                         admiral,
                         gameData,
-                        admiralsStore,
                         tempDir,
                         testArtwork(gameData),
                         fileDialog)));
@@ -1568,11 +1538,10 @@ class AdmiralPanelTest {
         admiral.addReusableShips(List.of(activeShip), RosterState.ACTIVE);
         admiral.addReusableShips(List.of(maintenanceShip), RosterState.MAINTENANCE);
         admiral.adjustOneTimeShipQuantity(oneTimeShip, 1);
-        AdmiralsStore admiralsStore = new AdmiralsStore();
 
         AtomicReference<AdmiralPanel> panelReference = new AtomicReference<AdmiralPanel>();
         SwingUtilities.invokeAndWait(() -> panelReference.set(
-                new AdmiralPanel(admiral, gameData, admiralsStore, tempDir, testArtwork(gameData))));
+                new AdmiralPanel(admiral, gameData, tempDir, testArtwork(gameData))));
         AdmiralPanel panel = panelReference.get();
         ShipRosterPanel rosterPanel = child(panel, ShipRosterPanel.class);
         OneTimeShipPanel oneTimePanel = child(panel, OneTimeShipPanel.class);
@@ -1647,13 +1616,11 @@ class AdmiralPanelTest {
         admiral.setPrioritizeActive(false);
         admiral.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
         double expectedBestScore = admiral.solveAssignments().getFirst().getScore();
-        AdmiralsStore admiralsStore = new AdmiralsStore();
 
         RecordingAssignmentMessageDialog messageDialog = new RecordingAssignmentMessageDialog();
         AdmiralPanel root = createRootOnEventThread(
                 admiral,
                 gameData,
-                admiralsStore,
                 artwork,
                 ShipRosterPanel.RosterFileDialog.swing(),
                 messageDialog,
@@ -1749,7 +1716,6 @@ class AdmiralPanelTest {
         AdmiralPanel root = createRootOnEventThread(
                 admiral,
                 gameData,
-                new AdmiralsStore(),
                 testArtwork(gameData),
                 ShipRosterPanel.RosterFileDialog.swing(),
                 AssignmentSelectionPanel.MessageDialog.swing(),
@@ -1797,7 +1763,6 @@ class AdmiralPanelTest {
         AdmiralPanel root = createRootOnEventThread(
                 admiral,
                 gameData,
-                new AdmiralsStore(),
                 testArtwork(gameData),
                 ShipRosterPanel.RosterFileDialog.swing(),
                 AssignmentSelectionPanel.MessageDialog.swing(),
@@ -1828,7 +1793,7 @@ class AdmiralPanelTest {
         admiral.addReusableShips(List.of(beta), RosterState.ACTIVE);
         RosterCard selectedCard = admiral.getRoster().getActiveCards().getFirst();
         AdmiralPanel root = createRootOnEventThread(
-                admiral, gameData, new AdmiralsStore(), testArtwork(gameData),
+                admiral, gameData, testArtwork(gameData),
                 ShipRosterPanel.RosterFileDialog.swing(),
                 AssignmentSelectionPanel.MessageDialog.swing(), RosterSelectionDialog.swing());
         ShipRosterPanel roster = child(root, ShipRosterPanel.class);
@@ -1858,7 +1823,7 @@ class AdmiralPanelTest {
         admiral.addReusableShips(List.of(alpha), RosterState.ACTIVE);
         RosterView beforeClick = admiral.getRoster();
         AdmiralPanel root = createRootOnEventThread(
-                admiral, gameData, new AdmiralsStore(), testArtwork(gameData),
+                admiral, gameData, testArtwork(gameData),
                 ShipRosterPanel.RosterFileDialog.swing(),
                 AssignmentSelectionPanel.MessageDialog.swing(), RosterSelectionDialog.swing());
         ShipRosterPanel roster = child(root, ShipRosterPanel.class);

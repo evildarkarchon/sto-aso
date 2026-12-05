@@ -86,7 +86,11 @@ class AppSessionTest {
                                 .noneMatch(field -> Modifier.isPublic(field.getModifiers())
                                         && Modifier.isStatic(field.getModifiers())
                                         && !Modifier.isFinal(field.getModifiers())),
-                        "AppSession must not expose public static mutable fields"));
+                        "AppSession must not expose public static mutable fields"),
+                () -> assertTrue(
+                        Arrays.stream(sessionClass.getDeclaredMethods())
+                                .noneMatch(method -> "admiralsStore".equals(method.getName())),
+                        "AppSession must not expose admiralsStore()"));
     }
 
     /**
@@ -111,7 +115,6 @@ class AppSessionTest {
                 () -> assertSame(dataDirectory, session.dataDirectory()),
                 () -> assertSame(gameData, session.gameData()),
                 () -> assertSame(admirals, session.admirals()),
-                () -> assertSame(store, session.admiralsStore()),
                 () -> assertSame(artwork, session.shipArtwork()));
 
         session.close();
@@ -123,7 +126,6 @@ class AppSessionTest {
                 () -> assertThrows(IllegalStateException.class, session::dataDirectory),
                 () -> assertThrows(IllegalStateException.class, session::gameData),
                 () -> assertThrows(IllegalStateException.class, session::admirals),
-                () -> assertThrows(IllegalStateException.class, session::admiralsStore),
                 () -> assertThrows(IllegalStateException.class, session::shipArtwork),
                 () -> assertThrows(IllegalStateException.class,
                         () -> artwork.forShip(sampleShip, ShipArtwork.Presentation.GENERIC),
@@ -158,7 +160,6 @@ class AppSessionTest {
                 () -> assertThrows(IllegalStateException.class, session::dataDirectory),
                 () -> assertThrows(IllegalStateException.class, session::gameData),
                 () -> assertThrows(IllegalStateException.class, session::admirals),
-                () -> assertThrows(IllegalStateException.class, session::admiralsStore),
                 () -> assertThrows(IllegalStateException.class, session::shipArtwork),
                 () -> assertThrows(IllegalStateException.class,
                         () -> artwork.forShip(sampleShip, ShipArtwork.Presentation.GENERIC)));
@@ -233,17 +234,15 @@ class AppSessionTest {
         Path dataDirectory = prepareGameDataDirectory("concurrent-close");
         GameData gameData = GameData.load(dataDirectory);
         AtomicInteger saveCalls = new AtomicInteger();
-        AdmiralsStore store = new AdmiralsStore() {
-            @Override
-            public void save(Path directory, Admirals admirals) throws AdmiralsStoreException {
-                saveCalls.incrementAndGet();
-                super.save(directory, admirals);
-            }
+        AdmiralsStore store = new AdmiralsStore();
+        AppSession.AdmiralsSaver countingSaver = (directory, targetAdmirals) -> {
+            saveCalls.incrementAndGet();
+            store.save(directory, targetAdmirals);
         };
         Admirals admirals = new Admirals(gameData);
         ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
         RecordingExecutorService executor = new RecordingExecutorService(null);
-        AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork, () -> executor);
+        AppSession session = new AppSession(dataDirectory, gameData, admirals, countingSaver, artwork, () -> executor);
         session.scheduleGameDataRefresh(new GameDataRefresh(dataDirectory));
 
         int callers = 8;

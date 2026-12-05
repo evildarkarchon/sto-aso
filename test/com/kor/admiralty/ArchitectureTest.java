@@ -226,7 +226,7 @@ class ArchitectureTest {
      */
     private static void assertPackagePrivateNestedType(Map<String, Class<?>> nestedTypes, String typeName) {
         Class<?> nestedType = nestedTypes.get(typeName);
-        assertNotNull(nestedType, () -> "Expected AppBootstrap nested seam " + typeName);
+        assertNotNull(nestedType, () -> "Expected nested seam " + typeName);
         int modifiers = nestedType.getModifiers();
         assertAll(
                 () -> assertFalse(Modifier.isPublic(modifiers), () -> typeName + " must not be public"),
@@ -1147,6 +1147,103 @@ class ArchitectureTest {
                 () -> assertNoImport(abilitySource, "com.kor.admiralty.ui"),
                 () -> assertNoImport(abilitySource, "javax.swing"),
                 () -> assertNoImport(abilitySource, "java.awt"));
+    }
+
+    /**
+     * Verifies UI production sources never reference AdmiralsStore, keeping XML
+     * persistence outside the presentation layer while still permitting
+     * AdmiralsStoreException at the desktop launch boundary.
+     *
+     * @throws IOException if UI sources cannot be scanned
+     */
+    @Test
+    void uiSourcesDoNotReferenceAdmiralsStore() throws IOException {
+        assertNoTypeReference(Path.of("src", "com", "kor", "admiralty", "ui"), "AdmiralsStore");
+    }
+
+    /**
+     * Keeps AdmiralsStore and AdmiralsStoreException final, restricts
+     * AdmiralsStore's public surface to XML persistence, and forbids retained
+     * Marshaller or Unmarshaller fields.
+     */
+    @Test
+    void admiralsStoreRemainsFinalWithMinimalXmlPersistenceSurface() {
+        Class<?> store = com.kor.admiralty.io.AdmiralsStore.class;
+        Class<?> exception = com.kor.admiralty.io.AdmiralsStoreException.class;
+        List<String> declaredPublicMethods = Arrays.stream(store.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic() && Modifier.isPublic(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> statefulJaxbFields = Arrays.stream(store.getDeclaredFields())
+                .filter(field -> !field.isSynthetic())
+                .filter(field -> javax.xml.bind.Marshaller.class.isAssignableFrom(field.getType())
+                        || javax.xml.bind.Unmarshaller.class.isAssignableFrom(field.getType()))
+                .map(field -> field.getName())
+                .sorted()
+                .toList();
+
+        assertAll(
+                () -> assertTrue(Modifier.isFinal(store.getModifiers()),
+                        "AdmiralsStore must remain final"),
+                () -> assertTrue(Modifier.isFinal(exception.getModifiers()),
+                        "AdmiralsStoreException must remain final"),
+                () -> assertEquals(List.of("loadOrCreate", "save"), declaredPublicMethods,
+                        "AdmiralsStore must declare only loadOrCreate and save as public methods"),
+                () -> assertEquals(List.of(), statefulJaxbFields,
+                        "AdmiralsStore must not retain Marshaller or Unmarshaller fields"));
+    }
+
+    /**
+     * Keeps RosterTextTransfer a final utility class exposing only exportShips
+     * and importShips without JAXB, UI, Swing, or AWT imports.
+     *
+     * @throws IOException if the RosterTextTransfer source cannot be scanned
+     */
+    @Test
+    void rosterTextTransferRemainsAFinalUtilityWithoutJaxbOrUiImports() throws IOException {
+        Class<?> transfer = com.kor.admiralty.io.RosterTextTransfer.class;
+        Path transferSource = Path.of("src", "com", "kor", "admiralty", "io", "RosterTextTransfer.java");
+        List<String> declaredPublicMethods = Arrays.stream(transfer.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic() && Modifier.isPublic(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+
+        assertAll(
+                () -> assertTrue(Modifier.isFinal(transfer.getModifiers()),
+                        "RosterTextTransfer must remain final"),
+                () -> assertTrue(Arrays.stream(transfer.getDeclaredConstructors())
+                                .noneMatch(constructor -> Modifier.isPublic(constructor.getModifiers())
+                                        || Modifier.isProtected(constructor.getModifiers())),
+                        "RosterTextTransfer must not expose public or protected constructors"),
+                () -> assertEquals(List.of("exportShips", "importShips"), declaredPublicMethods,
+                        "RosterTextTransfer must declare only exportShips and importShips as public methods"),
+                () -> assertNoImport(transferSource, "javax.xml.bind"),
+                () -> assertNoImport(transferSource, "com.kor.admiralty.ui"),
+                () -> assertNoImport(transferSource, "javax.swing"),
+                () -> assertNoImport(transferSource, "java.awt"));
+    }
+
+    /**
+     * Keeps AdmiralsStore hidden behind AppSession's package-private
+     * AdmiralsSaver seam so UI and external callers cannot reach XML
+     * persistence through AppSession.
+     */
+    @Test
+    void appSessionDoesNotExposeAdmiralsStoreAndKeepsAdmiralsSaverPackagePrivate() {
+        Class<?> session = AppSession.class;
+        List<String> admiralsStoreMethods = Arrays.stream(session.getDeclaredMethods())
+                .filter(method -> "admiralsStore".equals(method.getName()))
+                .map(method -> method.toGenericString())
+                .toList();
+        Map<String, Class<?>> nestedTypes = Arrays.stream(session.getDeclaredClasses())
+                .collect(Collectors.toMap(Class::getSimpleName, type -> type));
+
+        assertAll(
+                () -> assertEquals(List.of(), admiralsStoreMethods,
+                        "AppSession must not declare admiralsStore()"),
+                () -> assertPackagePrivateNestedType(nestedTypes, "AdmiralsSaver"));
     }
 
     /**

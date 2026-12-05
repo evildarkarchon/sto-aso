@@ -22,7 +22,7 @@ import java.io.Serial;
  * Reports a checked failure while initializing, reading, or writing persisted
  * Admirals.
  */
-public class AdmiralsStoreException extends Exception {
+public final class AdmiralsStoreException extends Exception {
 
     @Serial
     private static final long serialVersionUID = 1L;

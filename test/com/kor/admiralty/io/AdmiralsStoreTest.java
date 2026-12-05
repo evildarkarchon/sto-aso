@@ -26,12 +26,23 @@ import org.junit.jupiter.api.parallel.Resources;
 import javax.xml.bind.JAXBContext;
 import javax.xml.bind.JAXBException;
 import java.io.IOException;
+import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.CopyOption;
+import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -78,14 +89,37 @@ class AdmiralsStoreTest {
     }
 
     /**
+     * Lists directory entry names in sorted order so tests can verify temporary
+     * staging and backup files are cleaned up.
+     */
+    private static List<String> directoryEntryNames(Path directory) throws IOException {
+        try (Stream<Path> entries = Files.list(directory)) {
+            return entries.map(path -> path.getFileName().toString()).sorted().toList();
+        }
+    }
+
+    /**
+     * Checks whether a move request included the specified copy option.
+     */
+    private static boolean hasOption(CopyOption[] options, CopyOption expected) {
+        for (CopyOption option : options) {
+            if (option == expected) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Verifies complete canonical Admiral state survives a directory-backed XML
-     * round trip ready for lookup.
+     * round trip ready for lookup and leaves no temporary staging files behind.
      *
+     * @throws IOException            if directory entries cannot be inspected
      * @throws AdmiralsStoreException if the store cannot initialize or persist
      *                                Admirals XML
      */
     @Test
-    void admiralsRoundTripThroughXml() throws AdmiralsStoreException {
+    void admiralsRoundTripThroughXml() throws IOException, AdmiralsStoreException {
         Ship activeShip = ship("Active Ship");
         Ship maintenanceShip = ship("Maintenance Ship");
         Ship oneTimeShip = ship("One-Time Ship");
@@ -105,6 +139,7 @@ class AdmiralsStoreTest {
         AdmiralsStore store = new AdmiralsStore();
 
         store.save(tempDir, original);
+        assertEquals(List.of("admirals.xml"), directoryEntryNames(tempDir));
         Admirals loaded = store.loadOrCreate(tempDir, gameData);
 
         assertEquals(1, loaded.getAdmirals().size());
@@ -323,32 +358,307 @@ class AdmiralsStoreTest {
     }
 
     /**
-     * Verifies exported display names import through GameData as canonical
-     * persisted Ship names.
+     * Verifies a failed move preserves the existing Admirals XML bytes and leaves
+     * no temporary staging or backup files behind.
      *
-     * @throws IOException            if the exported text fixture cannot be read or
-     *                                rewritten
-     * @throws AdmiralsStoreException if the store cannot initialize
+     * @throws IOException            if the persisted XML cannot be inspected
+     * @throws AdmiralsStoreException if initial fixture setup fails
      */
     @Test
-    void exportedShipNamesImportCanonicallyWithDifferentCasing() throws IOException, AdmiralsStoreException {
-        Ship alpha = ship("Canonical Alpha");
-        Ship beta = ship("Canonical Beta");
-        GameData gameData = GameData.builder().ships(List.of(alpha, beta)).build();
-        Path shipList = tempDir.resolve("ships.txt");
-        AdmiralsStore store = new AdmiralsStore();
+    void failedMovePreservesExistingXmlAndLeavesNoTemporaryFiles() throws IOException, AdmiralsStoreException {
+        Ship originalShip = ship("Original Ship");
+        Ship updatedShip = ship("Updated Ship");
+        GameData gameData = GameData.builder().ships(List.of(originalShip, updatedShip)).build();
+        Admirals original = Admirals.restore(
+                gameData,
+                List.of(Admiral.restore(
+                        gameData,
+                        "Original Admiral",
+                        PlayerFaction.Federation,
+                        List.of(originalShip),
+                        List.of(),
+                        List.of(),
+                        Map.of(originalShip, 2),
+                        true)));
+        Admirals updated = Admirals.restore(
+                gameData,
+                List.of(Admiral.restore(
+                        gameData,
+                        "Updated Admiral",
+                        PlayerFaction.Klingon,
+                        List.of(updatedShip),
+                        List.of(),
+                        List.of(),
+                        Map.of(updatedShip, 5),
+                        false)));
+        new AdmiralsStore().save(tempDir, original);
+        Path targetFile = tempDir.resolve("admirals.xml");
+        byte[] originalBytes = Files.readAllBytes(targetFile);
 
-        assertTrue(store.exportShipNames(shipList.toFile(), List.of(alpha, beta)));
-        assertEquals(List.of(alpha.getDisplayName(), beta.getDisplayName()), Files.readAllLines(shipList));
-        Files.write(shipList, List.of("cAnOnIcAl aLpHa", beta.getDisplayName()));
-        Admiral imported = new Admiral(gameData);
-        List<RosterChange> changes = new ArrayList<RosterChange>();
-        imported.addRosterChangeListener(changes::add);
+        AdmiralsStore failingStore = new AdmiralsStore((source, target, options) -> {
+            throw new IOException("Simulated move failure");
+        });
 
-        assertEquals(2, store.importShipNames(shipList.toFile(), gameData, imported));
-        assertEquals(List.of(alpha.getName(), beta.getName()), cardNames(imported.getRoster().getActiveCards()));
-        assertEquals(1, changes.size());
-        assertEquals(1L, imported.getRoster().getRevision());
+        AdmiralsStoreException failure = assertThrows(
+                AdmiralsStoreException.class,
+                () -> failingStore.save(tempDir, updated));
+        assertInstanceOf(IOException.class, failure.getCause());
+        assertArrayEquals(originalBytes, Files.readAllBytes(targetFile));
+        assertEquals(List.of("admirals.xml"), directoryEntryNames(tempDir));
+    }
+
+    /**
+     * Verifies an AtomicMoveNotSupportedException falls back cleanly to backup and
+     * non-atomic installation while removing temporary and backup files.
+     *
+     * @throws IOException            if directory entries cannot be inspected
+     * @throws AdmiralsStoreException if saving or reloading fails
+     */
+    @Test
+    void atomicMoveNotSupportedFallbackInstallsXmlAndCleansUp() throws IOException, AdmiralsStoreException {
+        Ship originalShip = ship("Original Ship");
+        Ship updatedShip = ship("Updated Ship");
+        GameData gameData = GameData.builder().ships(List.of(originalShip, updatedShip)).build();
+        Admirals original = Admirals.restore(
+                gameData,
+                List.of(Admiral.restore(
+                        gameData,
+                        "Original Admiral",
+                        PlayerFaction.Federation,
+                        List.of(originalShip),
+                        List.of(),
+                        List.of(),
+                        Map.of(originalShip, 1),
+                        true)));
+        Admirals updated = Admirals.restore(
+                gameData,
+                List.of(Admiral.restore(
+                        gameData,
+                        "Fallback Admiral",
+                        PlayerFaction.RomulanFed,
+                        List.of(updatedShip),
+                        List.of(),
+                        List.of(),
+                        Map.of(updatedShip, 4),
+                        false)));
+        new AdmiralsStore().save(tempDir, original);
+
+        AtomicInteger atomicAttempts = new AtomicInteger();
+        AtomicInteger fallbackAttempts = new AtomicInteger();
+        AdmiralsStore fallbackStore = new AdmiralsStore((source, target, options) -> {
+            if (hasOption(options, StandardCopyOption.ATOMIC_MOVE)) {
+                atomicAttempts.incrementAndGet();
+                throw new AtomicMoveNotSupportedException(
+                        source.toString(),
+                        target.toString(),
+                        "Simulated unsupported atomic move");
+            }
+            fallbackAttempts.incrementAndGet();
+            Files.move(source, target, options);
+        });
+
+        fallbackStore.save(tempDir, updated);
+
+        assertEquals(1, atomicAttempts.get());
+        assertEquals(1, fallbackAttempts.get());
+        assertEquals(List.of("admirals.xml"), directoryEntryNames(tempDir));
+        Admiral reloaded = fallbackStore.loadOrCreate(tempDir, gameData).getAdmirals().getFirst();
+        assertEquals("Fallback Admiral", reloaded.getName());
+        assertEquals(PlayerFaction.RomulanFed, reloaded.getFaction());
+        assertEquals(List.of(updatedShip.getName()), cardNames(reloaded.getRoster().getActiveCards()));
+        assertEquals(Map.of(updatedShip.getName(), 4), reloaded.getUsageCounts());
+        assertFalse(reloaded.getPrioritizeActive());
+    }
+
+    /**
+     * Verifies a FileAlreadyExistsException from an atomic move falls back cleanly
+     * to backup and non-atomic installation while removing temporary and backup
+     * files.
+     *
+     * @throws IOException            if directory entries cannot be inspected
+     * @throws AdmiralsStoreException if saving or reloading fails
+     */
+    @Test
+    void fileAlreadyExistsFallbackInstallsXmlAndCleansUp() throws IOException, AdmiralsStoreException {
+        Ship originalShip = ship("Original Ship");
+        Ship replacedShip = ship("Replaced Ship");
+        GameData gameData = GameData.builder().ships(List.of(originalShip, replacedShip)).build();
+        Admirals original = Admirals.restore(
+                gameData,
+                List.of(Admiral.restore(
+                        gameData,
+                        "Original Admiral",
+                        PlayerFaction.Federation,
+                        List.of(originalShip),
+                        List.of(),
+                        List.of(),
+                        Map.of(),
+                        true)));
+        Admirals replaced = Admirals.restore(
+                gameData,
+                List.of(Admiral.restore(
+                        gameData,
+                        "Replaced Admiral",
+                        PlayerFaction.Klingon,
+                        List.of(replacedShip),
+                        List.of(),
+                        List.of(),
+                        Map.of(replacedShip, 3),
+                        true)));
+        new AdmiralsStore().save(tempDir, original);
+
+        AtomicInteger atomicAttempts = new AtomicInteger();
+        AtomicInteger fallbackAttempts = new AtomicInteger();
+        AdmiralsStore fallbackStore = new AdmiralsStore((source, target, options) -> {
+            if (hasOption(options, StandardCopyOption.ATOMIC_MOVE)) {
+                atomicAttempts.incrementAndGet();
+                throw new FileAlreadyExistsException(target.toString());
+            }
+            fallbackAttempts.incrementAndGet();
+            Files.move(source, target, options);
+        });
+
+        fallbackStore.save(tempDir, replaced);
+
+        assertEquals(1, atomicAttempts.get());
+        assertEquals(1, fallbackAttempts.get());
+        assertEquals(List.of("admirals.xml"), directoryEntryNames(tempDir));
+        Admiral reloaded = fallbackStore.loadOrCreate(tempDir, gameData).getAdmirals().getFirst();
+        assertEquals("Replaced Admiral", reloaded.getName());
+        assertEquals(PlayerFaction.Klingon, reloaded.getFaction());
+        assertEquals(List.of(replacedShip.getName()), cardNames(reloaded.getRoster().getActiveCards()));
+        assertEquals(Map.of(replacedShip.getName(), 3), reloaded.getUsageCounts());
+    }
+
+    /**
+     * Verifies a failure during non-atomic fallback replacement restores the prior
+     * Admirals XML bytes from the backup and cleans up all temporary and backup
+     * files.
+     *
+     * @throws IOException            if the persisted XML or directory cannot be
+     *                                inspected
+     * @throws AdmiralsStoreException if initial fixture setup fails
+     */
+    @Test
+    void nonAtomicFallbackMoveFailureRestoresPriorXmlAndCleansUp() throws IOException, AdmiralsStoreException {
+        Ship originalShip = ship("Original Ship");
+        Ship updatedShip = ship("Updated Ship");
+        GameData gameData = GameData.builder().ships(List.of(originalShip, updatedShip)).build();
+        Admirals original = Admirals.restore(
+                gameData,
+                List.of(Admiral.restore(
+                        gameData,
+                        "Original Admiral",
+                        PlayerFaction.Federation,
+                        List.of(originalShip),
+                        List.of(),
+                        List.of(),
+                        Map.of(originalShip, 6),
+                        true)));
+        Admirals updated = Admirals.restore(
+                gameData,
+                List.of(Admiral.restore(
+                        gameData,
+                        "Updated Admiral",
+                        PlayerFaction.RomulanKDF,
+                        List.of(updatedShip),
+                        List.of(),
+                        List.of(),
+                        Map.of(),
+                        false)));
+        new AdmiralsStore().save(tempDir, original);
+        Path targetFile = tempDir.resolve("admirals.xml");
+        byte[] originalBytes = Files.readAllBytes(targetFile);
+
+        AdmiralsStore failingFallbackStore = new AdmiralsStore((source, target, options) -> {
+            if (hasOption(options, StandardCopyOption.ATOMIC_MOVE)) {
+                throw new AtomicMoveNotSupportedException(
+                        source.toString(),
+                        target.toString(),
+                        "Simulated unsupported atomic move");
+            }
+            // Corrupt the live target before failing to prove rollback restores backup bytes.
+            Files.writeString(target, "<corrupted-partial-write");
+            throw new IOException("Simulated non-atomic move failure");
+        });
+
+        AdmiralsStoreException failure = assertThrows(
+                AdmiralsStoreException.class,
+                () -> failingFallbackStore.save(tempDir, updated));
+        assertInstanceOf(IOException.class, failure.getCause());
+        assertArrayEquals(originalBytes, Files.readAllBytes(targetFile));
+        assertEquals(List.of("admirals.xml"), directoryEntryNames(tempDir));
+    }
+
+    /**
+     * Verifies one shared AdmiralsStore handles concurrent saves and loads across
+     * multiple threads without cross-thread Marshaller or Unmarshaller corruption.
+     *
+     * @throws Exception if any worker thread fails or times out
+     */
+    @Test
+    void concurrentSavesAndLoadsOnSharedStorePreserveEachThreadsState() throws Exception {
+        int workerCount = 8;
+        int iterations = 15;
+        List<Ship> ships = new ArrayList<Ship>(workerCount);
+        for (int index = 0; index < workerCount; index++) {
+            ships.add(ship("Concurrent Ship " + index));
+        }
+        GameData gameData = GameData.builder().ships(ships).build();
+        AdmiralsStore sharedStore = new AdmiralsStore();
+        CountDownLatch ready = new CountDownLatch(workerCount);
+        CountDownLatch start = new CountDownLatch(1);
+        PlayerFaction[] factions = PlayerFaction.values();
+
+        try (ExecutorService executor = Executors.newFixedThreadPool(workerCount)) {
+            List<Future<?>> futures = new ArrayList<Future<?>>(workerCount);
+            for (int workerIndex = 0; workerIndex < workerCount; workerIndex++) {
+                final int workerId = workerIndex;
+                final Path workerDir = Files.createDirectory(tempDir.resolve("worker-" + workerId));
+                final Ship workerShip = ships.get(workerId);
+                final PlayerFaction faction = factions[workerId % factions.length];
+                futures.add(executor.submit(() -> {
+                    ready.countDown();
+                    assertTrue(start.await(10, TimeUnit.SECONDS));
+                    for (int iteration = 0; iteration < iterations; iteration++) {
+                        String expectedName = "Admiral-" + workerId + "-" + iteration;
+                        boolean prioritizeActive = (iteration % 2) == 0;
+                        int expectedUsage = iteration + 1;
+                        Admirals expected = Admirals.restore(
+                                gameData,
+                                List.of(Admiral.restore(
+                                        gameData,
+                                        expectedName,
+                                        faction,
+                                        List.of(workerShip),
+                                        List.of(),
+                                        List.of(),
+                                        Map.of(workerShip, expectedUsage),
+                                        prioritizeActive)));
+
+                        sharedStore.save(workerDir, expected);
+                        Admirals loaded = sharedStore.loadOrCreate(workerDir, gameData);
+
+                        assertEquals(1, loaded.getAdmirals().size());
+                        Admiral actual = loaded.getAdmirals().getFirst();
+                        assertEquals(expectedName, actual.getName());
+                        assertEquals(faction, actual.getFaction());
+                        assertEquals(
+                                List.of(workerShip.getName()),
+                                cardNames(actual.getRoster().getActiveCards()));
+                        assertEquals(Map.of(workerShip.getName(), expectedUsage), actual.getUsageCounts());
+                        assertEquals(prioritizeActive, actual.getPrioritizeActive());
+                    }
+                    return null;
+                }));
+            }
+
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            start.countDown();
+            for (Future<?> future : futures) {
+                future.get(30, TimeUnit.SECONDS);
+            }
+        }
     }
 
     /**

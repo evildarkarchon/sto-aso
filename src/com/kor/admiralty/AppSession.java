@@ -32,15 +32,15 @@ import java.util.function.Supplier;
 
 /**
  * Owns one application launch's resolved data directory, loaded GameData,
- * Admirals state, persistence store, Ship Artwork lifetime, and optional
- * background GameData Refresh executor.
+ * Admirals state, Admirals persistence callback, Ship Artwork lifetime, and
+ * optional background GameData Refresh executor.
  */
 public final class AppSession implements AutoCloseable {
 
     private final Path dataDirectory;
     private final GameData gameData;
     private final Admirals admirals;
-    private final AdmiralsStore admiralsStore;
+    private final AdmiralsSaver admiralsSaver;
     private final ShipArtwork shipArtwork;
     private final Supplier<ExecutorService> refreshExecutorFactory;
     private final Object lifecycleLock = new Object();
@@ -90,10 +90,37 @@ public final class AppSession implements AutoCloseable {
             AdmiralsStore admiralsStore,
             ShipArtwork shipArtwork,
             Supplier<ExecutorService> refreshExecutorFactory) {
+        this(
+                dataDirectory,
+                gameData,
+                admirals,
+                Objects.requireNonNull(admiralsStore, "admiralsStore")::save,
+                shipArtwork,
+                refreshExecutorFactory);
+    }
+
+    /**
+     * Creates a session with replaceable persistence and background refresh
+     * boundaries for deterministic lifecycle tests.
+     *
+     * @param dataDirectory          resolved application data directory
+     * @param gameData               loaded canonical reference data
+     * @param admirals               loaded or newly created Admirals state
+     * @param admiralsSaver          persistence callback invoked by {@link #saveAndClose()}
+     * @param shipArtwork            opened application-owned Ship Artwork
+     * @param refreshExecutorFactory factory lazily invoked only if a GameData Refresh is scheduled
+     */
+    AppSession(
+            Path dataDirectory,
+            GameData gameData,
+            Admirals admirals,
+            AdmiralsSaver admiralsSaver,
+            ShipArtwork shipArtwork,
+            Supplier<ExecutorService> refreshExecutorFactory) {
         this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
         this.gameData = Objects.requireNonNull(gameData, "gameData");
         this.admirals = Objects.requireNonNull(admirals, "admirals");
-        this.admiralsStore = Objects.requireNonNull(admiralsStore, "admiralsStore");
+        this.admiralsSaver = Objects.requireNonNull(admiralsSaver, "admiralsSaver");
         this.shipArtwork = Objects.requireNonNull(shipArtwork, "shipArtwork");
         this.refreshExecutorFactory = Objects.requireNonNull(
                 refreshExecutorFactory,
@@ -148,17 +175,6 @@ public final class AppSession implements AutoCloseable {
     }
 
     /**
-     * Returns the initialized Admirals persistence store for this session.
-     *
-     * @return session AdmiralsStore
-     * @throws IllegalStateException if this session has been closed
-     */
-    public AdmiralsStore admiralsStore() {
-        requireOpen();
-        return admiralsStore;
-    }
-
-    /**
      * Returns the Ship Artwork lifetime owned by this session.
      *
      * @return session ShipArtwork
@@ -210,7 +226,7 @@ public final class AppSession implements AutoCloseable {
             RuntimeException runtimeFailure = null;
             Error errorFailure = null;
             try {
-                admiralsStore.save(dataDirectory, admirals);
+                admiralsSaver.save(dataDirectory, admirals);
             } catch (AdmiralsStoreException cause) {
                 saveFailure = cause;
             } catch (RuntimeException cause) {
@@ -302,5 +318,22 @@ public final class AppSession implements AutoCloseable {
                 throw errorFailure;
             }
         }
+    }
+
+    /**
+     * Persists Admirals state to one resolved application data directory during
+     * session shutdown.
+     */
+    @FunctionalInterface
+    interface AdmiralsSaver {
+
+        /**
+         * Writes {@code admirals} to {@code directory}.
+         *
+         * @param directory resolved application data directory
+         * @param admirals  Admirals state to persist
+         * @throws AdmiralsStoreException if persistence fails
+         */
+        void save(Path directory, Admirals admirals) throws AdmiralsStoreException;
     }
 }

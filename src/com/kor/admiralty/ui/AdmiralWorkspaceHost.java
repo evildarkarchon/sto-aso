@@ -18,7 +18,6 @@ package com.kor.admiralty.ui;
 
 import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.Admirals;
-import com.kor.admiralty.io.AdmiralsStore;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.panels.AdmiralPanel;
@@ -44,7 +43,6 @@ public final class AdmiralWorkspaceHost implements PropertyChangeListener {
     private final JTabbedPane tabs;
     private final Admirals admirals;
     private final GameData gameData;
-    private final AdmiralsStore admiralsStore;
     private final Path dataDirectory;
     private final ShipArtwork shipArtwork;
     private final DeletionConfirmation deletionConfirmation;
@@ -57,7 +55,6 @@ public final class AdmiralWorkspaceHost implements PropertyChangeListener {
      * @param tabs          outer Admiral tab container owned by AdmiraltyConsole
      * @param admirals      application-wide Admiral collection
      * @param gameData      read-only Ship, Assignment, and Event reference data
-     * @param admiralsStore persistence used by workspace Roster transfer
      * @param dataDirectory resolved application data directory
      * @param shipArtwork   application-owned Ship Artwork used by every workspace
      * @throws NullPointerException  if any dependency is {@code null}
@@ -67,14 +64,12 @@ public final class AdmiralWorkspaceHost implements PropertyChangeListener {
             JTabbedPane tabs,
             Admirals admirals,
             GameData gameData,
-            AdmiralsStore admiralsStore,
             Path dataDirectory,
             ShipArtwork shipArtwork) {
         this(
                 tabs,
                 admirals,
                 gameData,
-                admiralsStore,
                 dataDirectory,
                 shipArtwork,
                 admiral -> confirmDeletion(tabs, admiral));
@@ -87,7 +82,6 @@ public final class AdmiralWorkspaceHost implements PropertyChangeListener {
      * @param tabs                 outer Admiral tab container owned by AdmiraltyConsole
      * @param admirals             application-wide Admiral collection
      * @param gameData             read-only Ship, Assignment, and Event reference data
-     * @param admiralsStore        persistence used by workspace Roster transfer
      * @param dataDirectory        resolved application data directory
      * @param shipArtwork          application-owned Ship Artwork used by every workspace
      * @param deletionConfirmation selected-Admiral confirmation boundary
@@ -98,7 +92,6 @@ public final class AdmiralWorkspaceHost implements PropertyChangeListener {
             JTabbedPane tabs,
             Admirals admirals,
             GameData gameData,
-            AdmiralsStore admiralsStore,
             Path dataDirectory,
             ShipArtwork shipArtwork,
             DeletionConfirmation deletionConfirmation) {
@@ -106,7 +99,6 @@ public final class AdmiralWorkspaceHost implements PropertyChangeListener {
         this.tabs = Objects.requireNonNull(tabs, "tabs");
         this.admirals = Objects.requireNonNull(admirals, "admirals");
         this.gameData = Objects.requireNonNull(gameData, "gameData");
-        this.admiralsStore = Objects.requireNonNull(admiralsStore, "admiralsStore");
         this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
         this.shipArtwork = Objects.requireNonNull(shipArtwork, "shipArtwork");
         this.deletionConfirmation = Objects.requireNonNull(deletionConfirmation, "deletionConfirmation");
@@ -213,7 +205,6 @@ public final class AdmiralWorkspaceHost implements PropertyChangeListener {
         return new AdmiralPanel(
                 admiral,
                 gameData,
-                admiralsStore,
                 dataDirectory,
                 shipArtwork);
     }

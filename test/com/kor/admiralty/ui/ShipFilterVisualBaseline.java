@@ -23,7 +23,6 @@ import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipUsageRow;
 import com.kor.admiralty.enums.PlayerFaction;
 import com.kor.admiralty.enums.ShipSortOrder;
-import com.kor.admiralty.io.AdmiralsStore;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
@@ -321,7 +320,6 @@ public final class ShipFilterVisualBaseline {
         AdmiralPanel panel = new AdmiralPanel(
                 fixture.admiral(),
                 fixture.gameData(),
-                fixture.admiralsStore(),
                 fixture.dataDirectory(),
                 fixture.artwork());
         JTabbedPane tabs = child(panel, JTabbedPane.class);
@@ -425,7 +423,7 @@ public final class ShipFilterVisualBaseline {
      */
     private static void exercisePassiveViews(Fixture fixture) {
         AdmiralPanel workspace = new AdmiralPanel(fixture.admiral(), fixture.gameData(),
-                fixture.admiralsStore(), fixture.dataDirectory(), fixture.artwork());
+                fixture.dataDirectory(), fixture.artwork());
         JFrame frame = new JFrame("Ship Filter passive interaction");
         try {
             frame.setContentPane(workspace);
@@ -702,14 +700,7 @@ public final class ShipFilterVisualBaseline {
         Files.createDirectories(dataDirectory);
         ShipArtwork artwork = ShipArtworkTestFixture.offline(
                 dataDirectory, gameData, admirals.getCurrentRosterShipTypes());
-        try {
-            AdmiralsStore admiralsStore = new AdmiralsStore();
-            return new Fixture(gameData, admirals, admiral, admiralsStore, dataDirectory, artwork);
-        } catch (RuntimeException | Error failure) {
-            // Fixture creation did not transfer ownership to the visual root yet.
-            artwork.close();
-            throw failure;
-        }
+        return new Fixture(gameData, admirals, admiral, dataDirectory, artwork);
     }
 
     /**
@@ -791,7 +782,6 @@ public final class ShipFilterVisualBaseline {
      * @param gameData      loaded test reference data
      * @param admirals      deterministic Admirals collection containing {@code admiral}
      * @param admiral       deterministic Admiral state
-     * @param admiralsStore initialized persistence dependency
      * @param dataDirectory harness-owned scratch directory
      * @param artwork       isolated offline Ship Artwork lifetime shared by the views
      */
@@ -799,7 +789,6 @@ public final class ShipFilterVisualBaseline {
             GameData gameData,
             Admirals admirals,
             Admiral admiral,
-            AdmiralsStore admiralsStore,
             Path dataDirectory,
             ShipArtwork artwork) implements AutoCloseable {
 

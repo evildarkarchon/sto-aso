@@ -23,6 +23,7 @@ import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.enums.PlayerFaction;
 import com.kor.admiralty.enums.ShipSortOrder;
 import com.kor.admiralty.io.GameData;
+import com.kor.admiralty.io.RosterTextTransfer;
 import com.kor.admiralty.ui.RosterCardSelections;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.resources.Images;
@@ -35,13 +36,15 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.io.File;
+import java.io.IOException;
 import java.io.Serial;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.TreeSet;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 import static com.kor.admiralty.ui.resources.Strings.AdmiralPanel.*;
 import static com.kor.admiralty.ui.resources.Strings.Empty;
@@ -50,6 +53,7 @@ public final class ShipRosterPanel extends JPanel {
 
     @Serial
     private static final long serialVersionUID = -6255733882357549115L;
+    private static final Logger LOGGER = Logger.getLogger(ShipRosterPanel.class.getName());
     private final Action actionAllMaintenanceToActive = new AllMaintenanceToActiveAction();
     private final Action actionAllActiveToMaintenance = new AllActiveToMaintenanceAction();
     private final Action actionMaintenanceToActive = new MaintenanceToActiveAction();
@@ -377,16 +381,19 @@ public final class ShipRosterPanel extends JPanel {
         TreeSet<Ship> ships = new TreeSet<Ship>(
                 RosterCardSelections.ships(rosterView.getReusableCards()));
         String filename = file.getName();
-        if (actions.exportShipNames(file, ships)) {
+        try {
+            RosterTextTransfer.exportShips(file.toPath(), ships);
             return new RosterFileOutcome(
                     RosterFileOutcome.Type.SUCCESS,
                     String.format(MsgExportSuccessful, filename),
                     TitleExportShips);
+        } catch (IOException cause) {
+            LOGGER.log(Level.WARNING, "Unable to export Roster Ship names to " + file, cause);
+            return new RosterFileOutcome(
+                    RosterFileOutcome.Type.FAILURE,
+                    String.format(MsgExportFailed, filename),
+                    TitleExportShips);
         }
-        return new RosterFileOutcome(
-                RosterFileOutcome.Type.FAILURE,
-                String.format(MsgExportFailed, filename),
-                TitleExportShips);
     }
 
     /**
@@ -397,23 +404,27 @@ public final class ShipRosterPanel extends JPanel {
      * @return structured success, no-op, or failure presentation
      */
     private RosterFileOutcome importRoster(File file) {
-        int importedCount = actions.importShipNames(file);
         String filename = file.getName();
-        if (importedCount < 0) {
+        List<Ship> importedShips;
+        try {
+            importedShips = RosterTextTransfer.importShips(file.toPath(), gameData);
+        } catch (IOException cause) {
+            LOGGER.log(Level.WARNING, "Unable to import Roster Ship names from " + file, cause);
             return new RosterFileOutcome(
                     RosterFileOutcome.Type.FAILURE,
                     String.format(MsgImportFailed, filename),
                     TitleImportShips);
         }
-        if (importedCount == 0) {
+        if (importedShips.isEmpty()) {
             return new RosterFileOutcome(
                     RosterFileOutcome.Type.NO_OP,
                     String.format(MsgNoImport, filename),
                     TitleImportShips);
         }
+        actions.addReusableShips(importedShips, RosterState.ACTIVE);
         return new RosterFileOutcome(
                 RosterFileOutcome.Type.SUCCESS,
-                String.format(MsgImportSuccessful, importedCount, filename),
+                String.format(MsgImportSuccessful, importedShips.size(), filename),
                 TitleImportShips);
     }
 
@@ -446,7 +457,7 @@ public final class ShipRosterPanel extends JPanel {
     }
 
     /**
-     * Receives reusable-Roster and file-transfer intent without exposing Admiral.
+     * Receives reusable-Roster intent without exposing Admiral.
      */
     interface Actions {
 
@@ -464,16 +475,6 @@ public final class ShipRosterPanel extends JPanel {
          * Removes exact reusable card identities.
          */
         void removeReusableCards(List<RosterCard> cards);
-
-        /**
-         * Writes the supplied projected Ship names through the root's store.
-         */
-        boolean exportShipNames(File file, Collection<Ship> ships);
-
-        /**
-         * Imports canonical Ship names into the root's fixed Admiral.
-         */
-        int importShipNames(File file);
     }
 
     /**
