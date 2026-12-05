@@ -69,13 +69,13 @@ class AdmiralsStoreTest {
     }
 
     /**
-     * Creates a mutable Ship for an in-memory canonical-name lookup seam.
+     * Creates a Ship for an in-memory canonical-name lookup seam.
      *
      * @param name canonical Ship name
      * @return representative Ship with the requested name
      */
     private static Ship ship(String name) {
-        return new ShipImpl(
+        return new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
                 Rarity.Epic,
@@ -85,7 +85,7 @@ class AdmiralsStoreTest {
                 50,
                 50,
                 SpecialAbility.none(),
-                "");
+                StarshipTrait.none());
     }
 
     /**

@@ -17,9 +17,9 @@
 package com.kor.admiralty.ui.shipfilter;
 
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.ShipUsageRow;
 import com.kor.admiralty.beans.SpecialAbility;
+import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.ui.ShipDetailsPanel;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
@@ -201,8 +201,8 @@ class ShipUsageViewTest {
      * @return usage row whose Ship is Federation-aligned and currently owned
      */
     private static ShipUsageRow row(String name, Tier tier, Rarity rarity, Role role, int count) {
-        Ship ship = new ShipImpl(ShipFaction.Federation, tier, rarity, role, name,
-                10, 20, 30, SpecialAbility.none(), "");
+        Ship ship = new Ship(ShipFaction.Federation, tier, rarity, role, name,
+                10, 20, 30, SpecialAbility.none(), StarshipTrait.none());
         return new ShipUsageRow(ship, count, true, true);
     }
 

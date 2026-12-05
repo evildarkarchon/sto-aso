@@ -17,7 +17,6 @@
 package com.kor.admiralty.ui.renderers;
 
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.Rarity;
@@ -66,7 +65,7 @@ class StarshipTraitCellRendererTest {
      * @return deterministic test Ship
      */
     private static Ship ship(String name, StarshipTrait trait) {
-        return new ShipImpl(
+        return new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
                 Rarity.Epic,

@@ -16,9 +16,9 @@
  */
 package com.kor.admiralty.io;
 
+import com.kor.admiralty.beans.AssignmentTemplate;
 import com.kor.admiralty.beans.Event;
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.*;
@@ -56,26 +56,26 @@ class GameDataTest {
     private GameData gameData;
 
     /**
-     * Creates a mutable Ship with a name-only Starship Trait for exercising the
+     * Creates a Ship with a name-only Starship Trait for exercising the
      * in-memory GameData builder.
      *
      * @param name  Ship name
      * @param trait Starship Trait name
-     * @return a mutable Ship with representative fixture stats
+     * @return a Ship with representative fixture stats
      */
     private static Ship ship(String name, String trait) {
         return ship(name, StarshipTrait.named(trait));
     }
 
     /**
-     * Creates a mutable Ship with an explicit {@link StarshipTrait}.
+     * Creates a Ship with an explicit {@link StarshipTrait}.
      *
      * @param name  Ship name
      * @param trait canonical Starship Trait
-     * @return a mutable Ship with representative fixture stats
+     * @return a Ship with representative fixture stats
      */
     private static Ship ship(String name, StarshipTrait trait) {
-        return new ShipImpl(
+        return new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
                 Rarity.Epic,
@@ -425,11 +425,11 @@ class GameDataTest {
         GameData loaded = GameData.load(tempDir);
 
         Event event = loaded.events().iterator().next();
-        assertEquals("Ion Storm", event.getName());
-        assertEquals(-20, event.getEng());
-        assertEquals(-10, event.getTac());
-        assertEquals(15, event.getSci());
-        assertEquals(-5, event.getCritRate());
+        assertEquals("Ion Storm", event.name());
+        assertEquals(-20, event.eng());
+        assertEquals(-10, event.tac());
+        assertEquals(15, event.sci());
+        assertEquals(-5, event.critRate());
         assertNull(loaded.ship("Legacy Ship"));
     }
 
@@ -499,36 +499,72 @@ class GameDataTest {
     }
 
     /**
-     * Verifies builder-made data has the same lookup, rename, and trait behavior as
-     * CSV data, preserves unmatched or already-resolved traits, and rejects invalid
-     * trait arguments.
+     * Verifies builder-made data has the same lookup, rename, and immutable trait
+     * resolution behavior as CSV data, preserves exact Ship identity when traits
+     * are unchanged, supports Events and Assignment Templates, and eagerly rejects
+     * invalid arguments.
      */
     @Test
     void builderMatchesDirectoryLoadedLookupAndTraitResolutionBehavior() {
-        Ship resolvedByBuilder = ship(CURRENT_SHIP_NAME, TRAIT_NAME.toLowerCase(Locale.ROOT));
+        StarshipTrait unresolvedInputTrait = StarshipTrait.named(TRAIT_NAME.toLowerCase(Locale.ROOT));
+        Ship resolvedByBuilder = ship(CURRENT_SHIP_NAME, unresolvedInputTrait);
         Ship unmatchedShip = ship("U.S.S. Unmatched", "Unknown Trait");
         StarshipTrait preResolved = new StarshipTrait(TRAIT_NAME, "Custom", "Pre-resolved description");
         Ship preResolvedShip = ship("U.S.S. PreResolved", preResolved);
         Ship traitlessShip = ship("U.S.S. Plain", StarshipTrait.none());
+        Event originalEvent = new Event("First Contact Day", 0, 10, 0, 5, EventReward.None);
+        Event updatedEvent = new Event("first contact day", -5, 15, 5, 10, EventReward.DilithiumM);
+        AssignmentTemplate originalTemplate = new AssignmentTemplate(
+                "Chart the B'Tran Cluster", Rarity.Uncommon, 45, 40, 65, 2, 30);
+        AssignmentTemplate updatedTemplate = new AssignmentTemplate(
+                "CHART THE B'TRAN CLUSTER", Rarity.Rare, 50, 55, 70, 3, 15);
 
         StarshipTrait loadedTrait = gameData.ship(CURRENT_SHIP_NAME).getTrait();
         GameData builtData = GameData.builder()
                 .ships(List.of(resolvedByBuilder, unmatchedShip, preResolvedShip, traitlessShip))
                 .renamedShips(Map.of(OLD_SHIP_NAME, CURRENT_SHIP_NAME))
                 .traits(List.of(loadedTrait))
+                .events(List.of(originalEvent, updatedEvent))
+                .assignmentTemplates(List.of(originalTemplate, updatedTemplate))
                 .build();
 
-        assertSame(resolvedByBuilder, builtData.ship("u.s.s. enterprise"));
-        assertSame(resolvedByBuilder, builtData.ship("ENTERPRISE REFIT"));
+        Ship builtResolved = builtData.ship("u.s.s. enterprise");
+        assertNotNull(builtResolved);
+        assertSame(builtResolved, builtData.ship("ENTERPRISE REFIT"));
+        assertNotSame(resolvedByBuilder, builtResolved);
+        assertEquals(unresolvedInputTrait, resolvedByBuilder.getTrait());
+        assertEquals(loadedTrait, builtResolved.getTrait());
+        assertEquals(resolvedByBuilder.getName(), builtResolved.getName());
+        assertEquals(resolvedByBuilder.getFaction(), builtResolved.getFaction());
+        assertEquals(resolvedByBuilder.getTier(), builtResolved.getTier());
+        assertEquals(resolvedByBuilder.getRarity(), builtResolved.getRarity());
+        assertEquals(resolvedByBuilder.getRole(), builtResolved.getRole());
+        assertEquals(resolvedByBuilder.getEng(), builtResolved.getEng());
+        assertEquals(resolvedByBuilder.getTac(), builtResolved.getTac());
+        assertEquals(resolvedByBuilder.getSci(), builtResolved.getSci());
+        assertEquals(resolvedByBuilder.getSpecialAbility(), builtResolved.getSpecialAbility());
+
+        assertSame(unmatchedShip, builtData.ship("U.S.S. Unmatched"));
+        assertSame(preResolvedShip, builtData.ship("U.S.S. PreResolved"));
+        assertSame(traitlessShip, builtData.ship("U.S.S. Plain"));
         assertNull(builtData.ship("U.S.S. Definitely Not A Ship"));
-        assertEquals(loadedTrait, resolvedByBuilder.getTrait());
         assertEquals(StarshipTrait.named("Unknown Trait"), unmatchedShip.getTrait());
         assertEquals(preResolved, preResolvedShip.getTrait());
         assertSame(StarshipTrait.none(), traitlessShip.getTrait());
 
+        assertEquals(List.of(updatedEvent), List.copyOf(builtData.events()));
+        assertEquals(List.of(updatedTemplate), List.copyOf(builtData.assignmentTemplates()));
+
+        assertThrows(NullPointerException.class, () -> GameData.builder().ships(null));
+        assertThrows(NullPointerException.class, () -> GameData.builder().ships(Arrays.asList((Ship) null)));
         assertThrows(NullPointerException.class, () -> GameData.builder().traits(null));
         assertThrows(NullPointerException.class, () -> GameData.builder().traits(Arrays.asList((StarshipTrait) null)));
         assertThrows(IllegalArgumentException.class, () -> GameData.builder().traits(List.of(StarshipTrait.none())));
+        assertThrows(NullPointerException.class, () -> GameData.builder().events(null));
+        assertThrows(NullPointerException.class, () -> GameData.builder().events(Arrays.asList((Event) null)));
+        assertThrows(NullPointerException.class, () -> GameData.builder().assignmentTemplates(null));
+        assertThrows(NullPointerException.class,
+                () -> GameData.builder().assignmentTemplates(Arrays.asList((AssignmentTemplate) null)));
     }
 
     /**
@@ -637,7 +673,7 @@ class GameDataTest {
 
         assertTrue(bundledData.ships().size() > 100);
         assertFalse(bundledData.events().isEmpty());
-        assertFalse(bundledData.assignments().isEmpty());
+        assertFalse(bundledData.assignmentTemplates().isEmpty());
     }
 
     /**
@@ -652,8 +688,8 @@ class GameDataTest {
 
         GameData bundledData = GameData.load(bundledDataDirectory);
 
-        assertTrue(bundledData.assignments().stream()
-                .anyMatch(assignment -> assignment.getName()
+        assertTrue(bundledData.assignmentTemplates().stream()
+                .anyMatch(template -> template.name()
                         .equals("Divert Comet Approaching Trade-Partner’s Planet")));
         assertEquals(
                 StarshipTrait.named("Majority – Minority"),
@@ -683,7 +719,7 @@ class GameDataTest {
 
         GameData legacyData = GameData.load(tempDir);
 
-        assertEquals(assignmentName, legacyData.assignments().iterator().next().getName());
+        assertEquals(assignmentName, legacyData.assignmentTemplates().iterator().next().name());
     }
 
     /**

@@ -17,9 +17,9 @@
 package com.kor.admiralty.ui;
 
 import com.kor.admiralty.Globals;
-import com.kor.admiralty.beans.AdmAssignment;
 import com.kor.admiralty.beans.Assignment;
 import com.kor.admiralty.beans.AssignmentSolution;
+import com.kor.admiralty.beans.AssignmentTemplate;
 import com.kor.admiralty.beans.Event;
 import com.kor.admiralty.beans.RosterCard;
 import com.kor.admiralty.io.GameData;
@@ -57,10 +57,14 @@ public final class AssignmentPanel extends JPanel {
     private static final Consumer<Assignment> NO_ASSIGNMENT_INTENT = ignored -> {
         // Unbound editors intentionally discard control events emitted during disposal.
     };
+    private static final AssignmentOption NO_ASSIGNMENT_OPTION =
+            new AssignmentOption("~~ Select Assignment ~~", null);
+    private static final EventOption NO_EVENT_OPTION =
+            new EventOption("~~ Select Event ~~", null);
     private final JPanel panel_1;
     private final JLabel lblScore;
-    private final JComboBox<AdmAssignment> cbxAssignment;
-    private final JComboBox<Event> cbxEvent;
+    private final JComboBox<AssignmentOption> cbxAssignment;
+    private final JComboBox<EventOption> cbxEvent;
     private final JSlider sliTargetCritChance;
     private final JTabbedPane tabbedPane;
     private final JPanel pnlShips;
@@ -130,7 +134,7 @@ public final class AssignmentPanel extends JPanel {
         gridBagLayout.rowWeights = new double[]{1.0, 1.0, 0.0, 0.0};
         setLayout(gridBagLayout);
 
-        cbxAssignment = new JComboBox<AdmAssignment>();
+        cbxAssignment = new JComboBox<AssignmentOption>();
         AutoCompletion.enable(cbxAssignment);
         Swing.setFont(cbxAssignment, Font.PLAIN, 16);
         GridBagConstraints gbc_cbxAssignment = new GridBagConstraints();
@@ -157,7 +161,7 @@ public final class AssignmentPanel extends JPanel {
         gbl_panel.rowWeights = new double[]{1.0};
         panel.setLayout(gbl_panel);
 
-        cbxEvent = new JComboBox<Event>();
+        cbxEvent = new JComboBox<EventOption>();
         AutoCompletion.enable(cbxEvent);
         GridBagConstraints gbc_cbxEvent = new GridBagConstraints();
         gbc_cbxEvent.anchor = GridBagConstraints.NORTH;
@@ -579,14 +583,14 @@ public final class AssignmentPanel extends JPanel {
     private void initRunTime() {
         lblScore.setVisible(Globals.DEBUG);
 
-        cbxAssignment.addItem(AdmAssignment.ASSIGNMENT_NONE);
-        for (AdmAssignment assignment : gameData.assignments()) {
-            cbxAssignment.addItem(assignment);
+        cbxAssignment.addItem(NO_ASSIGNMENT_OPTION);
+        for (AssignmentTemplate template : gameData.assignmentTemplates()) {
+            cbxAssignment.addItem(new AssignmentOption(template.name(), template));
         }
 
-        cbxEvent.addItem(Event.EVENT_NONE);
+        cbxEvent.addItem(NO_EVENT_OPTION);
         for (Event event : gameData.events()) {
-            cbxEvent.addItem(event);
+            cbxEvent.addItem(new EventOption(event.name(), event));
         }
 
         cbxAssignment.addActionListener(new ActionListener() {
@@ -594,11 +598,13 @@ public final class AssignmentPanel extends JPanel {
                 if (!acceptsAssignmentIntent()) {
                     return;
                 }
-                AdmAssignment selected = (AdmAssignment) cbxAssignment.getSelectedItem();
-                int eng = selected == null ? 0 : selected.getEng();
-                int tac = selected == null ? 0 : selected.getTac();
-                int sci = selected == null ? 0 : selected.getSci();
-                int duration = selected == null ? 0 : selected.getHours() * 60 + selected.getMinutes();
+                AssignmentTemplate selected = cbxAssignment.getSelectedItem() instanceof AssignmentOption option
+                        ? option.template()
+                        : null;
+                int eng = selected == null ? 0 : selected.eng();
+                int tac = selected == null ? 0 : selected.tac();
+                int sci = selected == null ? 0 : selected.sci();
+                int duration = selected == null ? 0 : selected.duration();
                 reportAssignmentIntent(assignment.withRequirements(eng, tac, sci, duration));
             }
         });
@@ -608,11 +614,13 @@ public final class AssignmentPanel extends JPanel {
                 if (!acceptsAssignmentIntent()) {
                     return;
                 }
-                Event selected = (Event) cbxEvent.getSelectedItem();
-                int eng = selected == null ? 0 : selected.getEng();
-                int tac = selected == null ? 0 : selected.getTac();
-                int sci = selected == null ? 0 : selected.getSci();
-                int critRate = selected == null ? 0 : selected.getCritRate();
+                Event selected = cbxEvent.getSelectedItem() instanceof EventOption option
+                        ? option.event()
+                        : null;
+                int eng = selected == null ? 0 : selected.eng();
+                int tac = selected == null ? 0 : selected.tac();
+                int sci = selected == null ? 0 : selected.sci();
+                int critRate = selected == null ? 0 : selected.critRate();
                 reportAssignmentIntent(assignment.withEvent(eng, tac, sci, critRate));
             }
         });
@@ -853,6 +861,30 @@ public final class AssignmentPanel extends JPanel {
         pnlShip1.setShip(null);
         pnlShip2.setShip(null);
         pnlShip3.setShip(null);
+    }
+
+    /**
+     * Private combo-box option wrapping either the unselected placeholder or an
+     * immutable {@link AssignmentTemplate}.
+     */
+    private record AssignmentOption(String label, AssignmentTemplate template) {
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    /**
+     * Private combo-box option wrapping either the unselected placeholder or an
+     * immutable {@link Event}.
+     */
+    private record EventOption(String label, Event event) {
+
+        @Override
+        public String toString() {
+            return label;
+        }
     }
 
 }

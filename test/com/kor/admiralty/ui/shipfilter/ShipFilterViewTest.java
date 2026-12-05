@@ -19,7 +19,6 @@ package com.kor.admiralty.ui.shipfilter;
 import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.RosterCard;
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.*;
@@ -139,9 +138,14 @@ class ShipFilterViewTest {
     @Test
     void rosterTraitsRetainTraitOnlyProjectionAcrossReplacement() throws Exception {
         SwingUtilities.invokeAndWait(() -> {
-            Ship alpha = ship("Alpha", ShipFaction.Universal);
+            Ship alpha = ship(
+                    "Alpha",
+                    ShipFaction.Universal,
+                    Role.Tac,
+                    Tier.Tier6,
+                    Rarity.Epic,
+                    new StarshipTrait("Alpha Trait", "", "Trait details"));
             Ship hidden = ship("No Trait", ShipFaction.Universal);
-            alpha.setTrait(new StarshipTrait("Alpha Trait", "", "Trait details"));
             Admiral admiral = new Admiral(GameData.builder().ships(List.of(alpha, hidden)).build());
             admiral.addReusableShips(List.of(hidden, alpha), com.kor.admiralty.beans.RosterState.ACTIVE);
             List<RosterCard> cards = admiral.getRoster().getReusableCards();
@@ -431,7 +435,28 @@ class ShipFilterViewTest {
      * @return deterministic test Ship
      */
     private static Ship ship(String name, ShipFaction faction, Role role, Tier tier, Rarity rarity) {
-        return new ShipImpl(
+        return ship(name, faction, role, tier, rarity, StarshipTrait.none());
+    }
+
+    /**
+     * Creates one canonical Ship with explicit filter-dimension facts and Starship Trait.
+     *
+     * @param name    canonical Ship name
+     * @param faction faction filter value
+     * @param role    role filter value
+     * @param tier    tier filter value
+     * @param rarity  rarity filter value
+     * @param trait   canonical Starship Trait
+     * @return deterministic test Ship
+     */
+    private static Ship ship(
+            String name,
+            ShipFaction faction,
+            Role role,
+            Tier tier,
+            Rarity rarity,
+            StarshipTrait trait) {
+        return new Ship(
                 faction,
                 tier,
                 rarity,
@@ -441,7 +466,7 @@ class ShipFilterViewTest {
                 20,
                 30,
                 SpecialAbility.none(),
-                StarshipTrait.none());
+                trait);
     }
 
     /**
@@ -962,7 +987,6 @@ class ShipFilterViewTest {
         SwingUtilities.invokeAndWait(() -> {
             Ship alpha = ship("Alpha", ShipFaction.Universal);
             Ship beta = ship("Beta", ShipFaction.Universal);
-            Ship invalid = ship(null, ShipFaction.Universal);
             ShipFilterView<Ship, ShipSortOrder> view = viewsFor(List.of(alpha, beta))
                     .reusableShipSelection(PlayerFaction.Federation, List.of(alpha, beta));
             JList<Ship> list = shipList(view);
@@ -972,7 +996,7 @@ class ShipFilterViewTest {
             list.getModel().addListDataListener(countEvents(events));
 
             assertThrows(NullPointerException.class, () -> view.present(null));
-            assertThrows(NullPointerException.class, () -> view.present(List.of(alpha, invalid)));
+            assertThrows(NullPointerException.class, () -> view.present(java.util.Arrays.asList(alpha, null)));
             assertThrows(NullPointerException.class, () -> view.orderBy(null));
 
             assertEquals(0, events[0]);

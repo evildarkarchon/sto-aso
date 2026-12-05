@@ -9,7 +9,6 @@
 package com.kor.admiralty.ui;
 
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.*;
@@ -48,7 +47,7 @@ class TraitViewerTest {
      * @return canonical test Ship
      */
     private static Ship ship(String name, Tier tier, StarshipTrait trait) {
-        return new ShipImpl(
+        return new Ship(
                 ShipFaction.Federation,
                 tier,
                 Rarity.Epic,

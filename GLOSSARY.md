@@ -7,8 +7,8 @@ A desktop tool that helps a Star Trek Online player pick which of their ships to
 ### Reference data
 
 **GameData**:
-The read-only reference data the app ships with and refreshes from GitHub: ships, renamed ships, starship traits, assignments and events. Loaded once at startup; per-player state does not live here.
-_Avoid_: Datastore, ship database (too narrow — it also holds assignments and events), catalogue
+The read-only reference data the app ships with and refreshes from GitHub: **Ships**, **Renamed Ships**, **Starship Traits**, **Assignment Templates** and **Events**. Loaded once at startup; per-player state does not live here.
+_Avoid_: Datastore, ship database (too narrow — it also holds **Assignment Templates** and **Events**), catalogue
 
 **GameData Refresh**:
 A background attempt to replace the shipped GameData as one coherent set. A successful refresh becomes active on the next application launch. When a refresh reports failure while the application remains running, it does not expose a partial set; interruption by process or machine termination is outside this guarantee.
@@ -43,6 +43,10 @@ _Avoid_: bonus, rule (only half of it), reward (only half of it)
 **Assignment**:
 An Admiralty planning entry with required Eng/Tac/Sci totals, optional **Event** modifiers, a target critical rate, duration, and up to three ship slots.
 _Avoid_: mission, task
+
+**Assignment Template**:
+A named reference definition in **GameData** with rarity, base Eng/Tac/Sci requirements and duration, used to populate a planning **Assignment**.
+_Avoid_: AdmAssignment, mission template, reference assignment
 
 **Event**:
 A time-limited modifier to an **Assignment**'s requirements or critical rate.

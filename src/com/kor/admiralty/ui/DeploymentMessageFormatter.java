@@ -64,17 +64,17 @@ public final class DeploymentMessageFormatter {
             case UNAVAILABLE_CARD:
                 return String.format(
                         "%s is no longer available. Please plan again.",
-                        rejection.getShip().getDisplayName());
+                        rejection.getShip().getName());
             case DUPLICATE_CARD:
                 return String.format(
                         "%s was selected more than once. Please plan again.",
-                        rejection.getShip().getDisplayName());
+                        rejection.getShip().getName());
             case INSUFFICIENT_ONE_TIME_QUANTITY:
                 return String.format(
                         "Only %d of %d requested One-Time %s cards remain. Please plan again.",
                         rejection.getAvailableQuantity(),
                         rejection.getRequestedQuantity(),
-                        rejection.getShip().getDisplayName());
+                        rejection.getShip().getName());
             default:
                 throw new IllegalArgumentException("Unknown deployment rejection: " + rejection.getReason());
         }

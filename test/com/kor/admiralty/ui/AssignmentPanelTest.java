@@ -11,8 +11,12 @@ package com.kor.admiralty.ui;
 import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.Assignment;
 import com.kor.admiralty.beans.AssignmentSolution;
+import com.kor.admiralty.beans.AssignmentTemplate;
+import com.kor.admiralty.beans.Event;
 import com.kor.admiralty.beans.RosterCard;
 import com.kor.admiralty.beans.RosterState;
+import com.kor.admiralty.enums.EventReward;
+import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
@@ -227,7 +231,7 @@ class AssignmentPanelTest {
             assertNotEquals(cleared, projected);
             for (RosterCard card : solution.getRosterCards()) {
                 if (card != null) {
-                    assertTrue(projected.contains(card.getShip().getDisplayName()));
+                    assertTrue(projected.contains(card.getShip().getName()));
                 }
             }
 
@@ -446,6 +450,82 @@ class AssignmentPanelTest {
             editor.numericControls().setAssignmentTac(88);
             assertEquals(List.of(new Assignment(11, 88, 33, 4, 5, 6, 7, 20, 95)), edits);
         });
+    }
+
+    /**
+     * Verifies combo-box placeholders stay at index 0 with the established labels,
+     * selecting a real Assignment Template or Event emits its canonical fields,
+     * and returning to the placeholder emits all-zero requirements or Event modifiers.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void assignmentAndEventComboPlaceholdersAndSelectionsReportCanonicalIntents() throws Exception {
+        AssignmentTemplate template = new AssignmentTemplate(
+                "Chart the B'Tran Cluster", Rarity.Uncommon, 45, 40, 65, 2, 30);
+        Event event = new Event("Ion Storm", -10, 15, -5, 5, EventReward.DilithiumS);
+        GameData gameData = GameData.builder()
+                .assignmentTemplates(List.of(template))
+                .events(List.of(event))
+                .build();
+
+        SwingUtilities.invokeAndWait(() -> {
+            AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
+            List<JComboBox<?>> combos = comboBoxes(editor);
+            assertEquals(2, combos.size());
+            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> eventCombo = combos.get(1);
+
+            assertEquals("~~ Select Assignment ~~", assignmentCombo.getItemAt(0).toString());
+            assertEquals(template.name(), assignmentCombo.getItemAt(1).toString());
+            assertEquals("~~ Select Event ~~", eventCombo.getItemAt(0).toString());
+            assertEquals(event.name(), eventCombo.getItemAt(1).toString());
+
+            List<Assignment> edits = new ArrayList<>();
+            Consumer<Assignment> owner = new Consumer<>() {
+                @Override
+                public void accept(Assignment intended) {
+                    edits.add(intended);
+                    editor.setAssignment(intended, this);
+                }
+            };
+            editor.setAssignment(INITIAL, owner);
+
+            assignmentCombo.setSelectedIndex(1);
+            assertEquals(
+                    new Assignment(45, 40, 65, 4, 5, 6, 7, 20, 150),
+                    edits.getLast());
+
+            eventCombo.setSelectedIndex(1);
+            assertEquals(
+                    new Assignment(45, 40, 65, -10, 15, -5, 5, 20, 150),
+                    edits.getLast());
+
+            assignmentCombo.setSelectedIndex(0);
+            assertEquals(
+                    new Assignment(0, 0, 0, -10, 15, -5, 5, 20, 0),
+                    edits.getLast());
+
+            eventCombo.setSelectedIndex(0);
+            assertEquals(
+                    new Assignment(0, 0, 0, 0, 0, 0, 0, 20, 0),
+                    edits.getLast());
+            assertEquals(4, edits.size());
+        });
+    }
+
+    /** Collects all combo boxes in visual traversal order inside the editor. */
+    private static List<JComboBox<?>> comboBoxes(Container container) {
+        List<JComboBox<?>> combos = new ArrayList<>();
+        for (Component component : container.getComponents()) {
+            if (component instanceof JComboBox<?> combo) {
+                combos.add(combo);
+            }
+            if (component instanceof Container child) {
+                combos.addAll(comboBoxes(child));
+            }
+        }
+        return combos;
     }
 
     /**

@@ -16,10 +16,9 @@
  */
 package com.kor.admiralty.io;
 
-import com.kor.admiralty.beans.AdmAssignment;
+import com.kor.admiralty.beans.AssignmentTemplate;
 import com.kor.admiralty.beans.Event;
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.EventReward;
@@ -94,9 +93,10 @@ final class GameDataIngestion {
         SortedMap<String, Ship> ships = parseShips(shipsFile, shipsCsv, traits);
         SortedMap<String, String> renamed = parseRenamedShips(renamedFile, renamedCsv);
         SortedMap<String, Event> events = parseEvents(eventsFile, eventsCsv);
-        SortedMap<String, AdmAssignment> assignments = parseAssignments(assignmentsFile, assignmentsCsv);
+        SortedMap<String, AssignmentTemplate> assignmentTemplates =
+                parseAssignmentTemplates(assignmentsFile, assignmentsCsv);
 
-        return new LoadedGameData(ships, renamed, events, assignments);
+        return new LoadedGameData(ships, renamed, events, assignmentTemplates);
     }
 
     /**
@@ -182,7 +182,7 @@ final class GameDataIngestion {
             int sci = parseNonNegativeInt(record.get("Sci"), "Sci");
             SpecialAbility ability = SpecialAbility.parse(record.get("Bonus"));
             StarshipTrait trait = resolveStarshipTrait(StarshipTrait.named(record.get("Trait")), traits);
-            Ship ship = new ShipImpl(faction, tier, rarity, role, name, eng, tac, sci, ability, trait);
+            Ship ship = new Ship(faction, tier, rarity, role, name, eng, tac, sci, ability, trait);
             putUnique(ships, normalizeKey(ship.getName()), ship, "Ship");
         });
         return ships;
@@ -227,39 +227,39 @@ final class GameDataIngestion {
             int critRate = Integer.parseInt(record.get("Crit").trim());
             EventReward reward = EventReward.valueOf(record.get("Reward").trim());
             Event event = new Event(name, eng, tac, sci, critRate, reward);
-            putUnique(events, normalizeKey(event.getName()), event, "Event");
+            putUnique(events, normalizeKey(event.name()), event, "Event");
         });
         return events;
     }
 
     /**
-     * Parses {@code assignments.csv}, normalizing en-dashes in Assignment names
-     * and rejecting invalid Rarity or negative stats and durations.
+     * Parses {@code assignments.csv}, normalizing en-dashes in Assignment Template
+     * names and rejecting invalid Rarity or negative stats and durations.
      *
      * @param file       path to {@code assignments.csv} for failure attribution
      * @param csvContent decoded CSV text
-     * @return Assignments keyed by case-folded Assignment name
+     * @return Assignment Templates keyed by case-folded template name
      * @throws GameDataLoadException if parsing or validation fails
      */
-    private static SortedMap<String, AdmAssignment> parseAssignments(Path file, String csvContent)
+    private static SortedMap<String, AssignmentTemplate> parseAssignmentTemplates(Path file, String csvContent)
             throws GameDataLoadException {
-        SortedMap<String, AdmAssignment> assignments = new TreeMap<String, AdmAssignment>();
-        parseCsv(file, csvContent, ASSIGNMENT_HEADERS, assignments, record -> {
+        SortedMap<String, AssignmentTemplate> assignmentTemplates = new TreeMap<String, AssignmentTemplate>();
+        parseCsv(file, csvContent, ASSIGNMENT_HEADERS, assignmentTemplates, record -> {
             // Normalize en-dashes potentially introduced by spreadsheet exports.
             String name = requireNonBlank(record.get("Assignment").replace('–', '-'), "Assignment");
             Rarity rarity = Rarity.valueOf(record.get("Rarity").trim());
             if (rarity == Rarity.None) {
-                throw new IllegalArgumentException("Assignment Rarity must not be None");
+                throw new IllegalArgumentException("Assignment Template Rarity must not be None");
             }
             int eng = parseNonNegativeInt(record.get("Eng"), "Eng");
             int tac = parseNonNegativeInt(record.get("Tac"), "Tac");
             int sci = parseNonNegativeInt(record.get("Sci"), "Sci");
             int hours = parseNonNegativeInt(record.get("Hours"), "Hours");
             int minutes = parseNonNegativeInt(record.get("Minutes"), "Minutes");
-            AdmAssignment assignment = new AdmAssignment(name, rarity, eng, tac, sci, hours, minutes);
-            putUnique(assignments, normalizeKey(assignment.getName()), assignment, "Assignment");
+            AssignmentTemplate template = new AssignmentTemplate(name, rarity, eng, tac, sci, hours, minutes);
+            putUnique(assignmentTemplates, normalizeKey(template.name()), template, "Assignment Template");
         });
-        return assignments;
+        return assignmentTemplates;
     }
 
     /**
@@ -387,6 +387,6 @@ final class GameDataIngestion {
             SortedMap<String, Ship> ships,
             SortedMap<String, String> renamedShips,
             SortedMap<String, Event> events,
-            SortedMap<String, AdmAssignment> assignments) {
+            SortedMap<String, AssignmentTemplate> assignmentTemplates) {
     }
 }

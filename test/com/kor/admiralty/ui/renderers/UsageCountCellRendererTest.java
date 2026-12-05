@@ -19,9 +19,9 @@ package com.kor.admiralty.ui.renderers;
 import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.Admirals;
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.ShipUsageRow;
 import com.kor.admiralty.beans.SpecialAbility;
+import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
@@ -55,7 +55,7 @@ class UsageCountCellRendererTest {
      */
     @Test
     void rendererConsumesImmutableUsageRowState() {
-        Ship ship = new ShipImpl(
+        Ship ship = new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
                 Rarity.Epic,
@@ -65,7 +65,7 @@ class UsageCountCellRendererTest {
                 40,
                 30,
                 SpecialAbility.none(),
-                "");
+                StarshipTrait.none());
         ShipUsageRow row = new ShipUsageRow(ship, 12_345, false, false);
         try (ShipArtwork artwork = ShipArtworkTestFixture.offline(directory, List.of(ship))) {
             UsageCountCellRenderer renderer = new UsageCountCellRenderer(artwork);
@@ -83,7 +83,7 @@ class UsageCountCellRendererTest {
      */
     @Test
     void oneTimeOnlyUsageRowDisplaysGenericArtwork() {
-        Ship ship = new ShipImpl(
+        Ship ship = new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
                 Rarity.Epic,
@@ -93,7 +93,7 @@ class UsageCountCellRendererTest {
                 40,
                 30,
                 SpecialAbility.none(),
-                "");
+                StarshipTrait.none());
         GameData gameData = GameData.builder().ships(List.of(ship)).build();
         Admirals admirals = new Admirals(gameData);
         Admiral admiral = admirals.getAdmirals().getFirst();

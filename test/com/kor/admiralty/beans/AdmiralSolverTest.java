@@ -74,7 +74,7 @@ class AdmiralSolverTest {
      * Creates representative canonical Ship facts for Solver tests.
      *
      * @param name canonical Ship name
-     * @return a mutable Ship suitable for builder-created GameData
+     * @return a Ship suitable for builder-created GameData
      */
     private static Ship ship(String name) {
         return ship(name, 10, 10, 10);
@@ -87,10 +87,10 @@ class AdmiralSolverTest {
      * @param eng  engineering statistic
      * @param tac  tactical statistic
      * @param sci  science statistic
-     * @return a mutable Ship suitable for builder-created GameData
+     * @return a Ship suitable for builder-created GameData
      */
     private static Ship ship(String name, int eng, int tac, int sci) {
-        return new ShipImpl(
+        return new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
                 Rarity.Common,
@@ -100,7 +100,7 @@ class AdmiralSolverTest {
                 tac,
                 sci,
                 SpecialAbility.none(),
-                "");
+                StarshipTrait.none());
     }
 
     /**

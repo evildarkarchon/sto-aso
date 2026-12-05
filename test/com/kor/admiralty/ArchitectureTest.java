@@ -1342,6 +1342,119 @@ class ArchitectureTest {
     }
 
     /**
+     * Keeps Ship a public final immutable domain class without Cloneable,
+     * setters, UI imports, or retired compatibility methods.
+     *
+     * @throws IOException if the Ship source cannot be scanned
+     */
+    @Test
+    void shipRemainsAFinalImmutableDomainClassWithoutSettersOrRetiredMethods() throws IOException {
+        Class<?> ship = com.kor.admiralty.beans.Ship.class;
+        Path shipSource = Path.of("src", "com", "kor", "admiralty", "beans", "Ship.java");
+        List<String> setterMethods = Arrays.stream(ship.getDeclaredMethods())
+                .map(method -> method.getName())
+                .filter(name -> name.startsWith("set"))
+                .sorted()
+                .toList();
+        Set<String> retiredMethods = Set.of("getDisplayName", "nullShip", "withTrait");
+        List<String> declaredRetiredMethods = Arrays.stream(ship.getDeclaredMethods())
+                .map(method -> method.getName())
+                .filter(retiredMethods::contains)
+                .sorted()
+                .toList();
+
+        assertAll(
+                () -> assertTrue(Modifier.isPublic(ship.getModifiers()),
+                        "Ship must remain public"),
+                () -> assertTrue(Modifier.isFinal(ship.getModifiers()),
+                        "Ship must remain final"),
+                () -> assertFalse(ship.isInterface(),
+                        "Ship must be a concrete class rather than an interface"),
+                () -> assertFalse(Cloneable.class.isAssignableFrom(ship),
+                        "Ship must not implement Cloneable"),
+                () -> assertNoImport(shipSource, "com.kor.admiralty.ui"),
+                () -> assertNoImport(shipSource, "javax.swing"),
+                () -> assertNoImport(shipSource, "java.awt"),
+                () -> assertEquals(List.of(), setterMethods,
+                        "Ship must not declare set* mutator methods"),
+                () -> assertEquals(List.of(), declaredRetiredMethods,
+                        "Ship must not declare getDisplayName, nullShip, or withTrait"));
+    }
+
+    /**
+     * Keeps AssignmentTemplate and Event public final domain records without UI
+     * imports or retired sentinel constants.
+     *
+     * @throws IOException if the record sources cannot be scanned
+     */
+    @Test
+    void assignmentTemplateAndEventRemainImmutableDomainRecordsWithoutSentinels() throws IOException {
+        Class<?> template = com.kor.admiralty.beans.AssignmentTemplate.class;
+        Class<?> event = com.kor.admiralty.beans.Event.class;
+        Path beansRoot = Path.of("src", "com", "kor", "admiralty", "beans");
+        Path templateSource = beansRoot.resolve("AssignmentTemplate.java");
+        Path eventSource = beansRoot.resolve("Event.java");
+        List<String> templateSentinelFields = Arrays.stream(template.getDeclaredFields())
+                .map(field -> field.getName())
+                .filter("ASSIGNMENT_NONE"::equals)
+                .toList();
+        List<String> eventSentinelFields = Arrays.stream(event.getDeclaredFields())
+                .map(field -> field.getName())
+                .filter("EVENT_NONE"::equals)
+                .toList();
+
+        assertAll(
+                () -> assertTrue(Modifier.isPublic(template.getModifiers()),
+                        "AssignmentTemplate must remain public"),
+                () -> assertTrue(Modifier.isFinal(template.getModifiers()),
+                        "AssignmentTemplate must remain final"),
+                () -> assertTrue(template.isRecord(),
+                        "AssignmentTemplate must remain a record"),
+                () -> assertNoImport(templateSource, "com.kor.admiralty.ui"),
+                () -> assertNoImport(templateSource, "javax.swing"),
+                () -> assertNoImport(templateSource, "java.awt"),
+                () -> assertEquals(List.of(), templateSentinelFields,
+                        "AssignmentTemplate must not declare ASSIGNMENT_NONE"),
+                () -> assertTrue(Modifier.isPublic(event.getModifiers()),
+                        "Event must remain public"),
+                () -> assertTrue(Modifier.isFinal(event.getModifiers()),
+                        "Event must remain final"),
+                () -> assertTrue(event.isRecord(),
+                        "Event must remain a record"),
+                () -> assertNoImport(eventSource, "com.kor.admiralty.ui"),
+                () -> assertNoImport(eventSource, "javax.swing"),
+                () -> assertNoImport(eventSource, "java.awt"),
+                () -> assertEquals(List.of(), eventSentinelFields,
+                        "Event must not declare EVENT_NONE"));
+    }
+
+    /**
+     * Verifies retired reference-model types ShipImpl, ShipComparator, and
+     * AdmAssignment remain deleted as files and type declarations anywhere in
+     * production sources.
+     *
+     * @throws IOException if production sources cannot be scanned
+     */
+    @Test
+    void retiredReferenceModelTypesRemainAbsent() throws IOException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
+        for (String retired : List.of("ShipImpl", "ShipComparator", "AdmAssignment")) {
+            long matchingFiles = productionSources.stream()
+                    .filter(path -> path.getFileName().toString().equals(retired + ".java"))
+                    .count();
+            long declaringSources = countSourcesDeclaringType(productionSources, retired);
+            assertAll(
+                    () -> assertFalse(Files.exists(sourceRoot.resolve("beans/" + retired + ".java")),
+                            () -> "Retired reference-model source must remain deleted: " + retired),
+                    () -> assertEquals(0L, matchingFiles,
+                            () -> "Retired reference-model file must not return anywhere: " + retired),
+                    () -> assertEquals(0L, declaringSources,
+                            () -> "Retired reference-model type must not return: " + retired));
+        }
+    }
+
+    /**
      * Verifies retired GameData and digest filename constants remain absent
      * from Globals so io remains the sole owner of reference-data filenames.
      */

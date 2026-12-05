@@ -121,8 +121,8 @@ class StarshipTraitTest {
     }
 
     @Test
-    void shipImplEnforcesNonNullStarshipTraitAndDelegatesHasTrait() {
-        assertThrows(NullPointerException.class, () -> new ShipImpl(
+    void shipEnforcesNonNullStarshipTraitAndDelegatesHasTrait() {
+        assertThrows(NullPointerException.class, () -> new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
                 Rarity.Epic,
@@ -132,9 +132,9 @@ class StarshipTraitTest {
                 50,
                 50,
                 SpecialAbility.none(),
-                (StarshipTrait) null));
+                null));
 
-        ShipImpl ship = new ShipImpl(
+        Ship withoutTrait = new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
                 Rarity.Epic,
@@ -146,16 +146,25 @@ class StarshipTraitTest {
                 SpecialAbility.none(),
                 StarshipTrait.none());
 
-        assertSame(StarshipTrait.none(), ship.getTrait());
-        assertFalse(ship.hasTrait());
-        assertThrows(NullPointerException.class, () -> ship.setTrait(null));
+        assertSame(StarshipTrait.none(), withoutTrait.getTrait());
+        assertFalse(withoutTrait.hasTrait());
 
         StarshipTrait resolved = new StarshipTrait("Emergency Weapon Cycle", "", "Fires faster.");
-        ship.setTrait(resolved);
-        assertEquals(resolved, ship.getTrait());
-        assertTrue(ship.hasTrait());
+        Ship withResolvedTrait = new Ship(
+                ShipFaction.Federation,
+                Tier.Tier6,
+                Rarity.Epic,
+                Role.Eng,
+                "U.S.S. Enterprise",
+                50,
+                50,
+                50,
+                SpecialAbility.none(),
+                resolved);
+        assertEquals(resolved, withResolvedTrait.getTrait());
+        assertTrue(withResolvedTrait.hasTrait());
 
-        ShipImpl transitional = new ShipImpl(
+        Ship withNamedTrait = new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
                 Rarity.Epic,
@@ -165,8 +174,8 @@ class StarshipTraitTest {
                 50,
                 50,
                 SpecialAbility.none(),
-                "  Withering Barrage  ");
-        assertEquals(StarshipTrait.named("Withering Barrage"), transitional.getTrait());
-        assertTrue(transitional.hasTrait());
+                StarshipTrait.named("  Withering Barrage  "));
+        assertEquals(StarshipTrait.named("Withering Barrage"), withNamedTrait.getTrait());
+        assertTrue(withNamedTrait.hasTrait());
     }
 }

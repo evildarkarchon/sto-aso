@@ -10,8 +10,8 @@ package com.kor.admiralty.ui;
 
 import com.kor.admiralty.AppBootstrap;
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.SpecialAbility;
+import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
 import com.kor.admiralty.enums.ShipFaction;
@@ -163,8 +163,8 @@ class ShipFilterDiagnosticTest {
      * @return canonical Ship with fixed remaining dimensions
      */
     private static Ship ship(String name, Tier tier) {
-        return new ShipImpl(ShipFaction.Federation, tier, Rarity.Common, Role.Eng,
-                name, 10, 20, 30, SpecialAbility.none(), "");
+        return new Ship(ShipFaction.Federation, tier, Rarity.Common, Role.Eng,
+                name, 10, 20, 30, SpecialAbility.none(), StarshipTrait.none());
     }
 
     /**

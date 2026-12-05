@@ -5,8 +5,8 @@
 package com.kor.admiralty.ui.artwork;
 
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.SpecialAbility;
+import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
 import org.junit.jupiter.api.Test;
@@ -161,8 +161,8 @@ class ShipArtworkAcquisitionTest {
 
     /** Constructs canonical fixture facts with no bundled specific source. */
     private static Ship ship(String name) {
-        return new ShipImpl(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
-                name, 0, 0, 0, SpecialAbility.none(), "");
+        return new Ship(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
+                name, 0, 0, 0, SpecialAbility.none(), StarshipTrait.none());
     }
 
     private static java.io.InputStream resource(String name) {

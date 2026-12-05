@@ -79,10 +79,10 @@ class AdmiralRosterTest {
      * Creates representative canonical Ship facts for Roster tests.
      *
      * @param name canonical Ship name
-     * @return a mutable Ship suitable for builder-created GameData
+     * @return a Ship suitable for builder-created GameData
      */
     private static Ship ship(String name) {
-        return new ShipImpl(
+        return new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
                 Rarity.Common,
@@ -92,7 +92,7 @@ class AdmiralRosterTest {
                 10,
                 10,
                 SpecialAbility.none(),
-                "");
+                StarshipTrait.none());
     }
 
     /**

@@ -5,8 +5,8 @@
 package com.kor.admiralty.ui.resources;
 
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.SpecialAbility;
+import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
 import com.kor.admiralty.enums.ShipFaction;
@@ -170,8 +170,8 @@ public final class ShipArtworkBaseline {
 
     /** Creates one distinct canonical Ship for a baseline tile or bundled lookup. */
     private static Ship ship(String name, ShipFaction faction, Role role, Rarity rarity) {
-        return new ShipImpl(faction, Tier.Tier6, rarity, role, name, 0, 0, 0,
-                SpecialAbility.none(), "");
+        return new Ship(faction, Tier.Tier6, rarity, role, name, 0, 0, 0,
+                SpecialAbility.none(), StarshipTrait.none());
     }
 
     /** Gets a defensive image copy from the stable read-only handle. */

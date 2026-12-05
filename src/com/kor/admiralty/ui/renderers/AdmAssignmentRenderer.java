@@ -16,14 +16,14 @@
  *******************************************************************************/
 package com.kor.admiralty.ui.renderers;
 
-import com.kor.admiralty.beans.AdmAssignment;
+import com.kor.admiralty.beans.AssignmentTemplate;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
 import java.awt.*;
 import java.io.Serial;
 
-public class AdmAssignmentRenderer extends JLabel implements ListCellRenderer<AdmAssignment> {
+public class AdmAssignmentRenderer extends JLabel implements ListCellRenderer<AssignmentTemplate> {
 
     @Serial
     private static final long serialVersionUID = -7305800513394805960L;
@@ -42,7 +42,7 @@ public class AdmAssignmentRenderer extends JLabel implements ListCellRenderer<Ad
     }
 
     @Override
-    public Component getListCellRendererComponent(JList<? extends AdmAssignment> list, AdmAssignment assignment,
+    public Component getListCellRendererComponent(JList<? extends AssignmentTemplate> list, AssignmentTemplate assignment,
                                                   int index, boolean isSelected, boolean cellHasFocus) {
         if (isSelected) {
             setBackground(list.getSelectionBackground());
@@ -51,14 +51,14 @@ public class AdmAssignmentRenderer extends JLabel implements ListCellRenderer<Ad
             setBackground(list.getBackground());
             setForeground(list.getForeground());
         }
-        String text = assignment.getName();
+        String text = assignment.name();
         if (maxLength > 0 && text.length() > maxLength) {
             int idx = text.lastIndexOf(' ', maxLength);
             text = text.substring(0, idx) + "...";
         }
         setText("<html><p style='word-wrap: break-word; width:" + list.getWidth() + "'>" + text + "</p></html>");
-        // setForeground(assignment.getRarity().getColor());
-        // setText(String.format(html, assignment.getName()));
+        // setForeground(assignment.rarity().getColor());
+        // setText(String.format(html, assignment.name()));
         return this;
     }
 

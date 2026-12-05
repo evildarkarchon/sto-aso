@@ -8,8 +8,8 @@ import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.RosterCard;
 import com.kor.admiralty.beans.RosterState;
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.SpecialAbility;
+import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
 import com.kor.admiralty.enums.ShipFaction;
@@ -45,9 +45,9 @@ class ShipRendererArtworkTest {
      */
     @Test
     void shipCardsChooseNamedPresentationFromCanonicalRosterState() throws Exception {
-        Ship ship = new ShipImpl(ShipFaction.Federation, Tier.Tier6, Rarity.Epic,
+        Ship ship = new Ship(ShipFaction.Federation, Tier.Tier6, Rarity.Epic,
                 Role.Eng, "Renderer Artwork Probe", 10, 20, 30,
-                SpecialAbility.none(), "");
+                SpecialAbility.none(), StarshipTrait.none());
         GameData data = GameData.builder().ships(List.of(ship)).build();
         Admiral admiral = new Admiral(data);
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
@@ -75,7 +75,7 @@ class ShipRendererArtworkTest {
 
                 renderer.setRosterCard(reusable);
                 assertSame(artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC), icon(renderer));
-                assertTrue(labels(renderer).contains(ship.getDisplayName()));
+                assertTrue(labels(renderer).contains(ship.getName()));
                 assertEquals(List.of(ship.getIconName()), requests);
             });
         }

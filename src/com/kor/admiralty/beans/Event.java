@@ -1,5 +1,5 @@
 /*******************************************************************************
- * Copyright (C) 2015, 2019 Dave Kor
+ * Copyright (C) 2015, 2026 Dave Kor
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -18,72 +18,35 @@ package com.kor.admiralty.beans;
 
 import com.kor.admiralty.enums.EventReward;
 
-public class Event {
+import java.util.Objects;
 
-    public static final Event EVENT_NONE = new Event("~~ Select Event ~~", 0, 0, 0, 0, EventReward.None);
+/**
+ * Immutable reference-data Event describing stat modifiers, critical rating
+ * modifier, and Event reward.
+ *
+ * @param name     trimmed non-blank Event name
+ * @param eng      Engineering modifier (may be negative, zero, or positive)
+ * @param tac      Tactical modifier (may be negative, zero, or positive)
+ * @param sci      Science modifier (may be negative, zero, or positive)
+ * @param critRate critical rating modifier (may be negative, zero, or positive)
+ * @param reward   Event reward classification; must not be {@code null}
+ */
+public record Event(String name, int eng, int tac, int sci, int critRate, EventReward reward) {
 
-    protected String name;
-    protected int eng;
-    protected int tac;
-    protected int sci;
-    protected int critRate;
-    protected EventReward reward;
-
-    public Event(String name, int eng, int tac, int sci, int critRate, EventReward reward) {
-        this.name = name;
-        this.eng = eng;
-        this.tac = tac;
-        this.sci = sci;
-        this.critRate = critRate;
-        this.reward = reward;
-    }
-
-    public String getName() {
-        return name;
-    }
-
-    public void setName(String name) {
-        this.name = name;
-    }
-
-    public int getEng() {
-        return eng;
-    }
-
-    public void setEng(int eng) {
-        this.eng = eng;
-    }
-
-    public int getTac() {
-        return tac;
-    }
-
-    public void setTac(int tac) {
-        this.tac = tac;
-    }
-
-    public int getSci() {
-        return sci;
-    }
-
-    public void setSci(int sci) {
-        this.sci = sci;
-    }
-
-    public int getCritRate() {
-        return critRate;
-    }
-
-    public void setCritRate(int critRate) {
-        this.critRate = critRate;
-    }
-
-    public EventReward getReward() {
-        return reward;
-    }
-
-    public void setReward(EventReward reward) {
-        this.reward = reward;
+    /**
+     * Validates non-null fields and trims {@code name}, rejecting blank names
+     * while preserving signed modifiers and {@link EventReward#None}.
+     *
+     * @throws NullPointerException     if {@code name} or {@code reward} is {@code null}
+     * @throws IllegalArgumentException if {@code name} is blank
+     */
+    public Event {
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(reward, "reward");
+        name = name.trim();
+        if (name.isEmpty()) {
+            throw new IllegalArgumentException("Event name must not be blank");
+        }
     }
 
     @Override

@@ -167,22 +167,24 @@ class AdmiralPanelTest {
     }
 
     /**
-     * Finds a combo box containing one exact GameData entry.
+     * Selects the combo-box option whose rendered label matches one supplied
+     * GameData entry name.
      *
-     * @param root         Assignment editor subtree
-     * @param expectedItem supplied reference-data entry
-     * @return combo box exposing the entry
-     * @throws AssertionError if no combo contains the entry
+     * @param root          Assignment editor subtree
+     * @param expectedLabel display label of the option to select
+     * @throws AssertionError if no combo contains the label
      */
-    private static JComboBox<?> comboContaining(Container root, Object expectedItem) {
+    private static void selectComboLabel(Container root, String expectedLabel) {
         for (JComboBox<?> combo : components(root, JComboBox.class)) {
             for (int index = 0; index < combo.getItemCount(); index++) {
-                if (combo.getItemAt(index) == expectedItem) {
-                    return combo;
+                Object item = combo.getItemAt(index);
+                if (item != null && expectedLabel.equals(item.toString())) {
+                    combo.setSelectedIndex(index);
+                    return;
                 }
             }
         }
-        throw new AssertionError("No combo contains supplied GameData entry: " + expectedItem);
+        throw new AssertionError("No combo contains supplied GameData entry: " + expectedLabel);
     }
 
     /**
@@ -276,10 +278,10 @@ class AdmiralPanelTest {
      * Creates canonical test Ship facts.
      *
      * @param name canonical Ship name
-     * @return mutable Ship fixture for GameData construction
+     * @return Ship fixture for GameData construction
      */
     private static Ship ship(String name) {
-        return new ShipImpl(
+        return new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
                 Rarity.Epic,
@@ -289,7 +291,7 @@ class AdmiralPanelTest {
                 20,
                 30,
                 SpecialAbility.none(),
-                "");
+                StarshipTrait.none());
     }
 
     /**
@@ -414,7 +416,7 @@ class AdmiralPanelTest {
         AssignmentSelectionPanel assignmentPanel = child(panel, AssignmentSelectionPanel.class);
 
         SwingUtilities.invokeAndWait(() -> buttonWithDescription(assignmentPanel, DescPlanAssignments).doClick());
-        assertTrue(hasLabel(assignmentPanel.pnlAssignments[0], firstShip.getDisplayName()));
+        assertTrue(hasLabel(assignmentPanel.pnlAssignments[0], firstShip.getName()));
         SwingUtilities.invokeAndWait(() -> second.moveReusableCards(
                 second.getRoster().getActiveCards(),
                 RosterState.MAINTENANCE));
@@ -424,7 +426,7 @@ class AdmiralPanelTest {
                 rosterList(rosterPanel, 0).getModel().getElementAt(0));
         assertAll(
                 () -> assertSame(first.getRoster().getActiveCards().getFirst(), renderedCard),
-                () -> assertTrue(hasLabel(assignmentPanel.pnlAssignments[0], firstShip.getDisplayName())),
+                () -> assertTrue(hasLabel(assignmentPanel.pnlAssignments[0], firstShip.getName())),
                 () -> assertThrows(NoSuchMethodException.class, () -> AdmiralPanel.class.getMethod("getAdmiral")),
                 () -> assertThrows(
                         NoSuchMethodException.class,
@@ -590,7 +592,7 @@ class AdmiralPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             buttonWithDescription(assignments, DescPlanAssignments).doClick();
             assertFalse(assignments.solutions.isEmpty());
-            assertTrue(hasLabel(editor, plannedShip.getDisplayName()));
+            assertTrue(hasLabel(editor, plannedShip.getName()));
             engineering.addPropertyChangeListener("enabled", event -> {
                 if (Boolean.FALSE.equals(event.getNewValue())) {
                     disableEvents.incrementAndGet();
@@ -609,7 +611,7 @@ class AdmiralPanelTest {
             root.dispose();
             assertEquals(1, disableEvents.get());
             assertFalse(engineering.isEnabled());
-            assertFalse(hasLabel(editor, plannedShip.getDisplayName()));
+            assertFalse(hasLabel(editor, plannedShip.getName()));
             for (AssignmentPanel retainedEditor : assignments.pnlAssignments) {
                 assertFalse(retainedEditor.hasAssignment());
             }
@@ -630,7 +632,7 @@ class AdmiralPanelTest {
      */
     @Test
     void oneCommittedRosterChangeProjectsOneCoherentViewAcrossAllChildren() throws Exception {
-        Ship traitShip = new ShipImpl(
+        Ship traitShip = new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
                 Rarity.Epic,
@@ -640,7 +642,7 @@ class AdmiralPanelTest {
                 20,
                 30,
                 SpecialAbility.none(),
-                "Coherent Starship Trait");
+                StarshipTrait.named("Coherent Starship Trait"));
         Ship oneTimeShip = ship("Coherent One-Time Ship");
         GameData gameData = GameData.builder().ships(List.of(traitShip, oneTimeShip)).build();
         Admiral admiral = new Admiral(gameData);
@@ -758,7 +760,7 @@ class AdmiralPanelTest {
      */
     @Test
     void independentWorkspacesCannotCrossContaminateAdmiralState() throws Exception {
-        Ship firstShip = new ShipImpl(
+        Ship firstShip = new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
                 Rarity.Epic,
@@ -768,8 +770,8 @@ class AdmiralPanelTest {
                 20,
                 10,
                 SpecialAbility.none(),
-                "First Isolated Trait");
-        Ship secondShip = new ShipImpl(
+                StarshipTrait.named("First Isolated Trait"));
+        Ship secondShip = new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
                 Rarity.Epic,
@@ -779,7 +781,7 @@ class AdmiralPanelTest {
                 20,
                 30,
                 SpecialAbility.none(),
-                "Second Isolated Trait");
+                StarshipTrait.named("Second Isolated Trait"));
         GameData gameData = GameData.builder().ships(List.of(firstShip, secondShip)).build();
         Admiral first = new Admiral(gameData);
         Admiral second = new Admiral(gameData);
@@ -821,10 +823,10 @@ class AdmiralPanelTest {
             assertAll(
                     () -> assertEquals(99, first.getAssignment(0).requiredEng()),
                     () -> assertEquals(10, second.getAssignment(0).requiredEng()),
-                    () -> assertTrue(hasLabel(firstAssignments.pnlAssignments[0], firstShip.getDisplayName())),
-                    () -> assertFalse(hasLabel(firstAssignments.pnlAssignments[0], secondShip.getDisplayName())),
-                    () -> assertTrue(hasLabel(secondAssignments.pnlAssignments[0], secondShip.getDisplayName())),
-                    () -> assertFalse(hasLabel(secondAssignments.pnlAssignments[0], firstShip.getDisplayName())));
+                    () -> assertTrue(hasLabel(firstAssignments.pnlAssignments[0], firstShip.getName())),
+                    () -> assertFalse(hasLabel(firstAssignments.pnlAssignments[0], secondShip.getName())),
+                    () -> assertTrue(hasLabel(secondAssignments.pnlAssignments[0], secondShip.getName())),
+                    () -> assertFalse(hasLabel(secondAssignments.pnlAssignments[0], firstShip.getName())));
 
             first.removeReusableCards(List.of(firstCard));
 
@@ -835,9 +837,9 @@ class AdmiralPanelTest {
                     () -> assertEquals(0, rosterList(firstTraits, 0).getModel().getSize()),
                     () -> assertEquals(1, rosterList(secondTraits, 0).getModel().getSize()),
                     () -> assertSame(secondCard, rosterList(secondTraits, 0).getModel().getElementAt(0)),
-                    () -> assertTrue(hasLabel(firstAssignments.pnlAssignments[0], firstShip.getDisplayName())),
-                    () -> assertTrue(hasLabel(secondAssignments.pnlAssignments[0], secondShip.getDisplayName())),
-                    () -> assertFalse(hasLabel(secondAssignments.pnlAssignments[0], firstShip.getDisplayName())));
+                    () -> assertTrue(hasLabel(firstAssignments.pnlAssignments[0], firstShip.getName())),
+                    () -> assertTrue(hasLabel(secondAssignments.pnlAssignments[0], secondShip.getName())),
+                    () -> assertFalse(hasLabel(secondAssignments.pnlAssignments[0], firstShip.getName())));
         });
     }
 
@@ -892,7 +894,7 @@ class AdmiralPanelTest {
      */
     @Test
     void rosterCardsUseTheSuppliedShipArtworkWithoutApplicationState() throws Exception {
-        Ship ship = new ShipImpl(
+        Ship ship = new Ship(
                 ShipFaction.Romulan,
                 Tier.Tier6,
                 Rarity.UltraRare,
@@ -902,7 +904,7 @@ class AdmiralPanelTest {
                 20,
                 30,
                 SpecialAbility.none(),
-                "<html>Explicit Trait</html>");
+                StarshipTrait.named("<html>Explicit Trait</html>"));
         GameData gameData = GameData.builder().ships(List.of(ship)).build();
         Admiral admiral = new Admiral(gameData);
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
@@ -932,7 +934,7 @@ class AdmiralPanelTest {
                             primaryShipIcon(oneTimeCard)),
                     () -> assertSame(artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC),
                             primaryShipIcon(traitCard)),
-                    () -> assertTrue(hasLabel(reusableCard, ship.getDisplayName())),
+                    () -> assertTrue(hasLabel(reusableCard, ship.getName())),
                     () -> assertTrue(hasLabel(oneTimeCard, "(1x) " + ship.getName())));
         });
     }
@@ -946,9 +948,9 @@ class AdmiralPanelTest {
      */
     @Test
     void liveArtworkCompletionLeavesWorkspaceStateAndOneTimePresentationUntouched() throws Exception {
-        Ship ship = new ShipImpl(ShipFaction.Federation, Tier.Tier6, Rarity.Epic,
+        Ship ship = new Ship(ShipFaction.Federation, Tier.Tier6, Rarity.Epic,
                 Role.Tac, "Live Workspace Artwork Ship", 10, 20, 30,
-                SpecialAbility.none(), "Live Workspace Trait");
+                SpecialAbility.none(), StarshipTrait.named("Live Workspace Trait"));
         GameData gameData = GameData.builder().ships(List.of(ship)).build();
         Admiral admiral = new Admiral(gameData);
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
@@ -1070,7 +1072,7 @@ class AdmiralPanelTest {
     void assignmentInteractionsUseTheSuppliedGameDataAndPreserveManualEntry() throws Exception {
         GameData gameData = GameData.load(Path.of("test", "resources", "gamedata"));
         Admiral admiral = new Admiral(gameData);
-        AdmAssignment assignmentChoice = gameData.assignments().iterator().next();
+        AssignmentTemplate assignmentChoice = gameData.assignmentTemplates().iterator().next();
         Event eventChoice = gameData.events().iterator().next();
 
         AtomicReference<AdmiralPanel> panelReference = new AtomicReference<AdmiralPanel>();
@@ -1088,11 +1090,11 @@ class AdmiralPanelTest {
         });
 
         SwingUtilities.invokeAndWait(() -> {
-            comboContaining(firstAssignment, assignmentChoice).setSelectedItem(assignmentChoice);
+            selectComboLabel(firstAssignment, assignmentChoice.name());
             assertEquals(1, assignmentEvents.size(),
                     "Selecting a multi-field Assignment must fire exactly one PROP_ASSIGNMENTS event");
 
-            comboContaining(firstAssignment, eventChoice).setSelectedItem(eventChoice);
+            selectComboLabel(firstAssignment, eventChoice.name());
             assertEquals(2, assignmentEvents.size(),
                     "Selecting a multi-field Event must fire exactly one PROP_ASSIGNMENTS event");
 
@@ -1112,15 +1114,15 @@ class AdmiralPanelTest {
 
         assertAll(
                 () -> assertEquals(77, admiral.getAssignment(0).requiredEng()),
-                () -> assertEquals(assignmentChoice.getTac(), admiral.getAssignment(0).requiredTac()),
-                () -> assertEquals(assignmentChoice.getSci(), admiral.getAssignment(0).requiredSci()),
+                () -> assertEquals(assignmentChoice.tac(), admiral.getAssignment(0).requiredTac()),
+                () -> assertEquals(assignmentChoice.sci(), admiral.getAssignment(0).requiredSci()),
                 () -> assertEquals(
-                        assignmentChoice.getHours() * 60 + assignmentChoice.getMinutes(),
+                        assignmentChoice.duration(),
                         admiral.getAssignment(0).duration()),
-                () -> assertEquals(eventChoice.getEng(), admiral.getAssignment(0).eventEng()),
-                () -> assertEquals(eventChoice.getTac(), admiral.getAssignment(0).eventTac()),
-                () -> assertEquals(eventChoice.getSci(), admiral.getAssignment(0).eventSci()),
-                () -> assertEquals(eventChoice.getCritRate(), admiral.getAssignment(0).eventCritRate()),
+                () -> assertEquals(eventChoice.eng(), admiral.getAssignment(0).eventEng()),
+                () -> assertEquals(eventChoice.tac(), admiral.getAssignment(0).eventTac()),
+                () -> assertEquals(eventChoice.sci(), admiral.getAssignment(0).eventSci()),
+                () -> assertEquals(eventChoice.critRate(), admiral.getAssignment(0).eventCritRate()),
                 () -> assertEquals(3, admiral.getAssignmentCount()),
                 () -> assertTrue(assignments.pnlAssignments[0].isVisible()),
                 () -> assertTrue(assignments.pnlAssignments[1].isVisible()),
@@ -1152,13 +1154,13 @@ class AdmiralPanelTest {
             formattedFieldAt(editor, 1, 3).setValue(50);
             formattedFieldAt(editor, 1, 4).setValue(40);
             formattedFieldAt(editor, 1, 5).setValue(50);
-            comboContaining(editor, eventChoice).setSelectedItem(eventChoice);
+            selectComboLabel(editor, eventChoice.name());
             child(editor, JSlider.class).setValue(20);
             assertEquals(20, admiral.getAssignment(0).targetCritChance());
             buttonWithDescription(assignments, DescPlanAssignments).doClick();
 
             // The fixture Ship exactly meets all three requirements; the Event supplies all five CRIT.
-            assertTrue(hasLabel(editor, enterprise.getDisplayName()));
+            assertTrue(hasLabel(editor, enterprise.getName()));
             for (String statistic : List.of("ENG", "TAC", "SCI")) {
                 assertTrue(hasLabel(editor, "<html>" + statistic
                         + ": <font color=\"green\"><b>50</b></font> / <b>50</b></html>"));
@@ -1168,9 +1170,9 @@ class AdmiralPanelTest {
 
             formattedFieldAt(editor, 2, 6).setValue(80);
             assertTrue(assignments.solutions.isEmpty());
-            assertFalse(hasLabel(editor, enterprise.getDisplayName()));
+            assertFalse(hasLabel(editor, enterprise.getName()));
             buttonWithDescription(assignments, DescPlanAssignments).doClick();
-            assertTrue(hasLabel(editor, enterprise.getDisplayName()));
+            assertTrue(hasLabel(editor, enterprise.getName()));
             assertTrue(hasLabel(editor,
                     "<html>CRIT: <font color=\"green\"><b>80</b></font> / <b>75</b></html>"));
         });
@@ -1255,7 +1257,7 @@ class AdmiralPanelTest {
                     assertTrue(hasLabel(editor, Double.toString(childSolution.getScore())));
                     for (RosterCard card : childSolution.getRosterCards()) {
                         if (card != null) {
-                            assertTrue(hasLabel(editor, card.getShip().getDisplayName()));
+                            assertTrue(hasLabel(editor, card.getShip().getName()));
                         }
                     }
                 }
@@ -1362,8 +1364,8 @@ class AdmiralPanelTest {
                             assignments.pnlAssignments[1], 1, 3).getValue()).intValue()),
                     () -> assertEquals(71, ((Number) formattedFieldAt(
                             assignments.pnlAssignments[2], 1, 3).getValue()).intValue()),
-                    () -> assertFalse(hasLabel(assignments.pnlAssignments[0], firstShip.getDisplayName())),
-                    () -> assertFalse(hasLabel(assignments.pnlAssignments[1], secondShip.getDisplayName())));
+                    () -> assertFalse(hasLabel(assignments.pnlAssignments[0], firstShip.getName())),
+                    () -> assertFalse(hasLabel(assignments.pnlAssignments[1], secondShip.getName())));
 
             buttonWithDescription(assignments, DescClearAssignments).doClick();
             assertEquals(1, assignmentEvents.size(),
@@ -1476,7 +1478,7 @@ class AdmiralPanelTest {
                                 .map(ShipRosterPanel.RosterFileOutcome::messageType)
                                 .toList()),
                 () -> assertEquals(
-                        List.of(exportedActive.getDisplayName(), exportedMaintenance.getDisplayName()),
+                        List.of(exportedActive.getName(), exportedMaintenance.getName()),
                         Files.readAllLines(exportedFile)),
                 () -> assertSame(
                         canonicalImport,
@@ -1663,7 +1665,7 @@ class AdmiralPanelTest {
      */
     @Test
     void passiveShipPresentationsRetainOrderingIdentityAndTraitScrolling() throws Exception {
-        Ship alpha = new ShipImpl(
+        Ship alpha = new Ship(
                 ShipFaction.Federation,
                 Tier.Tier1,
                 Rarity.Common,
@@ -1673,8 +1675,8 @@ class AdmiralPanelTest {
                 20,
                 30,
                 SpecialAbility.none(),
-                "Alpha Trait");
-        Ship beta = new ShipImpl(
+                StarshipTrait.named("Alpha Trait"));
+        Ship beta = new Ship(
                 ShipFaction.Federation,
                 Tier.Tier2,
                 Rarity.Uncommon,
@@ -1684,8 +1686,8 @@ class AdmiralPanelTest {
                 20,
                 30,
                 SpecialAbility.none(),
-                "Beta Trait");
-        Ship gamma = new ShipImpl(
+                StarshipTrait.named("Beta Trait"));
+        Ship gamma = new Ship(
                 ShipFaction.Federation,
                 Tier.Tier3,
                 Rarity.Rare,
@@ -1695,8 +1697,8 @@ class AdmiralPanelTest {
                 20,
                 30,
                 SpecialAbility.none(),
-                "Gamma Trait");
-        Ship delta = new ShipImpl(
+                StarshipTrait.named("Gamma Trait"));
+        Ship delta = new Ship(
                 ShipFaction.Federation,
                 Tier.Tier4,
                 Rarity.VeryRare,
@@ -1706,7 +1708,7 @@ class AdmiralPanelTest {
                 20,
                 30,
                 SpecialAbility.none(),
-                "Delta Trait");
+                StarshipTrait.named("Delta Trait"));
         GameData gameData = GameData.builder().ships(List.of(delta, beta, gamma, alpha)).build();
         Admiral admiral = new Admiral(gameData);
         admiral.addReusableShips(List.of(beta, alpha), RosterState.ACTIVE);

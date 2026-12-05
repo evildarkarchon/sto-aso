@@ -49,7 +49,7 @@ class ShipFilterTest {
             Role role,
             Tier tier,
             Rarity rarity) {
-        return new ShipImpl(
+        return new Ship(
                 faction,
                 tier,
                 rarity,
@@ -59,7 +59,7 @@ class ShipFilterTest {
                 20,
                 30,
                 SpecialAbility.none(),
-                "");
+                StarshipTrait.none());
     }
 
     /**
@@ -271,7 +271,7 @@ class ShipFilterTest {
                 Role.Eng,
                 Tier.Tier6,
                 Rarity.Common);
-        Ship secondDuplicate = new ShipImpl(
+        Ship secondDuplicate = new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
                 Rarity.Common,
@@ -281,7 +281,7 @@ class ShipFilterTest {
                 98,
                 97,
                 SpecialAbility.none(),
-                "");
+                StarshipTrait.none());
         Ship historicalTier = ship(
                 "Historical Tier",
                 ShipFaction.Universal,
@@ -318,7 +318,7 @@ class ShipFilterTest {
     @Test
     void oneTimeDeduplicationUsesOnlyVisibleCandidates() {
         Ship hidden = ship("Shared", ShipFaction.Federation, Role.Eng, Tier.Tier6, Rarity.Common);
-        Ship historical = new ShipImpl(
+        Ship historical = new Ship(
                 ShipFaction.None,
                 Tier.Tier6,
                 Rarity.Common,
@@ -328,7 +328,7 @@ class ShipFilterTest {
                 98,
                 97,
                 SpecialAbility.none(),
-                "");
+                StarshipTrait.none());
 
         List<Ship> visible = ShipFilters.oneTimeShipsForAdmiral(PlayerFaction.Klingon)
                 .project(List.of(hidden, historical));
@@ -530,7 +530,7 @@ class ShipFilterTest {
     @Test
     void ordinaryShipFactoryPreservesDuplicateEntryIdentities() {
         Ship first = ship("Duplicate", ShipFaction.Federation, Role.Eng, Tier.Tier6, Rarity.Common);
-        Ship second = new ShipImpl(
+        Ship second = new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
                 Rarity.Common,
@@ -540,7 +540,7 @@ class ShipFilterTest {
                 98,
                 97,
                 SpecialAbility.none(),
-                "");
+                StarshipTrait.none());
 
         List<Ship> visible = ShipFilters.ships().project(List.of(first, second));
 
@@ -573,24 +573,14 @@ class ShipFilterTest {
     }
 
     /**
-     * Verifies public arguments and every canonical fact used for filtering or
-     * ordering are rejected before projection.
+     * Verifies public null filter arguments and null entry collections are
+     * rejected before projection.
      */
     @Test
-    void nullArgumentsAndCanonicalFactsAreRejected() {
+    void nullArgumentsAreRejected() {
         ShipFilter<Ship, ShipSortOrder> filter = ShipFilters.ships();
         HashSet<ShipFaction> factionsWithNull = new HashSet<ShipFaction>();
         factionsWithNull.add(null);
-        Ship nullFaction = ship("Null Faction", ShipFaction.Federation, Role.Eng, Tier.Tier6, Rarity.Common);
-        Ship nullRole = ship("Null Role", ShipFaction.Federation, Role.Eng, Tier.Tier6, Rarity.Common);
-        Ship nullTier = ship("Null Tier", ShipFaction.Federation, Role.Eng, Tier.Tier6, Rarity.Common);
-        Ship nullRarity = ship("Null Rarity", ShipFaction.Federation, Role.Eng, Tier.Tier6, Rarity.Common);
-        Ship nullName = ship("Null Name", ShipFaction.Federation, Role.Eng, Tier.Tier6, Rarity.Common);
-        nullFaction.setFaction(null);
-        nullRole.setRole(null);
-        nullTier.setTier(null);
-        nullRarity.setRarity(null);
-        nullName.setName(null);
 
         assertThrows(NullPointerException.class, () -> filter.project(null));
         assertThrows(NullPointerException.class, () -> filter.project(Collections.singletonList(null)));
@@ -602,10 +592,5 @@ class ShipFilterTest {
         assertThrows(NullPointerException.class, () -> filter.withOrder(null));
         assertThrows(NullPointerException.class, () -> ShipFilters.shipsForAdmiral(null));
         assertThrows(NullPointerException.class, () -> ShipFilters.oneTimeShipsForAdmiral(null));
-        assertThrows(NullPointerException.class, () -> filter.project(List.of(nullFaction)));
-        assertThrows(NullPointerException.class, () -> filter.project(List.of(nullRole)));
-        assertThrows(NullPointerException.class, () -> filter.project(List.of(nullTier)));
-        assertThrows(NullPointerException.class, () -> filter.project(List.of(nullRarity)));
-        assertThrows(NullPointerException.class, () -> filter.project(List.of(nullName)));
     }
 }

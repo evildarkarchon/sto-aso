@@ -25,7 +25,6 @@ import java.util.Comparator;
 abstract class DeploymentCountShipComparator implements Comparator<ShipUsageRow> {
 
     private final boolean descending;
-    private final ShipComparator shipComparator = new ShipComparator();
 
     /**
      * Creates a deployment-count comparator in the requested direction.
@@ -43,6 +42,6 @@ abstract class DeploymentCountShipComparator implements Comparator<ShipUsageRow>
                 : Integer.compare(left.deploymentCount(), right.deploymentCount());
         return countComparison != 0
                 ? countComparison
-                : shipComparator.compare(left.ship(), right.ship());
+                : left.ship().compareTo(right.ship());
     }
 }

@@ -17,13 +17,12 @@
 package com.kor.admiralty.enums;
 
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.beans.ShipComparator;
 
 import java.util.Comparator;
 
 public enum ShipSortOrder {
 
-    Default(new ShipComparator());
+    Default(Comparator.naturalOrder());
 
     private final Comparator<Ship> comparator;
 

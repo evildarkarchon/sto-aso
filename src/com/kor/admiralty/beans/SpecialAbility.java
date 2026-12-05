@@ -194,6 +194,177 @@ public final class SpecialAbility {
     }
 
     /**
+     * Compares two Special Abilities deterministically in an order consistent
+     * with {@link #equals(Object)} without making {@link SpecialAbility}
+     * implement {@link Comparable}.
+     *
+     * @param left  first Special Ability; must not be {@code null}
+     * @param right second Special Ability; must not be {@code null}
+     * @return negative, zero, or positive integer per {@link java.util.Comparator#compare}
+     * @throws NullPointerException if either argument is {@code null}
+     */
+    static int compareDeterministic(SpecialAbility left, SpecialAbility right) {
+        Objects.requireNonNull(left, "left");
+        Objects.requireNonNull(right, "right");
+        if (left == right) {
+            return 0;
+        }
+        int compare = left.parseStatus.compareTo(right.parseStatus);
+        if (compare != 0) {
+            return compare;
+        }
+        compare = left.description.compareTo(right.description);
+        if (compare != 0) {
+            return compare;
+        }
+        int sharedLength = Math.min(left.clauses.size(), right.clauses.size());
+        for (int index = 0; index < sharedLength; index++) {
+            compare = compareClause(left.clauses.get(index), right.clauses.get(index));
+            if (compare != 0) {
+                return compare;
+            }
+        }
+        return Integer.compare(left.clauses.size(), right.clauses.size());
+    }
+
+    private static int compareClause(Clause left, Clause right) {
+        int compare = Integer.compare(clauseKindOrdinal(left), clauseKindOrdinal(right));
+        if (compare != 0) {
+            return compare;
+        }
+        return switch (left) {
+            case PerAnyShipClause l -> {
+                PerAnyShipClause r = (PerAnyShipClause) right;
+                compare = Integer.compare(l.eng(), r.eng());
+                if (compare != 0) {
+                    yield compare;
+                }
+                compare = Integer.compare(l.tac(), r.tac());
+                if (compare != 0) {
+                    yield compare;
+                }
+                compare = Integer.compare(l.sci(), r.sci());
+                if (compare != 0) {
+                    yield compare;
+                }
+                yield Boolean.compare(l.notSmallCraft(), r.notSmallCraft());
+            }
+            case PerShipCategoryClause l -> {
+                PerShipCategoryClause r = (PerShipCategoryClause) right;
+                compare = Integer.compare(l.eng(), r.eng());
+                if (compare != 0) {
+                    yield compare;
+                }
+                compare = Integer.compare(l.tac(), r.tac());
+                if (compare != 0) {
+                    yield compare;
+                }
+                compare = Integer.compare(l.sci(), r.sci());
+                if (compare != 0) {
+                    yield compare;
+                }
+                compare = compareNullableRole(l.firstRole(), r.firstRole());
+                if (compare != 0) {
+                    yield compare;
+                }
+                yield compareNullableRole(l.secondRole(), r.secondRole());
+            }
+            case WhenAloneClause l -> {
+                WhenAloneClause r = (WhenAloneClause) right;
+                compare = Integer.compare(l.eng(), r.eng());
+                if (compare != 0) {
+                    yield compare;
+                }
+                compare = Integer.compare(l.tac(), r.tac());
+                if (compare != 0) {
+                    yield compare;
+                }
+                yield Integer.compare(l.sci(), r.sci());
+            }
+            case IgnoreEventsClause l -> {
+                IgnoreEventsClause r = (IgnoreEventsClause) right;
+                compare = Boolean.compare(l.ignoreEng(), r.ignoreEng());
+                if (compare != 0) {
+                    yield compare;
+                }
+                compare = Boolean.compare(l.ignoreTac(), r.ignoreTac());
+                if (compare != 0) {
+                    yield compare;
+                }
+                compare = Boolean.compare(l.ignoreSci(), r.ignoreSci());
+                if (compare != 0) {
+                    yield compare;
+                }
+                yield Boolean.compare(l.notSmallCraft(), r.notSmallCraft());
+            }
+            case CriticalRatingClause l -> {
+                CriticalRatingClause r = (CriticalRatingClause) right;
+                compare = Double.compare(l.eventMultiplier(), r.eventMultiplier());
+                if (compare != 0) {
+                    yield compare;
+                }
+                compare = Double.compare(l.engMultiplier(), r.engMultiplier());
+                if (compare != 0) {
+                    yield compare;
+                }
+                compare = Double.compare(l.tacMultiplier(), r.tacMultiplier());
+                if (compare != 0) {
+                    yield compare;
+                }
+                compare = Double.compare(l.sciMultiplier(), r.sciMultiplier());
+                if (compare != 0) {
+                    yield compare;
+                }
+                yield Boolean.compare(l.notSmallCraft(), r.notSmallCraft());
+            }
+            case MaintenanceClause l -> {
+                MaintenanceClause r = (MaintenanceClause) right;
+                compare = Double.compare(l.reduction(), r.reduction());
+                if (compare != 0) {
+                    yield compare;
+                }
+                compare = Boolean.compare(l.anyShip(), r.anyShip());
+                if (compare != 0) {
+                    yield compare;
+                }
+                compare = Boolean.compare(l.notSmallCraft(), r.notSmallCraft());
+                if (compare != 0) {
+                    yield compare;
+                }
+                compare = compareNullableRole(l.firstRole(), r.firstRole());
+                if (compare != 0) {
+                    yield compare;
+                }
+                yield compareNullableRole(l.secondRole(), r.secondRole());
+            }
+        };
+    }
+
+    private static int clauseKindOrdinal(Clause clause) {
+        return switch (clause) {
+            case PerAnyShipClause ignored -> 0;
+            case PerShipCategoryClause ignored -> 1;
+            case WhenAloneClause ignored -> 2;
+            case IgnoreEventsClause ignored -> 3;
+            case CriticalRatingClause ignored -> 4;
+            case MaintenanceClause ignored -> 5;
+        };
+    }
+
+    private static int compareNullableRole(Role left, Role right) {
+        if (left == right) {
+            return 0;
+        }
+        if (left == null) {
+            return -1;
+        }
+        if (right == null) {
+            return 1;
+        }
+        return left.compareTo(right);
+    }
+
+    /**
      * Combines recognized or empty Special Abilities left-to-right into one
      * compound Special Ability.
      *

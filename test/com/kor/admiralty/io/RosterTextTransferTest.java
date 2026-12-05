@@ -17,8 +17,8 @@
 package com.kor.admiralty.io;
 
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.SpecialAbility;
+import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
 import com.kor.admiralty.enums.ShipFaction;
@@ -51,7 +51,7 @@ class RosterTextTransferTest {
      * @return representative Ship with the requested name
      */
     private static Ship ship(String name) {
-        return new ShipImpl(
+        return new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
                 Rarity.Epic,
@@ -61,7 +61,7 @@ class RosterTextTransferTest {
                 50,
                 50,
                 SpecialAbility.none(),
-                "");
+                StarshipTrait.none());
     }
 
     /**
@@ -80,7 +80,7 @@ class RosterTextTransferTest {
         RosterTextTransfer.exportShips(file, List.of(etoile, qonos));
 
         assertEquals(
-                List.of(etoile.getDisplayName(), qonos.getDisplayName()),
+                List.of(etoile.getName(), qonos.getName()),
                 Files.readAllLines(file, StandardCharsets.UTF_8));
         List<Ship> imported = RosterTextTransfer.importShips(file, gameData);
         assertEquals(List.of(etoile, qonos), imported);
@@ -99,7 +99,7 @@ class RosterTextTransferTest {
         Ship beta = ship("Canonical Beta");
         GameData gameData = GameData.builder().ships(List.of(alpha, beta)).build();
         Path file = tempDir.resolve("bom-ships.txt");
-        byte[] content = ("\uFEFF  " + alpha.getDisplayName() + "  \n\uFEFF" + beta.getDisplayName() + "\n")
+        byte[] content = ("\uFEFF  " + alpha.getName() + "  \n\uFEFF" + beta.getName() + "\n")
                 .getBytes(StandardCharsets.UTF_8);
         Files.write(file, content);
 
@@ -127,9 +127,9 @@ class RosterTextTransferTest {
                         "",
                         "   \t  ",
                         "Unknown Ship",
-                        "  " + alpha.getDisplayName() + "  ",
+                        "  " + alpha.getName() + "  ",
                         "Another Unknown Ship",
-                        "\t" + beta.getDisplayName() + "\t",
+                        "\t" + beta.getName() + "\t",
                         ""),
                 StandardCharsets.UTF_8);
 

@@ -53,7 +53,7 @@ public final class RosterTextTransfer {
         Objects.requireNonNull(ships, "ships");
         List<String> lines = new ArrayList<String>(ships.size());
         for (Ship ship : ships) {
-            lines.add(Objects.requireNonNull(ship, "ship").getDisplayName());
+            lines.add(Objects.requireNonNull(ship, "ship").getName());
         }
         Files.write(file, lines, StandardCharsets.UTF_8);
     }

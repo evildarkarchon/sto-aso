@@ -110,7 +110,7 @@ public abstract class BasicShipCellRenderer extends JPanel implements ListCellRe
     protected Component renderShip(Ship ship, ShipArtwork.Presentation presentation, boolean isSelected) {
         return renderShip(
                 ship,
-                ship == null ? null : ship.getDisplayName(),
+                ship == null ? null : ship.getName(),
                 presentation,
                 isSelected);
     }

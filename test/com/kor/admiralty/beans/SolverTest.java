@@ -37,8 +37,8 @@ class SolverTest {
 
     /** Creates identity-distinct copies with equal statistics and no scoring bonus. */
     private static List<RosterCard> cards(int count, int stat) {
-        Ship ship = new ShipImpl(ShipFaction.Federation, Tier.Tier6, Rarity.Common,
-                Role.Eng, "Solver Ship", stat, stat, stat, SpecialAbility.none(), "");
+        Ship ship = new Ship(ShipFaction.Federation, Tier.Tier6, Rarity.Common,
+                Role.Eng, "Solver Ship", stat, stat, stat, SpecialAbility.none(), StarshipTrait.none());
         UUID owner = UUID.randomUUID();
         List<RosterCard> cards = new ArrayList<>();
         for (int index = 0; index < count; index++) {

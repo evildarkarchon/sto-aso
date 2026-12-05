@@ -16,7 +16,7 @@
  */
 package com.kor.admiralty.io;
 
-import com.kor.admiralty.beans.AdmAssignment;
+import com.kor.admiralty.beans.AssignmentTemplate;
 import com.kor.admiralty.beans.Event;
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.StarshipTrait;
@@ -26,35 +26,35 @@ import java.nio.file.Path;
 import java.util.*;
 
 /**
- * Owns the application's read-only reference-data structure while preserving
- * its mutable Ship values.
+ * Owns the application's read-only reference-data structure and immutable
+ * canonical reference values.
  */
 public final class GameData {
 
     private final SortedMap<String, Ship> shipsByName;
     private final SortedMap<String, String> renamedShips;
     private final SortedMap<String, Event> eventsByName;
-    private final SortedMap<String, AdmAssignment> assignmentsByName;
+    private final SortedMap<String, AssignmentTemplate> assignmentTemplatesByName;
 
     /**
      * Captures fully loaded maps so callers can never observe an in-progress
      * directory load.
      *
-     * @param shipsByName       Ships keyed by case-folded current name
-     * @param renamedShips      case-folded old names mapped to case-folded current
-     *                          names
-     * @param eventsByName      Events keyed by case-folded name
-     * @param assignmentsByName Assignments keyed by case-folded name
+     * @param shipsByName               Ships keyed by case-folded current name
+     * @param renamedShips              case-folded old names mapped to case-folded current
+     *                                  names
+     * @param eventsByName              Events keyed by case-folded name
+     * @param assignmentTemplatesByName Assignment Templates keyed by case-folded name
      */
     private GameData(
             SortedMap<String, Ship> shipsByName,
             SortedMap<String, String> renamedShips,
             SortedMap<String, Event> eventsByName,
-            SortedMap<String, AdmAssignment> assignmentsByName) {
+            SortedMap<String, AssignmentTemplate> assignmentTemplatesByName) {
         this.shipsByName = immutableCopy(shipsByName);
         this.renamedShips = immutableCopy(renamedShips);
         this.eventsByName = immutableCopy(eventsByName);
-        this.assignmentsByName = immutableCopy(assignmentsByName);
+        this.assignmentTemplatesByName = immutableCopy(assignmentTemplatesByName);
     }
 
     /**
@@ -87,7 +87,7 @@ public final class GameData {
                 loaded.ships(),
                 loaded.renamedShips(),
                 loaded.events(),
-                loaded.assignments());
+                loaded.assignmentTemplates());
     }
 
     /**
@@ -101,7 +101,7 @@ public final class GameData {
     }
 
     /**
-     * Copies and freezes a sorted map without cloning its mutable values.
+     * Copies and freezes a sorted map.
      *
      * @param values sorted values to copy
      * @return an unmodifiable sorted-map copy
@@ -115,7 +115,7 @@ public final class GameData {
      * present.
      *
      * @param name current or old Ship name; null is treated as unknown
-     * @return the current mutable Ship object, or null when the name is unknown
+     * @return the current Ship, or null when the name is unknown
      */
     public Ship ship(String name) {
         if (name == null) {
@@ -127,7 +127,7 @@ public final class GameData {
     }
 
     /**
-     * Returns every mutable Ship in case-insensitive name order.
+     * Returns every Ship in case-insensitive name order.
      *
      * @return an unmodifiable collection backed by this GameData instance
      */
@@ -145,35 +145,44 @@ public final class GameData {
     }
 
     /**
-     * Returns every Assignment in case-insensitive name order.
+     * Returns every Assignment Template in case-insensitive name order.
      *
      * @return an unmodifiable collection backed by this GameData instance
      */
-    public Collection<AdmAssignment> assignments() {
-        return assignmentsByName.values();
+    public Collection<AssignmentTemplate> assignmentTemplates() {
+        return assignmentTemplatesByName.values();
     }
 
     /**
-     * Builds GameData from caller-owned Ships, Renamed Ship entries, and Starship
-     * Traits.
+     * Builds GameData from caller-supplied Ships, Renamed Ship entries, Starship
+     * Traits, Events, and Assignment Templates.
      */
     public static final class Builder {
 
         private final List<Ship> ships = new ArrayList<Ship>();
         private final SortedMap<String, String> renamedShips = new TreeMap<String, String>();
         private final SortedMap<String, StarshipTrait> traits = new TreeMap<String, StarshipTrait>();
+        private final SortedMap<String, Event> events = new TreeMap<String, Event>();
+        private final SortedMap<String, AssignmentTemplate> assignmentTemplates =
+                new TreeMap<String, AssignmentTemplate>();
 
         private Builder() {
         }
 
         /**
-         * Adds caller-owned mutable Ships without cloning them.
+         * Adds canonical Ships keyed on build by case-folded Ship name.
          *
-         * @param ships Ships to include
+         * @param ships non-null collection of non-null Ships to include
          * @return this builder
+         * @throws NullPointerException if {@code ships} or any element is {@code null}
          */
         public Builder ships(Collection<? extends Ship> ships) {
-            this.ships.addAll(Objects.requireNonNull(ships, "ships"));
+            Objects.requireNonNull(ships, "ships");
+            List<Ship> validated = new ArrayList<Ship>(ships.size());
+            for (Ship ship : ships) {
+                validated.add(Objects.requireNonNull(ship, "ship"));
+            }
+            this.ships.addAll(validated);
             return this;
         }
 
@@ -216,24 +225,76 @@ public final class GameData {
         }
 
         /**
-         * Resolves supplied Ship trait names against builder traits while preserving
-         * unmatched or already-resolved traits, and creates structurally read-only
-         * GameData.
+         * Adds canonical Events keyed internally by case-folded Event name using
+         * last-wins semantics.
          *
-         * @return GameData containing the same mutable Ship instances supplied to this
-         *         builder
+         * @param events non-null collection of non-null Events
+         * @return this builder
+         * @throws NullPointerException if {@code events} or any element is {@code null}
+         */
+        public Builder events(Collection<Event> events) {
+            Objects.requireNonNull(events, "events");
+            List<Event> validated = new ArrayList<Event>(events.size());
+            for (Event event : events) {
+                validated.add(Objects.requireNonNull(event, "event"));
+            }
+            for (Event event : validated) {
+                this.events.put(GameDataIngestion.normalizeKey(event.name()), event);
+            }
+            return this;
+        }
+
+        /**
+         * Adds canonical Assignment Templates keyed internally by case-folded
+         * template name using last-wins semantics.
+         *
+         * @param assignmentTemplates non-null collection of non-null Assignment Templates
+         * @return this builder
+         * @throws NullPointerException if {@code assignmentTemplates} or any element is {@code null}
+         */
+        public Builder assignmentTemplates(Collection<AssignmentTemplate> assignmentTemplates) {
+            Objects.requireNonNull(assignmentTemplates, "assignmentTemplates");
+            List<AssignmentTemplate> validated = new ArrayList<AssignmentTemplate>(assignmentTemplates.size());
+            for (AssignmentTemplate template : assignmentTemplates) {
+                validated.add(Objects.requireNonNull(template, "assignmentTemplate"));
+            }
+            for (AssignmentTemplate template : validated) {
+                this.assignmentTemplates.put(GameDataIngestion.normalizeKey(template.name()), template);
+            }
+            return this;
+        }
+
+        /**
+         * Resolves supplied Ship trait names against builder traits without mutating
+         * input Ships, preserving the supplied {@link Ship} reference whenever its
+         * trait is unchanged, and creates read-only GameData.
+         *
+         * @return read-only GameData containing immutable reference models
          */
         public GameData build() {
             SortedMap<String, Ship> shipsByName = new TreeMap<String, Ship>();
             for (Ship ship : ships) {
-                ship.setTrait(GameDataIngestion.resolveStarshipTrait(ship.getTrait(), traits));
-                shipsByName.put(GameDataIngestion.normalizeKey(ship.getName()), ship);
+                StarshipTrait resolved = GameDataIngestion.resolveStarshipTrait(ship.getTrait(), traits);
+                Ship resolvedShip = resolved.equals(ship.getTrait())
+                        ? ship
+                        : new Ship(
+                                ship.getFaction(),
+                                ship.getTier(),
+                                ship.getRarity(),
+                                ship.getRole(),
+                                ship.getName(),
+                                ship.getEng(),
+                                ship.getTac(),
+                                ship.getSci(),
+                                ship.getSpecialAbility(),
+                                resolved);
+                shipsByName.put(GameDataIngestion.normalizeKey(resolvedShip.getName()), resolvedShip);
             }
             return new GameData(
                     shipsByName,
                     renamedShips,
-                    new TreeMap<String, Event>(),
-                    new TreeMap<String, AdmAssignment>());
+                    events,
+                    assignmentTemplates);
         }
     }
 }

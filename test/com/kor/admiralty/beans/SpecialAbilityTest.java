@@ -52,8 +52,8 @@ class SpecialAbilityTest {
 
     /** Creates a minimal Ship with the supplied role and Special Ability. */
     private static Ship ship(String name, Role role, SpecialAbility ability) {
-        return new ShipImpl(ShipFaction.Federation, Tier.Tier6, Rarity.Common, role,
-                name, 0, 0, 0, ability, "");
+        return new Ship(ShipFaction.Federation, Tier.Tier6, Rarity.Common, role,
+                name, 0, 0, 0, ability, StarshipTrait.none());
     }
 
     /**

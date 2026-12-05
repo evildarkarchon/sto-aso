@@ -40,7 +40,7 @@ final class RosterCardPresentation {
         }
         return card.getKind() == RosterCardKind.ONE_TIME
                 ? "(1x) " + card.getShip().getName()
-                : card.getShip().getDisplayName();
+                : card.getShip().getName();
     }
 
     /**

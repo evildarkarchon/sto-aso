@@ -17,7 +17,6 @@
 package com.kor.admiralty.ui;
 
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.Rarity;
@@ -59,7 +58,7 @@ class DataValidatorTest {
      * Creates a canonical Ship for exercising DataValidator rules.
      */
     private static Ship ship(String name, Tier tier, Rarity rarity, StarshipTrait trait) {
-        return new ShipImpl(
+        return new Ship(
                 ShipFaction.Federation,
                 tier,
                 rarity,
@@ -149,7 +148,7 @@ class DataValidatorTest {
         String traitsHtml = runAndReadTabHtml(gameData, tempDir, "Missing Traits");
 
         assertEquals(
-                "<html><p>Ship with no trait: " + missingTrait.getDisplayName() + "</p></html>",
+                "<html><p>Ship with no trait: " + missingTrait.getName() + "</p></html>",
                 traitsHtml);
     }
 

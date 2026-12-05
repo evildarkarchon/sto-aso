@@ -73,7 +73,7 @@ class AdmiralsXmlCompatibilityTest {
      * @return representative Ship using stable attributes for natural ordering
      */
     private static Ship ship(String name) {
-        return new ShipImpl(
+        return new Ship(
                 ShipFaction.Federation,
                 Tier.Tier1,
                 Rarity.Common,
@@ -83,7 +83,7 @@ class AdmiralsXmlCompatibilityTest {
                 10,
                 10,
                 SpecialAbility.none(),
-                "");
+                StarshipTrait.none());
     }
 
     /**

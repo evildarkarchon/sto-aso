@@ -231,7 +231,7 @@ public class DataValidator extends JFrame {
                     continue;
                 if (!hasTrait) {
                     counter++;
-                    log(String.format("Ship with no trait: %s", ship.getDisplayName()));
+                    log(String.format("Ship with no trait: %s", ship.getName()));
                 }
             }
             if (counter == 0) {

@@ -5,8 +5,8 @@
 package com.kor.admiralty.ui.artwork;
 
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.SpecialAbility;
+import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
 import org.junit.jupiter.api.Test;
@@ -33,8 +33,8 @@ class ShipArtworkLiveTest {
     @Test
     void rendererOwnersAreCoalescedAndWeaklyHeld() throws Exception {
         AtomicReference<Consumer<BufferedImage>> completion = new AtomicReference<>();
-        Ship ship = new ShipImpl(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
-                "renderer-live", 0, 0, 0, SpecialAbility.none(), "");
+        Ship ship = new Ship(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
+                "renderer-live", 0, 0, 0, SpecialAbility.none(), StarshipTrait.none());
         try (ShipArtwork artwork = new ShipArtwork(directory, GameData.builder().ships(List.of(ship)).build(),
                 List.of(), name -> ShipArtworkLiveTest.class.getResourceAsStream(
                         "/com/kor/admiralty/ui/resources/" + name),
@@ -76,8 +76,8 @@ class ShipArtworkLiveTest {
     @Test
     void closingBeforeEventDispatchRejectsCompletion() throws Exception {
         AtomicReference<Consumer<BufferedImage>> completion = new AtomicReference<>();
-        Ship ship = new ShipImpl(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
-                "closed-live", 0, 0, 0, SpecialAbility.none(), "");
+        Ship ship = new Ship(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
+                "closed-live", 0, 0, 0, SpecialAbility.none(), StarshipTrait.none());
         try (ShipArtwork artwork = new ShipArtwork(directory, GameData.builder().ships(List.of(ship)).build(),
                 List.of(), name -> ShipArtworkLiveTest.class.getResourceAsStream(
                         "/com/kor/admiralty/ui/resources/" + name),
@@ -102,8 +102,8 @@ class ShipArtworkLiveTest {
     /** Completion must wait for the EDT, preserve identity, and repaint each visible owner once. */
     @Test
     void completionReplacesExistingPixelsOnEventThread() throws Exception {
-        Ship ship = new ShipImpl(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
-                "missing-live", 0, 0, 0, SpecialAbility.none(), "");
+        Ship ship = new Ship(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
+                "missing-live", 0, 0, 0, SpecialAbility.none(), StarshipTrait.none());
         AtomicReference<Consumer<BufferedImage>> completion = new AtomicReference<>();
         try (ShipArtwork artwork = new ShipArtwork(directory, GameData.builder().ships(List.of(ship)).build(),
                 List.of(), name -> ShipArtworkLiveTest.class.getResourceAsStream(

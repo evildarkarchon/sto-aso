@@ -40,14 +40,14 @@ import static org.junit.jupiter.api.Assertions.fail;
 class AdmiralScoringBaselineTest {
 
     /** Creates a canonical Ship with explicit scoring facts and Special Ability. */
-    private static ShipImpl ship(String name, Role role, int eng, int tac, int sci, SpecialAbility ability) {
+    private static Ship ship(String name, Role role, int eng, int tac, int sci, SpecialAbility ability) {
         return ship(name, Tier.Tier6, role, eng, tac, sci, ability);
     }
 
     /** Creates a canonical Ship with a selectable tier for natural-order cases. */
-    private static ShipImpl ship(String name, Tier tier, Role role, int eng, int tac, int sci, SpecialAbility ability) {
-        return new ShipImpl(ShipFaction.Federation, tier, Rarity.Common, role,
-                name, eng, tac, sci, ability, "");
+    private static Ship ship(String name, Tier tier, Role role, int eng, int tac, int sci, SpecialAbility ability) {
+        return new Ship(ShipFaction.Federation, tier, Rarity.Common, role,
+                name, eng, tac, sci, ability, StarshipTrait.none());
     }
 
     /** Creates an Admiral whose Roster can hold the supplied canonical Ships. */

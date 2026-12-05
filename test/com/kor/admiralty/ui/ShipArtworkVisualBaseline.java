@@ -8,7 +8,6 @@ import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.Assignment;
 import com.kor.admiralty.beans.RosterState;
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.beans.ShipImpl;
 import com.kor.admiralty.beans.ShipUsageRow;
 import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.beans.StarshipTrait;
@@ -217,9 +216,12 @@ public final class ShipArtworkVisualBaseline {
                         "Artwork baseline trait",
                         "",
                         "A stable trait description for artwork review."))).build();
+        Ship canonicalCruiser = data.ship("Cruiser");
+        Ship canonicalWarbird = data.ship("Dhelan Warbird");
         Admiral admiral = Admiral.restore(data, "Artwork baseline", PlayerFaction.RomulanFed,
-                List.of(cruiser, warbird), List.of(), List.of(cruiser), Map.of(), true);
-        ShipArtwork artwork = ShipArtworkTestFixture.offline(scratch, data, List.of(cruiser, warbird));
+                List.of(canonicalCruiser, canonicalWarbird), List.of(), List.of(canonicalCruiser), Map.of(), true);
+        ShipArtwork artwork = ShipArtworkTestFixture.offline(
+                scratch, data, List.of(canonicalCruiser, canonicalWarbird));
         try {
             ShipFilterViews views = new ShipFilterViews(artwork);
             Map<String, JComponent> surfaces = new LinkedHashMap<>();
@@ -231,7 +233,8 @@ public final class ShipArtworkVisualBaseline {
             surfaces.put("one-time-selection", dialogContent(views.oneTimeShipSelection(PlayerFaction.RomulanFed, data.ships())));
             surfaces.put("roster-card-selection", dialogContent(views.rosterCardSelection(admiral.getRoster().getReusableCards())));
             surfaces.put("ship-usage", views.shipUsage(List.of(
-                    new ShipUsageRow(cruiser, 12, true, true), new ShipUsageRow(warbird, 7, false, false))));
+                    new ShipUsageRow(canonicalCruiser, 12, true, true),
+                    new ShipUsageRow(canonicalWarbird, 7, false, false))));
 
             Assignment assignment = new Assignment(150, 150, 150, 0, 0, 0, 0, 80, 120);
             admiral.setAssignment(0, assignment);
@@ -261,7 +264,7 @@ public final class ShipArtworkVisualBaseline {
 
     /** Creates synthetic Ship facts; the caller selects a bundled or deliberately unbundled name. */
     private static Ship ship(String name, ShipFaction faction, Role role, Rarity rarity, StarshipTrait trait) {
-        return new ShipImpl(faction, Tier.Tier6, rarity, role, name, 50, 50, 50,
+        return new Ship(faction, Tier.Tier6, rarity, role, name, 50, 50, 50,
                 SpecialAbility.none(), trait);
     }
 
