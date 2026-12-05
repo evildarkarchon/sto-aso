@@ -261,6 +261,28 @@ class ShipUsageFrameTest {
     }
 
     /**
+     * Verifies ShipUsageFrame overrides dispose() to dispose its ShipUsagePanel
+     * content before delegating to super.dispose().
+     *
+     * @throws Exception if reflection or source inspection fails
+     */
+    @Test
+    void disposeReleasesUsagePanelContentBeforeSuperDispose() throws Exception {
+        Method dispose = ShipUsageFrame.class.getDeclaredMethod("dispose");
+        String source = Files.readString(Path.of("src", "com", "kor", "admiralty", "ui", "ShipUsageFrame.java"));
+
+        assertAll(
+                () -> assertTrue(Modifier.isPublic(dispose.getModifiers()),
+                        "ShipUsageFrame.dispose() must remain public"),
+                () -> assertEquals(void.class, dispose.getReturnType()),
+                () -> assertEquals(0, dispose.getParameterCount()),
+                () -> assertTrue(source.contains("content.dispose();"),
+                        "ShipUsageFrame.dispose() must dispose its ShipUsagePanel content"),
+                () -> assertTrue(source.contains("super.dispose();"),
+                        "ShipUsageFrame.dispose() must still call super.dispose()"));
+    }
+
+    /**
      * Verifies standalone mutating launch persists cleared Ship usage edits to
      * admirals.xml and closes session-owned Ship Artwork when the window closes.
      *

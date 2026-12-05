@@ -324,7 +324,8 @@ class DesktopLaunchTest {
                         "Mutating close listener must call saveAndClose(), not close()"),
                 () -> assertFalse(Files.exists(admiralsFile),
                         "Trailing windowClosed/windowClosing must not re-save admirals.xml"),
-                () -> assertNotNull(reloadedAdmirals.findByName("Mutating Admiral")),
+                () -> assertTrue(reloadedAdmirals.getAdmirals().stream()
+                        .anyMatch(candidate -> "Mutating Admiral".equals(candidate.getName()))),
                 () -> assertThrows(IllegalStateException.class, session::admirals,
                         "Session must be closed after windowClosing"),
                 () -> assertThrows(IllegalStateException.class,

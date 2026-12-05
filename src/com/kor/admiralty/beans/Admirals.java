@@ -16,7 +16,6 @@
  */
 package com.kor.admiralty.beans;
 
-import com.kor.admiralty.enums.PlayerFaction;
 import com.kor.admiralty.io.GameData;
 
 import java.beans.PropertyChangeListener;
@@ -25,7 +24,7 @@ import java.util.*;
 
 public class Admirals {
 
-    private static final String PROP_ADMIRALS = "admirals";
+    public static final String PROP_ADMIRALS = "admirals";
 
     private final List<Admiral> admirals;
     private final GameData gameData;
@@ -83,12 +82,6 @@ public class Admirals {
         return new Admirals(gameData, copy);
     }
 
-    public static Admiral[] toArray(Collection<Admiral> adm) {
-        Admiral[] array = new Admiral[adm.size()];
-        adm.toArray(array);
-        return array;
-    }
-
     /**
      * Returns the current runtime collection without exposing structural mutation.
      *
@@ -96,34 +89,6 @@ public class Admirals {
      */
     public List<Admiral> getAdmirals() {
         return Collections.unmodifiableList(new ArrayList<Admiral>(admirals));
-    }
-
-    public List<Admiral> getFederationAdmirals() {
-        return getPlayerFactionAdmirals(PlayerFaction.Federation, PlayerFaction.RomulanFed, PlayerFaction.JemHadarFed);
-    }
-
-    public List<Admiral> getKlingonAdmirals() {
-        return getPlayerFactionAdmirals(PlayerFaction.Klingon, PlayerFaction.RomulanKDF, PlayerFaction.JemHadarKDF);
-    }
-
-    public List<Admiral> getRomulanAdmirals() {
-        return getPlayerFactionAdmirals(PlayerFaction.RomulanFed, PlayerFaction.RomulanKDF);
-    }
-
-    public List<Admiral> getJemHadarAdmirals() {
-        return getPlayerFactionAdmirals(PlayerFaction.JemHadarFed, PlayerFaction.JemHadarKDF);
-    }
-
-    protected List<Admiral> getPlayerFactionAdmirals(PlayerFaction... factions) {
-        List<Admiral> factionAdmirals = new ArrayList<Admiral>();
-        for (Admiral admiral : admirals) {
-            for (PlayerFaction faction : factions) {
-                if (admiral.getFaction() == faction) {
-                    factionAdmirals.add(admiral);
-                }
-            }
-        }
-        return Collections.unmodifiableList(factionAdmirals);
     }
 
     /**
@@ -172,6 +137,24 @@ public class Admirals {
      */
     public List<ShipUsageRow> getShipUsageRows(Admiral... admirals) {
         Objects.requireNonNull(admirals, "admirals");
+        return getShipUsageRows(Arrays.asList(admirals));
+    }
+
+    /**
+     * Projects immutable usage rows for the selected Admirals without changing
+     * shared GameData Ships.
+     * Rows include the union of current reusable and One-Time Roster types with
+     * historical usage, in natural Ship order. Reusable membership is recorded
+     * separately because One-Time cards use generic artwork.
+     *
+     * @param admirals Admirals whose current Rosters and usage history should be
+     *                 combined
+     * @return unmodifiable, naturally ordered usage-row snapshot
+     * @throws NullPointerException if the collection or one of its Admirals is null
+     * @throws ArithmeticException  if aggregate usage exceeds the integer range
+     */
+    public List<ShipUsageRow> getShipUsageRows(Collection<Admiral> admirals) {
+        Objects.requireNonNull(admirals, "admirals");
         Map<Ship, Integer> deploymentCounts = new TreeMap<Ship, Integer>();
         Set<Ship> currentRosterShipTypes = new TreeSet<Ship>();
         // One-Time cards count as current Roster members but use generic artwork.
@@ -209,20 +192,15 @@ public class Admirals {
         return Collections.unmodifiableList(rows);
     }
 
+    /**
+     * Removes an Admiral owned by this container and notifies listeners.
+     *
+     * @param admiral Admiral to remove; ignored if not present in this container
+     */
     public void removeAdmiral(Admiral admiral) {
-        if (admirals.contains(admiral)) {
-            admirals.remove(admiral);
-            change.firePropertyChange(PROP_ADMIRALS, admirals, admirals);
+        if (admirals.remove(admiral)) {
+            change.firePropertyChange(PROP_ADMIRALS, admiral, null);
         }
-    }
-
-    public Admiral findByName(String name) {
-        for (Admiral admiral : admirals) {
-            if (admiral.getName().equalsIgnoreCase(name)) {
-                return admiral;
-            }
-        }
-        return null;
     }
 
     public void addPropertyChangeListener(PropertyChangeListener l) {

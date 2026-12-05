@@ -232,7 +232,10 @@ class AppBootstrapTest {
 
         try (AppSession session = new AppBootstrap(
                 tempDir.resolve("executable"), dataDirectory, new RecordingRefreshScheduler()).openSession()) {
-            Admiral admiral = session.admirals().findByName("Existing Admiral");
+            Admiral admiral = session.admirals().getAdmirals().stream()
+                    .filter(candidate -> "Existing Admiral".equals(candidate.getName()))
+                    .findFirst()
+                    .orElse(null);
             assertNotNull(admiral);
             assertTrue(admiral.getRoster().getOneTimeCards().isEmpty());
             assertEquals(
@@ -368,7 +371,8 @@ class AppBootstrapTest {
         try (AppSession session = bootstrap.openSessionWithoutRefresh()) {
             assertAll(
                     () -> assertEquals(dataDirectory, session.dataDirectory()),
-                    () -> assertNotNull(session.admirals().findByName("First Admiral")),
+                    () -> assertTrue(session.admirals().getAdmirals().stream()
+                            .anyMatch(admiral -> "First Admiral".equals(admiral.getName()))),
                     () -> assertNotNull(session.shipArtwork()),
                     () -> assertEquals(0, freshnessCalls.get(),
                             "openSessionWithoutRefresh() must not consult freshness"),

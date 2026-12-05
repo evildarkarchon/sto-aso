@@ -156,7 +156,8 @@ class AppSessionTest {
         Admirals reloaded = store.loadOrCreate(dataDirectory, gameData);
         assertAll(
                 () -> assertTrue(Files.isRegularFile(dataDirectory.resolve(Globals.FILENAME_ADMIRALS))),
-                () -> assertNotNull(reloaded.findByName("Saved Admiral")),
+                () -> assertTrue(reloaded.getAdmirals().stream()
+                        .anyMatch(admiral -> "Saved Admiral".equals(admiral.getName()))),
                 () -> assertThrows(IllegalStateException.class, session::dataDirectory),
                 () -> assertThrows(IllegalStateException.class, session::gameData),
                 () -> assertThrows(IllegalStateException.class, session::admirals),

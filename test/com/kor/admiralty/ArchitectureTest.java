@@ -1582,6 +1582,105 @@ class ArchitectureTest {
     }
 
     /**
+     * Keeps Admirals free of retired name-lookup, faction-query, and array
+     * helpers, and keeps ShipUsagePanel final, package-private, and free of
+     * retired forwarding methods.
+     *
+     * @throws ClassNotFoundException if ShipUsagePanel cannot be loaded
+     */
+    @Test
+    void admiralsAndShipUsagePanelExcludeRetiredHelpersAndKeepUsageSeamsInternal()
+            throws ClassNotFoundException {
+        Class<?> admirals = com.kor.admiralty.beans.Admirals.class;
+        Class<?> usagePanel = Class.forName("com.kor.admiralty.ui.ShipUsagePanel");
+
+        Set<String> retiredAdmiralsMethods = Set.of(
+                "findByName",
+                "getFederationAdmirals",
+                "getKlingonAdmirals",
+                "getRomulanAdmirals",
+                "getJemHadarAdmirals",
+                "getPlayerFactionAdmirals",
+                "toArray");
+        List<String> declaredRetiredAdmiralsMethods = Arrays.stream(admirals.getDeclaredMethods())
+                .map(method -> method.getName())
+                .filter(retiredAdmiralsMethods::contains)
+                .sorted()
+                .toList();
+
+        Set<String> retiredUsagePanelMethods = Set.of(
+                "setShipViewAll",
+                "setShipViewFederation",
+                "setShipViewKlingon",
+                "setShipViewRomulan",
+                "setShipViewJemHadar",
+                "clearAllUsageData",
+                "clearFederationUsageData",
+                "clearKlingonUsageData",
+                "clearRomulanUsageData",
+                "clearJemHadarUsageData");
+        List<String> declaredRetiredUsagePanelMethods = Arrays.stream(usagePanel.getDeclaredMethods())
+                .map(method -> method.getName())
+                .filter(retiredUsagePanelMethods::contains)
+                .sorted()
+                .toList();
+
+        List<String> exposedConstructors = Arrays.stream(usagePanel.getDeclaredConstructors())
+                .filter(constructor -> !constructor.isSynthetic())
+                .filter(constructor -> Modifier.isPublic(constructor.getModifiers())
+                        || Modifier.isProtected(constructor.getModifiers()))
+                .map(constructor -> constructor.toGenericString())
+                .sorted()
+                .toList();
+        List<String> exposedMethods = Arrays.stream(usagePanel.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .filter(method -> Modifier.isPublic(method.getModifiers())
+                        || Modifier.isProtected(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> exposedFields = Arrays.stream(usagePanel.getDeclaredFields())
+                .filter(field -> !field.isSynthetic())
+                .filter(field -> Modifier.isPublic(field.getModifiers())
+                        || Modifier.isProtected(field.getModifiers()))
+                .map(field -> field.getName())
+                .sorted()
+                .toList();
+        List<String> exposedNestedTypes = Arrays.stream(usagePanel.getDeclaredClasses())
+                .filter(type -> Modifier.isPublic(type.getModifiers())
+                        || Modifier.isProtected(type.getModifiers()))
+                .map(Class::getSimpleName)
+                .sorted()
+                .toList();
+        Map<String, Class<?>> nestedTypes = Arrays.stream(usagePanel.getDeclaredClasses())
+                .collect(Collectors.toMap(Class::getSimpleName, type -> type));
+        int panelModifiers = usagePanel.getModifiers();
+
+        assertAll(
+                () -> assertEquals(List.of(), declaredRetiredAdmiralsMethods,
+                        "Admirals must not declare retired lookup, faction-query, or array helpers"),
+                () -> assertTrue(Modifier.isFinal(panelModifiers),
+                        "ShipUsagePanel must remain final"),
+                () -> assertFalse(Modifier.isPublic(panelModifiers),
+                        "ShipUsagePanel must remain package-private"),
+                () -> assertFalse(Modifier.isProtected(panelModifiers),
+                        "ShipUsagePanel must remain package-private"),
+                () -> assertFalse(Modifier.isPrivate(panelModifiers),
+                        "ShipUsagePanel must remain package-private"),
+                () -> assertEquals(List.of(), exposedConstructors,
+                        "ShipUsagePanel must not expose public or protected constructors"),
+                () -> assertEquals(List.of(), exposedMethods,
+                        "ShipUsagePanel must not expose public or protected methods"),
+                () -> assertEquals(List.of(), exposedFields,
+                        "ShipUsagePanel must not expose public or protected fields"),
+                () -> assertEquals(List.of(), exposedNestedTypes,
+                        "ShipUsagePanel must not expose public or protected nested types"),
+                () -> assertPackagePrivateNestedType(nestedTypes, "ClearUsageConfirmation"),
+                () -> assertEquals(List.of(), declaredRetiredUsagePanelMethods,
+                        "ShipUsagePanel must not declare retired forwarding methods"));
+    }
+
+    /**
      * Lexical regions relevant to excluding non-code text from simple source
      * dependency discovery.
      */

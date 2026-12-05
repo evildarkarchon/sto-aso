@@ -36,6 +36,7 @@ public final class ShipUsageFrame extends JFrame {
 
     @Serial
     private static final long serialVersionUID = -7842523811419803589L;
+    private final ShipUsagePanel content;
 
     /**
      * Builds a usage window from the same Admirals and Ship Artwork lifetime
@@ -53,7 +54,7 @@ public final class ShipUsageFrame extends JFrame {
         super();
         setTitle(Title);
         setDefaultCloseOperation(JFrame.HIDE_ON_CLOSE);
-        ShipUsagePanel content = new ShipUsagePanel(admirals, artwork);
+        this.content = new ShipUsagePanel(admirals, artwork);
         getContentPane().add(content, BorderLayout.CENTER);
         addComponentListener(new ComponentAdapter() {
             /** Refreshes history changed while this window was hidden. */
@@ -96,6 +97,18 @@ public final class ShipUsageFrame extends JFrame {
             setVisible(true);
             toFront();
             repaint();
+        }
+    }
+
+    /**
+     * Releases usage-panel domain listeners before disposing the native window.
+     */
+    @Override
+    public void dispose() {
+        try {
+            content.dispose();
+        } finally {
+            super.dispose();
         }
     }
 }

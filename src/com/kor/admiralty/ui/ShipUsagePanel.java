@@ -19,6 +19,7 @@ package com.kor.admiralty.ui;
 import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.Admirals;
 import com.kor.admiralty.beans.ShipUsageRow;
+import com.kor.admiralty.enums.PlayerFaction;
 import com.kor.admiralty.enums.ShipUsageSortOrder;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.resources.Swing;
@@ -31,9 +32,15 @@ import javax.swing.border.TitledBorder;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
+import java.beans.PropertyChangeEvent;
+import java.beans.PropertyChangeListener;
 import java.io.Serial;
-import java.util.Collection;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumSet;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import static com.kor.admiralty.ui.resources.Strings.ShipStatistics.*;
@@ -51,21 +58,45 @@ final class ShipUsagePanel extends JPanel {
     private final Action actionLeastUsed = new LeastUsedAction();
     private final Action actionClearUsageData = new ClearUsageDataAction();
     private final Admirals admirals;
+    private final ClearUsageConfirmation clearUsageConfirmation;
     private final ShipFilterView<ShipUsageRow, ShipUsageSortOrder> pnlShips;
-    private final JComboBox<String> cbxAdmirals;
+    private final UsageScopeComboBoxModel scopeModel = new UsageScopeComboBoxModel();
+    private final JComboBox<UsageScope> cbxAdmirals;
+    private final Map<Admiral, AdmiralScope> scopesByAdmiral = new IdentityHashMap<Admiral, AdmiralScope>();
+    private final PropertyChangeListener admiralsListener = this::handleAdmiralsChange;
+    private final PropertyChangeListener admiralListener = this::handleAdmiralChange;
+    private boolean suppressingSelectionEvents;
+    private boolean disposed;
 
     /**
      * Builds usage controls and the initial Most Used projection on the EDT.
      *
-     * @param admirals     Admirals whose current Rosters and history are represented
-     * @param shipArtwork  application-owned artwork for usage rows
+     * @param admirals    Admirals whose current Rosters and history are represented
+     * @param shipArtwork application-owned artwork for usage rows
      * @throws IllegalStateException if constructed outside the event-dispatch thread
      * @throws NullPointerException  if a dependency is null
      */
     ShipUsagePanel(Admirals admirals, ShipArtwork shipArtwork) {
+        SwingClearUsageConfirmation defaultConfirmation = new SwingClearUsageConfirmation();
+        this(admirals, shipArtwork, defaultConfirmation);
+        defaultConfirmation.owner = this;
+    }
+
+    /**
+     * Builds usage controls with a caller-supplied confirmation boundary for
+     * headless tests.
+     *
+     * @param admirals               Admirals whose current Rosters and history are represented
+     * @param shipArtwork            application-owned artwork for usage rows
+     * @param clearUsageConfirmation destructive usage-clearing confirmation boundary
+     * @throws IllegalStateException if constructed outside the event-dispatch thread
+     * @throws NullPointerException  if a dependency is null
+     */
+    ShipUsagePanel(Admirals admirals, ShipArtwork shipArtwork, ClearUsageConfirmation clearUsageConfirmation) {
         Swing.requireEventDispatchThread("construct Ship usage content");
         this.admirals = Objects.requireNonNull(admirals, "admirals");
         Objects.requireNonNull(shipArtwork, "shipArtwork");
+        this.clearUsageConfirmation = Objects.requireNonNull(clearUsageConfirmation, "clearUsageConfirmation");
         LineBorder border = new LineBorder(getBackground().darker(), 1, true);
 
         setLayout(new BorderLayout(5, 5));
@@ -97,7 +128,7 @@ final class ShipUsagePanel extends JPanel {
         gbl_pnlAdmirals.rowWeights = new double[]{0.0};
         pnlAdmirals.setLayout(gbl_pnlAdmirals);
 
-        cbxAdmirals = new JComboBox<String>();
+        cbxAdmirals = new JComboBox<UsageScope>(scopeModel);
         GridBagConstraints gbc_cbxAdmirals = new GridBagConstraints();
         gbc_cbxAdmirals.insets = new Insets(0, 5, 5, 0);
         gbc_cbxAdmirals.weightx = 1.0;
@@ -142,157 +173,382 @@ final class ShipUsagePanel extends JPanel {
 
         // Install the complete usage preset before any history is published.
         pnlShips = new ShipFilterViews(shipArtwork).shipUsage(
-                admirals.getShipUsageRows(Admirals.toArray(admirals.getAdmirals())));
+                admirals.getShipUsageRows(admirals.getAdmirals()));
         add(pnlShips);
 
-        cbxAdmirals.addItem(LabelAllAdmirals);
-        cbxAdmirals.addItem(LabelFederationAdmirals);
-        cbxAdmirals.addItem(LabelKlingonAdmirals);
-        cbxAdmirals.addItem(LabelRomulanAdmirals);
-        cbxAdmirals.addItem(LabelJemHadarAdmirals);
-        for (Admiral admiral : admirals.getAdmirals()) {
-            cbxAdmirals.addItem(admiral.getName());
-        }
+        reconcileScopes(GroupScope.ALL);
         // Population selects the first item; listen only after the initial projection
         // so construction never publishes a redundant intermediate history snapshot.
         cbxAdmirals.addActionListener(actionShipView);
+        admirals.addPropertyChangeListener(admiralsListener);
     }
 
     /**
-     * Refreshes the represented Admirals while retaining the chosen filter and order.
+     * Reconciles represented Admirals against live container membership and
+     * publishes the active scope while retaining the chosen filter and order.
+     *
+     * @throws IllegalStateException if called outside the event-dispatch thread
      */
     void refresh() {
         Swing.requireEventDispatchThread("refresh Ship usage");
-        setShipView((String) cbxAdmirals.getSelectedItem());
+        if (disposed) {
+            return;
+        }
+        UsageScope activeScope = reconcileScopes(selectedScope());
+        presentScope(activeScope);
     }
 
     /**
-     * Resolves a named Admiral or the established faction group into one snapshot.
+     * Releases all domain listeners owned by this panel on the EDT. Repeated
+     * calls are safe no-ops and subsequent refreshes or action callbacks perform
+     * no mutations or publications.
+     *
+     * @throws IllegalStateException if called outside the event-dispatch thread
      */
-    private void setShipView(String name) {
-        if (name == null || name.equals(LabelAllAdmirals)) {
-            setShipViewAll();
-        } else if (name.equals(LabelFederationAdmirals)) {
-            setShipViewFederation();
-        } else if (name.equals(LabelKlingonAdmirals)) {
-            setShipViewKlingon();
-        } else if (name.equals(LabelRomulanAdmirals)) {
-            setShipViewRomulan();
-        } else if (name.equals(LabelJemHadarAdmirals)) {
-            setShipViewJemHadar();
-        } else {
-            Admiral admiral = admirals.findByName(name);
-            setShipView(admiral);
+    void dispose() {
+        Swing.requireEventDispatchThread("dispose Ship usage content");
+        if (disposed) {
+            return;
+        }
+        // Mark first so synchronous callbacks cannot re-enter while listener
+        // ownership is being dismantled.
+        disposed = true;
+        admirals.removePropertyChangeListener(admiralsListener);
+        for (Admiral admiral : List.copyOf(scopesByAdmiral.keySet())) {
+            admiral.removePropertyChangeListener(admiralListener);
+        }
+        scopesByAdmiral.clear();
+    }
+
+    /**
+     * Synchronizes scope items and per-Admiral subscriptions when Admirals are
+     * added or removed, publishing rows once only when the active view is affected.
+     */
+    private void handleAdmiralsChange(PropertyChangeEvent event) {
+        if (disposed || !Admirals.PROP_ADMIRALS.equals(event.getPropertyName())) {
+            return;
+        }
+        Swing.requireEventDispatchThread("synchronize Ship usage Admirals");
+        UsageScope previousSelection = selectedScope();
+        UsageScope nextSelection = reconcileScopes(previousSelection);
+        Admiral affected = event.getNewValue() instanceof Admiral added
+                ? added
+                : (event.getOldValue() instanceof Admiral removed ? removed : null);
+        boolean shouldPublish = nextSelection != previousSelection
+                || affected == null
+                || previousSelection.includes(affected);
+        if (shouldPublish) {
+            presentScope(nextSelection);
         }
     }
 
     /**
-     * Presents usage across every Admiral.
+     * Synchronizes individual Admiral name and faction edits without redundant
+     * publications.
      */
-    private void setShipViewAll() {
-        setShipView(admirals.getAdmirals());
+    private void handleAdmiralChange(PropertyChangeEvent event) {
+        if (disposed || !(event.getSource() instanceof Admiral admiral)) {
+            return;
+        }
+        Swing.requireEventDispatchThread("synchronize Ship usage Admiral");
+        AdmiralScope scope = scopesByAdmiral.get(admiral);
+        if (scope == null) {
+            return;
+        }
+        String property = event.getPropertyName();
+        if (Admiral.PROP_NAME.equals(property)) {
+            int index = scopeModel.getIndexOf(scope);
+            if (index >= 0) {
+                suppressingSelectionEvents = true;
+                try {
+                    scopeModel.notifyItemChanged(index);
+                    cbxAdmirals.revalidate();
+                    cbxAdmirals.repaint();
+                } finally {
+                    suppressingSelectionEvents = false;
+                }
+            }
+        } else if (Admiral.PROP_FACTION.equals(property)
+                && selectedScope() instanceof GroupScope group
+                && group.isFactionGroup()) {
+            presentScope(group);
+        }
     }
 
     /**
-     * Presents usage for Federation-aligned Admirals.
+     * Returns the currently selected typed scope, defaulting to All Admirals.
      */
-    private void setShipViewFederation() {
-        setShipView(admirals.getFederationAdmirals());
+    private UsageScope selectedScope() {
+        Object selected = cbxAdmirals.getSelectedItem();
+        return selected instanceof UsageScope scope ? scope : GroupScope.ALL;
     }
 
     /**
-     * Presents usage for Klingon-aligned Admirals.
+     * Reconciles per-Admiral listeners and combo-box entries against live
+     * Admirals while suppressing programmatic selection action callbacks.
      */
-    private void setShipViewKlingon() {
-        setShipView(admirals.getKlingonAdmirals());
+    private UsageScope reconcileScopes(UsageScope desiredSelection) {
+        List<Admiral> liveAdmirals = admirals.getAdmirals();
+        Map<Admiral, Boolean> liveSet = new IdentityHashMap<Admiral, Boolean>(liveAdmirals.size());
+        for (Admiral admiral : liveAdmirals) {
+            liveSet.put(admiral, Boolean.TRUE);
+        }
+
+        List<Admiral> removedAdmirals = new ArrayList<Admiral>();
+        for (Admiral tracked : scopesByAdmiral.keySet()) {
+            if (!liveSet.containsKey(tracked)) {
+                removedAdmirals.add(tracked);
+            }
+        }
+        for (Admiral removed : removedAdmirals) {
+            removed.removePropertyChangeListener(admiralListener);
+            scopesByAdmiral.remove(removed);
+        }
+
+        for (Admiral live : liveAdmirals) {
+            if (!scopesByAdmiral.containsKey(live)) {
+                scopesByAdmiral.put(live, new AdmiralScope(live));
+                live.addPropertyChangeListener(admiralListener);
+            }
+        }
+
+        UsageScope nextSelection;
+        if (desiredSelection instanceof AdmiralScope admiralScope) {
+            AdmiralScope surviving = scopesByAdmiral.get(admiralScope.admiral());
+            nextSelection = surviving != null ? surviving : GroupScope.ALL;
+        } else if (desiredSelection != null) {
+            nextSelection = desiredSelection;
+        } else {
+            nextSelection = GroupScope.ALL;
+        }
+
+        List<UsageScope> items = new ArrayList<UsageScope>(GroupScope.values().length + liveAdmirals.size());
+        Collections.addAll(items, GroupScope.values());
+        for (Admiral live : liveAdmirals) {
+            items.add(scopesByAdmiral.get(live));
+        }
+
+        suppressingSelectionEvents = true;
+        try {
+            scopeModel.replaceAll(items, nextSelection);
+        } finally {
+            suppressingSelectionEvents = false;
+        }
+        return nextSelection;
     }
 
     /**
-     * Presents usage for both Romulan alignments.
+     * Resolves one typed scope against live Admirals and publishes its immutable
+     * Ship Statistics rows once.
      */
-    private void setShipViewRomulan() {
-        setShipView(admirals.getRomulanAdmirals());
-    }
-
-    /**
-     * Presents usage for both Jem'Hadar alignments.
-     */
-    private void setShipViewJemHadar() {
-        setShipView(admirals.getJemHadarAdmirals());
-    }
-
-    /**
-     * Projects one selected Admiral collection into immutable Ship Statistics rows.
-     *
-     * @param collection selected Admirals whose current Rosters and history form
-     *                   the view
-     */
-    private void setShipView(Collection<Admiral> collection) {
-        setShipView(Admirals.toArray(collection));
-    }
-
-    /**
-     * Replaces the visible statistics snapshot without mutating canonical GameData
-     * Ships.
-     *
-     * @param array selected Admirals whose current Rosters and deployment history
-     *              form the view
-     */
-    private void setShipView(Admiral... array) {
-        List<ShipUsageRow> rows = admirals.getShipUsageRows(array);
+    private void presentScope(UsageScope scope) {
+        List<ShipUsageRow> rows = admirals.getShipUsageRows(scope.resolve(admirals));
         pnlShips.present(rows);
     }
 
     /**
-     * Clears history for every Admiral and refreshes the current rows.
+     * Confirms whether Ship usage history for the selected scope may be cleared.
      */
-    private void clearAllUsageData() {
-        clearUsageData(admirals.getAdmirals());
+    @FunctionalInterface
+    interface ClearUsageConfirmation {
+
+        /**
+         * Returns {@code true} only when usage history for {@code scopeLabel}
+         * should be cleared.
+         *
+         * @param scopeLabel player-visible label of the targeted usage scope
+         * @return {@code true} to clear usage history
+         */
+        boolean confirm(String scopeLabel);
     }
 
     /**
-     * Clears history for Federation-aligned Admirals.
+     * Production confirmation dialog anchored to the panel's enclosing window.
      */
-    private void clearFederationUsageData() {
-        clearUsageData(admirals.getFederationAdmirals());
-    }
+    private static final class SwingClearUsageConfirmation implements ClearUsageConfirmation {
 
-    /**
-     * Clears history for Klingon-aligned Admirals.
-     */
-    private void clearKlingonUsageData() {
-        clearUsageData(admirals.getKlingonAdmirals());
-    }
+        private Component owner;
 
-    /**
-     * Clears history for both Romulan alignments.
-     */
-    private void clearRomulanUsageData() {
-        clearUsageData(admirals.getRomulanAdmirals());
-    }
-
-    /**
-     * Clears history for both Jem'Hadar alignments.
-     */
-    private void clearJemHadarUsageData() {
-        clearUsageData(admirals.getJemHadarAdmirals());
-    }
-
-    /**
-     * Clears only the represented Admirals and publishes their replacement rows.
-     */
-    private void clearUsageData(Collection<Admiral> collection) {
-        clearUsageData(Admirals.toArray(collection));
-    }
-
-    /**
-     * Clears only the represented Admirals and publishes their replacement rows.
-     */
-    private void clearUsageData(Admiral... array) {
-        for (Admiral admiral : array) {
-            admiral.clearUsage();
+        @Override
+        public boolean confirm(String scopeLabel) {
+            int result = JOptionPane.showConfirmDialog(
+                    SwingUtilities.getWindowAncestor(owner),
+                    String.format(MsgClearUsageData, scopeLabel),
+                    TitleClearUsageData,
+                    JOptionPane.YES_NO_OPTION,
+                    JOptionPane.QUESTION_MESSAGE);
+            return result == JOptionPane.YES_OPTION;
         }
-        setShipView(array);
+    }
+
+    /**
+     * Typed Ship usage selector scope shared by row projection and usage clearing.
+     */
+    private sealed interface UsageScope permits GroupScope, AdmiralScope {
+
+        /**
+         * Returns the player-facing display label for this scope.
+         */
+        String label();
+
+        /**
+         * Resolves the live Admirals currently covered by this scope.
+         */
+        List<Admiral> resolve(Admirals admirals);
+
+        /**
+         * Reports whether this scope covers the supplied Admiral.
+         */
+        boolean includes(Admiral admiral);
+    }
+
+    /**
+     * Fixed aggregate usage scopes in canonical selector order.
+     */
+    private enum GroupScope implements UsageScope {
+        ALL(LabelAllAdmirals, EnumSet.allOf(PlayerFaction.class)),
+        FEDERATION(LabelFederationAdmirals, EnumSet.of(
+                PlayerFaction.Federation, PlayerFaction.RomulanFed, PlayerFaction.JemHadarFed)),
+        KLINGON(LabelKlingonAdmirals, EnumSet.of(
+                PlayerFaction.Klingon, PlayerFaction.RomulanKDF, PlayerFaction.JemHadarKDF)),
+        ROMULAN(LabelRomulanAdmirals, EnumSet.of(
+                PlayerFaction.RomulanFed, PlayerFaction.RomulanKDF)),
+        JEM_HADAR(LabelJemHadarAdmirals, EnumSet.of(
+                PlayerFaction.JemHadarFed, PlayerFaction.JemHadarKDF));
+
+        private final String label;
+        private final EnumSet<PlayerFaction> factions;
+
+        GroupScope(String label, EnumSet<PlayerFaction> factions) {
+            this.label = label;
+            this.factions = factions;
+        }
+
+        private boolean isFactionGroup() {
+            return this != ALL;
+        }
+
+        @Override
+        public String label() {
+            return label;
+        }
+
+        @Override
+        public List<Admiral> resolve(Admirals admirals) {
+            List<Admiral> liveAdmirals = admirals.getAdmirals();
+            if (this == ALL) {
+                return liveAdmirals;
+            }
+            List<Admiral> matching = new ArrayList<Admiral>();
+            for (Admiral admiral : liveAdmirals) {
+                if (includes(admiral)) {
+                    matching.add(admiral);
+                }
+            }
+            return List.copyOf(matching);
+        }
+
+        @Override
+        public boolean includes(Admiral admiral) {
+            return admiral != null && (this == ALL || factions.contains(admiral.getFaction()));
+        }
+
+        @Override
+        public String toString() {
+            return label;
+        }
+    }
+
+    /**
+     * Individual Admiral usage scope matched strictly by reference identity.
+     */
+    private static final class AdmiralScope implements UsageScope {
+
+        private final Admiral admiral;
+
+        private AdmiralScope(Admiral admiral) {
+            this.admiral = Objects.requireNonNull(admiral, "admiral");
+        }
+
+        private Admiral admiral() {
+            return admiral;
+        }
+
+        @Override
+        public String label() {
+            return admiral.getName();
+        }
+
+        @Override
+        public List<Admiral> resolve(Admirals admirals) {
+            for (Admiral candidate : admirals.getAdmirals()) {
+                if (candidate == admiral) {
+                    return List.of(admiral);
+                }
+            }
+            return List.of();
+        }
+
+        @Override
+        public boolean includes(Admiral candidate) {
+            return candidate == admiral;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof AdmiralScope that && this.admiral == that.admiral;
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(admiral);
+        }
+
+        @Override
+        public String toString() {
+            String name = admiral.getName();
+            return name != null ? name : "";
+        }
+    }
+
+    /**
+     * Combo-box model exposing targeted single-item refresh notifications for
+     * in-place Admiral renames.
+     */
+    private static final class UsageScopeComboBoxModel extends DefaultComboBoxModel<UsageScope> {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        private void replaceAll(List<UsageScope> items, UsageScope selectedScope) {
+            if (matchesElements(items)) {
+                if (getSelectedItem() != selectedScope) {
+                    setSelectedItem(selectedScope);
+                }
+                return;
+            }
+            removeAllElements();
+            for (UsageScope item : items) {
+                addElement(item);
+            }
+            setSelectedItem(selectedScope);
+        }
+
+        private boolean matchesElements(List<UsageScope> items) {
+            if (getSize() != items.size()) {
+                return false;
+            }
+            for (int index = 0; index < items.size(); index++) {
+                if (getElementAt(index) != items.get(index)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        private void notifyItemChanged(int index) {
+            fireContentsChanged(this, index, index);
+        }
     }
 
     private final class DefaultSortAction extends AbstractAction {
@@ -311,7 +567,11 @@ final class ShipUsagePanel extends JPanel {
         /**
          * Applies the player's control choice on the event-dispatch thread.
          */
+        @Override
         public void actionPerformed(ActionEvent e) {
+            if (disposed) {
+                return;
+            }
             pnlShips.orderBy(ShipUsageSortOrder.Default);
         }
     }
@@ -332,7 +592,11 @@ final class ShipUsagePanel extends JPanel {
         /**
          * Applies the player's control choice on the event-dispatch thread.
          */
+        @Override
         public void actionPerformed(ActionEvent e) {
+            if (disposed) {
+                return;
+            }
             pnlShips.orderBy(ShipUsageSortOrder.MostUsed);
         }
     }
@@ -353,7 +617,11 @@ final class ShipUsagePanel extends JPanel {
         /**
          * Applies the player's control choice on the event-dispatch thread.
          */
+        @Override
         public void actionPerformed(ActionEvent e) {
+            if (disposed) {
+                return;
+            }
             pnlShips.orderBy(ShipUsageSortOrder.LeastUsed);
         }
     }
@@ -372,30 +640,23 @@ final class ShipUsagePanel extends JPanel {
         }
 
         /**
-         * Applies the player's control choice on the event-dispatch thread.
+         * Confirms and clears usage history for the exact captured scope on the
+         * event-dispatch thread.
          */
+        @Override
         public void actionPerformed(ActionEvent e) {
-            String title = TitleClearUsageData;
-            String name = cbxAdmirals.getSelectedItem().toString();
-            String message = String.format(MsgClearUsageData, name);
-            int result = JOptionPane.showConfirmDialog(SwingUtilities.getWindowAncestor(ShipUsagePanel.this), message, title,
-                    JOptionPane.YES_NO_OPTION, JOptionPane.QUESTION_MESSAGE);
-            if (result == JOptionPane.YES_OPTION) {
-                if (name == null || name.equals(LabelAllAdmirals)) {
-                    clearAllUsageData();
-                } else if (name.equals(LabelFederationAdmirals)) {
-                    clearFederationUsageData();
-                } else if (name.equals(LabelKlingonAdmirals)) {
-                    clearKlingonUsageData();
-                } else if (name.equals(LabelRomulanAdmirals)) {
-                    clearRomulanUsageData();
-                } else if (name.equals(LabelJemHadarAdmirals)) {
-                    clearJemHadarUsageData();
-                } else {
-                    Admiral admiral = admirals.findByName(name);
-                    clearUsageData(admiral);
-                }
+            if (disposed) {
+                return;
             }
+            UsageScope targetedScope = selectedScope();
+            if (!clearUsageConfirmation.confirm(targetedScope.label()) || disposed) {
+                return;
+            }
+            for (Admiral admiral : targetedScope.resolve(admirals)) {
+                admiral.clearUsage();
+            }
+            UsageScope activeScope = reconcileScopes(selectedScope());
+            presentScope(activeScope);
         }
     }
 
@@ -406,6 +667,9 @@ final class ShipUsagePanel extends JPanel {
          */
         @Override
         public void actionPerformed(ActionEvent e) {
+            if (disposed || suppressingSelectionEvents) {
+                return;
+            }
             refresh();
         }
 

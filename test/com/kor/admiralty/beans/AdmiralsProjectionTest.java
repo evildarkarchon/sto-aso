@@ -20,6 +20,10 @@ import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
 import org.junit.jupiter.api.Test;
 
+import java.beans.PropertyChangeEvent;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -275,5 +279,103 @@ class AdmiralsProjectionTest {
         assertUsageRow(rowsAfterClear, oneTimeShip, 0, true);
         assertFalse(rowsAfterClear.stream().anyMatch(row -> row.ship() == historicalShip));
         assertEquals(2, rowsAfterClear.size());
+    }
+
+    /**
+     * Verifies addAdmiral() publishes PROP_ADMIRALS with a null old value and the
+     * newly added Admiral as the new value.
+     */
+    @Test
+    void addAdmiralFiresPropAdmiralsEventWithNullOldValueAndAddedNewValue() {
+        Admirals admirals = new Admirals(GameData.builder().build());
+        List<PropertyChangeEvent> events = new ArrayList<>();
+        admirals.addPropertyChangeListener(events::add);
+
+        Admiral added = admirals.addAdmiral();
+
+        assertEquals(1, events.size());
+        PropertyChangeEvent event = events.getFirst();
+        assertSame(admirals, event.getSource());
+        assertEquals(Admirals.PROP_ADMIRALS, event.getPropertyName());
+        assertNull(event.getOldValue());
+        assertSame(added, event.getNewValue());
+    }
+
+    /**
+     * Verifies removeAdmiral() publishes PROP_ADMIRALS with the removed Admiral as
+     * the old value and a null new value.
+     */
+    @Test
+    void removeAdmiralFiresPropAdmiralsEventWithRemovedOldValueAndNullNewValue() {
+        Admirals admirals = new Admirals(GameData.builder().build());
+        Admiral removed = admirals.addAdmiral();
+        List<PropertyChangeEvent> events = new ArrayList<>();
+        admirals.addPropertyChangeListener(events::add);
+
+        admirals.removeAdmiral(removed);
+
+        assertEquals(1, events.size());
+        PropertyChangeEvent event = events.getFirst();
+        assertSame(admirals, event.getSource());
+        assertEquals(Admirals.PROP_ADMIRALS, event.getPropertyName());
+        assertSame(removed, event.getOldValue());
+        assertNull(event.getNewValue());
+        assertFalse(admirals.getAdmirals().contains(removed));
+    }
+
+    /**
+     * Verifies removeAdmiral() is a no-op and fires no event when given an Admiral
+     * not owned by the container.
+     */
+    @Test
+    void removeUnknownAdmiralFiresNoPropertyChangeEvent() {
+        GameData gameData = GameData.builder().build();
+        Admirals admirals = new Admirals(gameData);
+        Admiral unknown = new Admiral(gameData);
+        List<PropertyChangeEvent> events = new ArrayList<>();
+        admirals.addPropertyChangeListener(events::add);
+
+        admirals.removeAdmiral(unknown);
+        admirals.removeAdmiral(null);
+
+        assertTrue(events.isEmpty());
+        assertEquals(1, admirals.getAdmirals().size());
+    }
+
+    /**
+     * Verifies getShipUsageRows(Collection) matches varargs projection, returns an
+     * empty unmodifiable list for an empty collection, and rejects null inputs.
+     */
+    @Test
+    void usageRowsCollectionOverloadMatchesVarargsHandlesEmptyAndRejectsNulls() {
+        Ship activeShip = ship("Active Ship");
+        Ship oneTimeShip = ship("One-Time Ship");
+        Ship historicalShip = ship("Historical Ship");
+        GameData gameData = GameData.builder()
+                .ships(List.of(activeShip, oneTimeShip, historicalShip))
+                .build();
+        Admiral first = restoredAdmiral(gameData, Map.of(historicalShip, 4, oneTimeShip, 1));
+        Admiral second = restoredAdmiral(gameData, Map.of(historicalShip, 3));
+        Admirals admirals = Admirals.restore(gameData, List.of(first, second));
+        first.addReusableShips(List.of(activeShip), RosterState.ACTIVE);
+        second.adjustOneTimeShipQuantity(oneTimeShip, 2);
+
+        List<ShipUsageRow> fromVarargs = admirals.getShipUsageRows(first, second);
+        List<ShipUsageRow> fromCollection = admirals.getShipUsageRows(List.of(first, second));
+        List<ShipUsageRow> emptyRows = admirals.getShipUsageRows(List.of());
+
+        assertAll(
+                () -> assertEquals(fromVarargs, fromCollection),
+                () -> assertThrows(UnsupportedOperationException.class, fromCollection::clear),
+                () -> assertTrue(emptyRows.isEmpty()),
+                () -> assertThrows(UnsupportedOperationException.class, emptyRows::clear),
+                () -> assertThrows(NullPointerException.class,
+                        () -> admirals.getShipUsageRows((Collection<Admiral>) null)),
+                () -> assertThrows(NullPointerException.class,
+                        () -> admirals.getShipUsageRows(Arrays.asList(first, null))),
+                () -> assertThrows(NullPointerException.class,
+                        () -> admirals.getShipUsageRows((Admiral[]) null)),
+                () -> assertThrows(NullPointerException.class,
+                        () -> admirals.getShipUsageRows(first, null)));
     }
 }
