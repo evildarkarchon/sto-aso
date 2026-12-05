@@ -350,15 +350,13 @@ class AdmiralPanelTest {
     }
 
     /**
-     * Constructs the production root with explicit test adapters on the Swing
-     * event thread.
+     * Constructs the production root with an explicit modal-dialog seam on the
+     * Swing event thread.
      *
-     * @param admiral         fixed Admiral for the workspace lifetime
-     * @param gameData        reference data supplied to every child panel
-     * @param artwork         canonical Ship Artwork lifetime
-     * @param fileDialog      Roster import/export dialog adapter
-     * @param messageDialog   Assignment/deployment message adapter
-     * @param selectionDialog Roster Ship-selection adapter
+     * @param admiral  fixed Admiral for the workspace lifetime
+     * @param gameData reference data supplied to every child panel
+     * @param artwork  canonical Ship Artwork lifetime
+     * @param dialogs  consolidated workspace modal-dialog seam
      * @return constructed production root
      * @throws Exception if event-thread dispatch fails
      */
@@ -366,18 +364,14 @@ class AdmiralPanelTest {
             Admiral admiral,
             GameData gameData,
             ShipArtwork artwork,
-            ShipRosterPanel.RosterFileDialog fileDialog,
-            AssignmentSelectionPanel.MessageDialog messageDialog,
-            RosterSelectionDialog selectionDialog) throws Exception {
+            AdmiralWorkspaceDialogs dialogs) throws Exception {
         AtomicReference<AdmiralPanel> rootReference = new AtomicReference<AdmiralPanel>();
         SwingUtilities.invokeAndWait(() -> rootReference.set(new AdmiralPanel(
                 admiral,
                 gameData,
                 tempDir,
                 artwork,
-                fileDialog,
-                messageDialog,
-                selectionDialog)));
+                dialogs)));
         return rootReference.get();
     }
 
@@ -580,9 +574,11 @@ class AdmiralPanelTest {
         TrackingAdmiral admiral = new TrackingAdmiral(gameData);
         admiral.addReusableShips(List.of(plannedShip), RosterState.ACTIVE);
         admiral.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
-        AdmiralPanel root = createRootOnEventThread(admiral, gameData,
-                testArtwork(gameData), ShipRosterPanel.RosterFileDialog.swing(),
-                new RecordingAssignmentMessageDialog(), RosterSelectionDialog.swing());
+        AdmiralPanel root = createRootOnEventThread(
+                admiral,
+                gameData,
+                testArtwork(gameData),
+                new RecordingAssignmentMessageDialog());
         AssignmentSelectionPanel assignments = child(root, AssignmentSelectionPanel.class);
         AssignmentPanel editor = assignments.pnlAssignments[0];
         JFormattedTextField engineering = formattedFieldAt(editor, 1, 3);
@@ -711,8 +707,6 @@ class AdmiralPanelTest {
                 admiral,
                 gameData,
                 testArtwork(gameData),
-                ShipRosterPanel.RosterFileDialog.swing(),
-                AssignmentSelectionPanel.MessageDialog.swing(),
                 selectionDialog);
         ShipRosterPanel reusable = child(root, ShipRosterPanel.class);
         OneTimeShipPanel oneTime = child(root, OneTimeShipPanel.class);
@@ -973,10 +967,10 @@ class AdmiralPanelTest {
                 })) {
             ImageIcon specific = artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
             ImageIcon generic = artwork.forShip(ship, ShipArtwork.Presentation.GENERIC);
-            AdmiralPanel root = createRootOnEventThread(
-                    admiral, gameData, artwork,
-                    ShipRosterPanel.RosterFileDialog.swing(),
-                    AssignmentSelectionPanel.MessageDialog.swing(), RosterSelectionDialog.swing());
+            AtomicReference<AdmiralPanel> rootReference = new AtomicReference<AdmiralPanel>();
+            SwingUtilities.invokeAndWait(() -> rootReference.set(
+                    new AdmiralPanel(admiral, gameData, tempDir, artwork)));
+            AdmiralPanel root = rootReference.get();
             assertTrue(requested.await(5, TimeUnit.SECONDS), "Specific artwork was not requested");
 
             ShipRosterPanel roster = child(root, ShipRosterPanel.class);
@@ -1144,9 +1138,11 @@ class AdmiralPanelTest {
         Event eventChoice = gameData.events().iterator().next();
         Admiral admiral = new Admiral(gameData);
         admiral.addReusableShips(List.of(enterprise), RosterState.ACTIVE);
-        AdmiralPanel root = createRootOnEventThread(admiral, gameData,
-                testArtwork(gameData), ShipRosterPanel.RosterFileDialog.swing(),
-                new RecordingAssignmentMessageDialog(), RosterSelectionDialog.swing());
+        AdmiralPanel root = createRootOnEventThread(
+                admiral,
+                gameData,
+                testArtwork(gameData),
+                new RecordingAssignmentMessageDialog());
         AssignmentSelectionPanel assignments = child(root, AssignmentSelectionPanel.class);
         AssignmentPanel editor = assignments.pnlAssignments[0];
 
@@ -1194,9 +1190,7 @@ class AdmiralPanelTest {
                 admiral,
                 gameData,
                 testArtwork(gameData),
-                ShipRosterPanel.RosterFileDialog.swing(),
-                messageDialog,
-                RosterSelectionDialog.swing());
+                messageDialog);
 
         SwingUtilities.invokeAndWait(
                 () -> buttonWithDescription(root, DescPlanAssignments).doClick());
@@ -1228,9 +1222,7 @@ class AdmiralPanelTest {
                 admiral,
                 gameData,
                 testArtwork(gameData),
-                ShipRosterPanel.RosterFileDialog.swing(),
-                messageDialog,
-                RosterSelectionDialog.swing());
+                messageDialog);
         AssignmentSelectionPanel assignments = child(root, AssignmentSelectionPanel.class);
 
         SwingUtilities.invokeAndWait(() -> {
@@ -1330,9 +1322,7 @@ class AdmiralPanelTest {
                 admiral,
                 gameData,
                 testArtwork(gameData),
-                ShipRosterPanel.RosterFileDialog.swing(),
-                new RecordingAssignmentMessageDialog(),
-                RosterSelectionDialog.swing());
+                new RecordingAssignmentMessageDialog());
         AssignmentSelectionPanel assignments = child(root, AssignmentSelectionPanel.class);
         Assignment cleared = Assignment.empty();
         List<PropertyChangeEvent> assignmentEvents = new ArrayList<>();
@@ -1475,7 +1465,7 @@ class AdmiralPanelTest {
                                 JOptionPane.INFORMATION_MESSAGE,
                                 JOptionPane.ERROR_MESSAGE),
                         fileDialog.outcomes.stream()
-                                .map(ShipRosterPanel.RosterFileOutcome::messageType)
+                                .map(AdmiralWorkspaceDialogs.RosterFileOutcome::messageType)
                                 .toList()),
                 () -> assertEquals(
                         List.of(exportedActive.getName(), exportedMaintenance.getName()),
@@ -1490,32 +1480,32 @@ class AdmiralPanelTest {
                 () -> assertEquals(RosterState.ACTIVE, admiral.getRoster().getReusableState(canonicalImport)),
                 () -> assertFalse(Files.exists(tempDir.resolve("admirals.xml"))),
                 () -> assertEquals(
-                        new ShipRosterPanel.RosterFileOutcome(
-                                ShipRosterPanel.RosterFileOutcome.Type.SUCCESS,
+                        new AdmiralWorkspaceDialogs.RosterFileOutcome(
+                                AdmiralWorkspaceDialogs.RosterFileOutcome.Type.SUCCESS,
                                 String.format(MsgExportSuccessful, exportedFile.getFileName()),
                                 TitleExportShips),
                         fileDialog.outcomes.getFirst()),
                 () -> assertEquals(
-                        new ShipRosterPanel.RosterFileOutcome(
-                                ShipRosterPanel.RosterFileOutcome.Type.FAILURE,
+                        new AdmiralWorkspaceDialogs.RosterFileOutcome(
+                                AdmiralWorkspaceDialogs.RosterFileOutcome.Type.FAILURE,
                                 String.format(MsgExportFailed, unwritableExport.getFileName()),
                                 TitleExportShips),
                         fileDialog.outcomes.get(1)),
                 () -> assertEquals(
-                        new ShipRosterPanel.RosterFileOutcome(
-                                ShipRosterPanel.RosterFileOutcome.Type.SUCCESS,
+                        new AdmiralWorkspaceDialogs.RosterFileOutcome(
+                                AdmiralWorkspaceDialogs.RosterFileOutcome.Type.SUCCESS,
                                 String.format(MsgImportSuccessful, 2, defaultRosterFile.getFileName()),
                                 TitleImportShips),
                         fileDialog.outcomes.get(2)),
                 () -> assertEquals(
-                        new ShipRosterPanel.RosterFileOutcome(
-                                ShipRosterPanel.RosterFileOutcome.Type.NO_OP,
+                        new AdmiralWorkspaceDialogs.RosterFileOutcome(
+                                AdmiralWorkspaceDialogs.RosterFileOutcome.Type.NO_OP,
                                 String.format(MsgNoImport, noImportFile.getFileName()),
                                 TitleImportShips),
                         fileDialog.outcomes.get(3)),
                 () -> assertEquals(
-                        new ShipRosterPanel.RosterFileOutcome(
-                                ShipRosterPanel.RosterFileOutcome.Type.FAILURE,
+                        new AdmiralWorkspaceDialogs.RosterFileOutcome(
+                                AdmiralWorkspaceDialogs.RosterFileOutcome.Type.FAILURE,
                                 String.format(MsgImportFailed, missingFile.getFileName()),
                                 TitleImportShips),
                         fileDialog.outcomes.get(4)));
@@ -1624,9 +1614,7 @@ class AdmiralPanelTest {
                 admiral,
                 gameData,
                 artwork,
-                ShipRosterPanel.RosterFileDialog.swing(),
-                messageDialog,
-                RosterSelectionDialog.swing());
+                messageDialog);
         AssignmentSelectionPanel panel = child(root, AssignmentSelectionPanel.class);
 
         SwingUtilities.invokeAndWait(() -> buttonWithDescription(panel, DescPlanAssignments).doClick());
@@ -1715,13 +1703,10 @@ class AdmiralPanelTest {
         admiral.addReusableShips(List.of(delta, gamma), RosterState.MAINTENANCE);
         admiral.adjustOneTimeShipQuantity(beta, 1);
         admiral.adjustOneTimeShipQuantity(alpha, 1);
-        AdmiralPanel root = createRootOnEventThread(
-                admiral,
-                gameData,
-                testArtwork(gameData),
-                ShipRosterPanel.RosterFileDialog.swing(),
-                AssignmentSelectionPanel.MessageDialog.swing(),
-                RosterSelectionDialog.swing());
+        AtomicReference<AdmiralPanel> rootReference = new AtomicReference<AdmiralPanel>();
+        SwingUtilities.invokeAndWait(() -> rootReference.set(
+                new AdmiralPanel(admiral, gameData, tempDir, testArtwork(gameData))));
+        AdmiralPanel root = rootReference.get();
         ShipRosterPanel roster = child(root, ShipRosterPanel.class);
         OneTimeShipPanel oneTime = child(root, OneTimeShipPanel.class);
         StarshipTraitsPanel traits = child(root, StarshipTraitsPanel.class);
@@ -1762,13 +1747,10 @@ class AdmiralPanelTest {
         GameData gameData = GameData.builder().ships(List.of(beta, alpha)).build();
         Admiral admiral = new Admiral(gameData);
         admiral.addReusableShips(List.of(beta, alpha), RosterState.ACTIVE);
-        AdmiralPanel root = createRootOnEventThread(
-                admiral,
-                gameData,
-                testArtwork(gameData),
-                ShipRosterPanel.RosterFileDialog.swing(),
-                AssignmentSelectionPanel.MessageDialog.swing(),
-                RosterSelectionDialog.swing());
+        AtomicReference<AdmiralPanel> rootReference = new AtomicReference<AdmiralPanel>();
+        SwingUtilities.invokeAndWait(() -> rootReference.set(
+                new AdmiralPanel(admiral, gameData, tempDir, testArtwork(gameData))));
+        AdmiralPanel root = rootReference.get();
         ShipRosterPanel roster = child(root, ShipRosterPanel.class);
 
         SwingUtilities.invokeAndWait(() -> doubleClick(rosterList(roster, 0), 1));
@@ -1794,10 +1776,10 @@ class AdmiralPanelTest {
         Admiral admiral = new Admiral(gameData);
         admiral.addReusableShips(List.of(beta), RosterState.ACTIVE);
         RosterCard selectedCard = admiral.getRoster().getActiveCards().getFirst();
-        AdmiralPanel root = createRootOnEventThread(
-                admiral, gameData, testArtwork(gameData),
-                ShipRosterPanel.RosterFileDialog.swing(),
-                AssignmentSelectionPanel.MessageDialog.swing(), RosterSelectionDialog.swing());
+        AtomicReference<AdmiralPanel> rootReference = new AtomicReference<AdmiralPanel>();
+        SwingUtilities.invokeAndWait(() -> rootReference.set(
+                new AdmiralPanel(admiral, gameData, tempDir, testArtwork(gameData))));
+        AdmiralPanel root = rootReference.get();
         ShipRosterPanel roster = child(root, ShipRosterPanel.class);
 
         SwingUtilities.invokeAndWait(() -> {
@@ -1824,10 +1806,10 @@ class AdmiralPanelTest {
         Admiral admiral = new Admiral(gameData);
         admiral.addReusableShips(List.of(alpha), RosterState.ACTIVE);
         RosterView beforeClick = admiral.getRoster();
-        AdmiralPanel root = createRootOnEventThread(
-                admiral, gameData, testArtwork(gameData),
-                ShipRosterPanel.RosterFileDialog.swing(),
-                AssignmentSelectionPanel.MessageDialog.swing(), RosterSelectionDialog.swing());
+        AtomicReference<AdmiralPanel> rootReference = new AtomicReference<AdmiralPanel>();
+        SwingUtilities.invokeAndWait(() -> rootReference.set(
+                new AdmiralPanel(admiral, gameData, tempDir, testArtwork(gameData))));
+        AdmiralPanel root = rootReference.get();
         ShipRosterPanel roster = child(root, ShipRosterPanel.class);
 
         SwingUtilities.invokeAndWait(() -> {
@@ -1839,10 +1821,128 @@ class AdmiralPanelTest {
     }
 
     /**
+     * Verifies the NORTH Admiral header lays out all six identity controls across
+     * six explicit GridBag columns in row zero with non-zero spacing insets,
+     * including the Ship-priority label and combo box.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void headerPanelPlacesAllSixControlsInDistinctColumnsWithConfiguredInsets() throws Exception {
+        GameData gameData = GameData.builder().build();
+        Admiral admiral = new Admiral(gameData);
+        AtomicReference<AdmiralPanel> rootReference = new AtomicReference<AdmiralPanel>();
+        SwingUtilities.invokeAndWait(() -> rootReference.set(
+                new AdmiralPanel(admiral, gameData, tempDir, testArtwork(gameData))));
+        AdmiralPanel root = rootReference.get();
+
+        SwingUtilities.invokeAndWait(() -> {
+            BorderLayout rootLayout = assertInstanceOf(BorderLayout.class, root.getLayout());
+            JPanel header = assertInstanceOf(JPanel.class, rootLayout.getLayoutComponent(BorderLayout.NORTH));
+            GridBagLayout headerLayout = assertInstanceOf(GridBagLayout.class, header.getLayout());
+            Component[] headerComponents = header.getComponents();
+
+            assertAll(
+                    () -> assertEquals(6, headerLayout.columnWidths.length),
+                    () -> assertEquals(6, headerLayout.columnWeights.length),
+                    () -> assertEquals(6, headerComponents.length));
+
+            JLabel lblName = assertInstanceOf(JLabel.class, headerComponents[0]);
+            JTextField txtName = assertInstanceOf(JTextField.class, headerComponents[1]);
+            JLabel lblFaction = assertInstanceOf(JLabel.class, headerComponents[2]);
+            JComboBox<?> cbxFaction = assertInstanceOf(JComboBox.class, headerComponents[3]);
+            JLabel lblShipPriority = assertInstanceOf(JLabel.class, headerComponents[4]);
+            JComboBox<?> cbxShipPriority = assertInstanceOf(JComboBox.class, headerComponents[5]);
+
+            assertAll(
+                    () -> assertEquals(LabelName, lblName.getText()),
+                    () -> assertSame(root.txtName, txtName),
+                    () -> assertEquals(LabelFaction, lblFaction.getText()),
+                    () -> assertSame(root.cbxFaction, cbxFaction),
+                    () -> assertEquals(LabelShipPriority, lblShipPriority.getText()),
+                    () -> assertSame(root.cbxShipPriority, cbxShipPriority));
+
+            for (int column = 0; column < headerComponents.length; column++) {
+                Component component = headerComponents[column];
+                GridBagConstraints constraints = headerLayout.getConstraints(component);
+                int expectedColumn = column;
+                assertAll(
+                        () -> assertEquals(expectedColumn, constraints.gridx),
+                        () -> assertEquals(0, constraints.gridy),
+                        () -> assertTrue(constraints.insets.top > 0),
+                        () -> assertTrue(constraints.insets.bottom > 0),
+                        () -> assertTrue(constraints.insets.right > 0));
+            }
+
+            assertAll(
+                    () -> assertEquals(new Insets(5, 5, 5, 5), headerLayout.getConstraints(lblName).insets),
+                    () -> assertEquals(new Insets(5, 0, 5, 5), headerLayout.getConstraints(txtName).insets),
+                    () -> assertEquals(new Insets(5, 5, 5, 5), headerLayout.getConstraints(lblFaction).insets),
+                    () -> assertEquals(new Insets(5, 5, 5, 5), headerLayout.getConstraints(cbxFaction).insets),
+                    () -> assertEquals(new Insets(5, 5, 5, 5), headerLayout.getConstraints(lblShipPriority).insets),
+                    () -> assertEquals(new Insets(5, 5, 5, 5), headerLayout.getConstraints(cbxShipPriority).insets));
+        });
+    }
+
+    /**
+     * Verifies the production Swing modal-dialog factory rejects a null Ship
+     * Artwork dependency.
+     */
+    @Test
+    void swingWorkspaceDialogsRequireShipArtwork() {
+        assertThrows(NullPointerException.class, () -> AdmiralWorkspaceDialogs.swing(null));
+    }
+
+    /**
+     * Fails immediately on any modal dialog method not explicitly overridden by a
+     * test scenario.
+     */
+    private abstract static class FailFastWorkspaceDialogs implements AdmiralWorkspaceDialogs {
+
+        @Override
+        public File chooseFile(Window owner, JFileChooser chooser, String approveLabel) {
+            throw new AssertionError("Unexpected chooseFile dialog: " + approveLabel);
+        }
+
+        @Override
+        public void showRosterFileOutcome(Window owner, RosterFileOutcome outcome) {
+            throw new AssertionError("Unexpected showRosterFileOutcome dialog: " + outcome);
+        }
+
+        @Override
+        public void showMessage(Window owner, Object message) {
+            throw new AssertionError("Unexpected showMessage dialog: " + message);
+        }
+
+        @Override
+        public List<Ship> chooseReusableShips(
+                Window owner,
+                PlayerFaction faction,
+                Collection<Ship> candidates) {
+            throw new AssertionError("Unexpected chooseReusableShips dialog");
+        }
+
+        @Override
+        public List<Ship> chooseOneTimeShips(
+                Window owner,
+                PlayerFaction faction,
+                Collection<Ship> candidates) {
+            throw new AssertionError("Unexpected chooseOneTimeShips dialog");
+        }
+
+        @Override
+        public List<RosterCard> chooseRosterCards(
+                Window owner,
+                List<RosterCard> candidates,
+                String title) {
+            throw new AssertionError("Unexpected chooseRosterCards dialog: " + title);
+        }
+    }
+
+    /**
      * Records Assignment and deployment dialogs at the root's Swing boundary.
      */
-    private static final class RecordingAssignmentMessageDialog
-            implements AssignmentSelectionPanel.MessageDialog {
+    private static final class RecordingAssignmentMessageDialog extends FailFastWorkspaceDialogs {
 
         private final List<Object> messages = new ArrayList<Object>();
 
@@ -1850,7 +1950,7 @@ class AdmiralPanelTest {
          * Records dialog content without opening a native window.
          */
         @Override
-        public void show(Window owner, Object message) {
+        public void showMessage(Window owner, Object message) {
             messages.add(message);
         }
     }
@@ -1858,7 +1958,7 @@ class AdmiralPanelTest {
     /**
      * Supplies deterministic selections to every Roster dialog action.
      */
-    private static final class RecordingRosterSelectionDialog implements RosterSelectionDialog {
+    private static final class RecordingRosterSelectionDialog extends FailFastWorkspaceDialogs {
 
         private final Ship reusableShip;
         private final Ship oneTimeShip;
@@ -1881,9 +1981,8 @@ class AdmiralPanelTest {
         @Override
         public List<Ship> chooseReusableShips(
                 Window owner,
-                com.kor.admiralty.enums.PlayerFaction faction,
-                Collection<Ship> candidates,
-                ShipArtwork artwork) {
+                PlayerFaction faction,
+                Collection<Ship> candidates) {
             reusableAdditions++;
             assertTrue(candidates.contains(reusableShip));
             return List.of(reusableShip);
@@ -1895,9 +1994,8 @@ class AdmiralPanelTest {
         @Override
         public List<Ship> chooseOneTimeShips(
                 Window owner,
-                com.kor.admiralty.enums.PlayerFaction faction,
-                Collection<Ship> candidates,
-                ShipArtwork artwork) {
+                PlayerFaction faction,
+                Collection<Ship> candidates) {
             oneTimeAdditions++;
             assertTrue(candidates.contains(oneTimeShip));
             return List.of(oneTimeShip, oneTimeShip);
@@ -1910,7 +2008,6 @@ class AdmiralPanelTest {
         public List<RosterCard> chooseRosterCards(
                 Window owner,
                 List<RosterCard> candidates,
-                ShipArtwork artwork,
                 String title) {
             Ship selectedShip;
             if (reusableRemovals == 0) {
@@ -1930,12 +2027,13 @@ class AdmiralPanelTest {
     /**
      * Records the real chooser configuration and presents deterministic selections.
      */
-    private static final class RecordingRosterFileDialog implements ShipRosterPanel.RosterFileDialog {
+    private static final class RecordingRosterFileDialog extends FailFastWorkspaceDialogs {
 
         private final List<File> selections;
         private final List<JFileChooser> choosers = new ArrayList<JFileChooser>();
         private final List<String> approveLabels = new ArrayList<String>();
-        private final List<ShipRosterPanel.RosterFileOutcome> outcomes = new ArrayList<ShipRosterPanel.RosterFileOutcome>();
+        private final List<AdmiralWorkspaceDialogs.RosterFileOutcome> outcomes =
+                new ArrayList<AdmiralWorkspaceDialogs.RosterFileOutcome>();
         private int selectionIndex;
 
         /**
@@ -1961,7 +2059,7 @@ class AdmiralPanelTest {
          * Records one success, no-op, or failure presentation without opening a window.
          */
         @Override
-        public void showOutcome(Window owner, ShipRosterPanel.RosterFileOutcome outcome) {
+        public void showRosterFileOutcome(Window owner, AdmiralWorkspaceDialogs.RosterFileOutcome outcome) {
             outcomes.add(outcome);
         }
     }

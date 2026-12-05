@@ -29,7 +29,6 @@ import javax.swing.event.DocumentListener;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
-import java.beans.Beans;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.io.Serial;
@@ -39,19 +38,21 @@ import java.util.Objects;
 
 import static com.kor.admiralty.ui.resources.Strings.AdmiralPanel.*;
 
-public class AdmiralPanel extends JPanel implements PropertyChangeListener, RosterChangeListener {
+public final class AdmiralPanel extends JPanel {
 
     @Serial
     private static final long serialVersionUID = 6385797348923426101L;
 
     private final Admiral admiral;
+    private final PropertyChangeListener propertyChangeListener = this::handlePropertyChange;
+    private final RosterChangeListener rosterChangeListener = this::handleRosterChange;
     private final ShipRosterPanel pnlPrimaryShips;
     private final OneTimeShipPanel pnlOneTime;
     private final AssignmentSelectionPanel pnlAssignments;
     private final StarshipTraitsPanel pnlStarshipTraits;
-    protected JTextField txtName;
-    protected JComboBox<PlayerFaction> cbxFaction;
-    protected JComboBox<ShipPriority> cbxShipPriority;
+    JTextField txtName;
+    JComboBox<PlayerFaction> cbxFaction;
+    JComboBox<ShipPriority> cbxShipPriority;
     private AdmiralWorkspaceView workspaceView;
     private boolean disposed;
     private boolean projecting;
@@ -74,23 +75,25 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
             GameData gameData,
             Path dataDirectory,
             ShipArtwork shipArtwork) {
+        Swing.requireEventDispatchThread("construct an Admiral workspace");
         this(
                 admiral,
                 gameData,
                 dataDirectory,
                 shipArtwork,
-                ShipRosterPanel.RosterFileDialog.swing());
+                AdmiralWorkspaceDialogs.swing(Objects.requireNonNull(shipArtwork, "shipArtwork")));
     }
 
     /**
-     * Builds the root with a narrow file-dialog boundary so headless integration
-     * tests can click the real Roster actions without opening native windows.
+     * Builds the root with every modal interaction supplied through one internal
+     * dialog seam. This overload keeps headless tests on the production root
+     * without exposing dialog mechanics through its public interface.
      *
-     * @param admiral          fixed initial Admiral selection
-     * @param gameData         read-only reference data used by Ship, Assignment, and Event lookup
-     * @param dataDirectory    resolved application data directory used by file choosers
-     * @param shipArtwork      shared artwork for reusable and One-Time Ship presentation
-     * @param rosterFileDialog file selection and outcome-presentation boundary
+     * @param admiral       fixed construction-time Admiral
+     * @param gameData      read-only reference data used by Ship, Assignment, and Event lookup
+     * @param dataDirectory resolved application data directory used by file choosers
+     * @param shipArtwork   shared artwork for reusable and One-Time Ship presentation
+     * @param dialogs       consolidated modal chooser, message, and Ship-selection seam
      * @throws NullPointerException  if any dependency is {@code null}
      * @throws IllegalStateException if construction occurs outside the Swing event thread
      */
@@ -99,86 +102,22 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
             GameData gameData,
             Path dataDirectory,
             ShipArtwork shipArtwork,
-            ShipRosterPanel.RosterFileDialog rosterFileDialog) {
-        this(
-                admiral,
-                gameData,
-                dataDirectory,
-                shipArtwork,
-                rosterFileDialog,
-                AssignmentSelectionPanel.MessageDialog.swing());
-    }
-
-    /**
-     * Builds the root with narrow file and message boundaries for headless root
-     * integration tests.
-     *
-     * @param admiral                 fixed construction-time Admiral
-     * @param gameData                read-only reference data used by Ship, Assignment, and Event lookup
-     * @param dataDirectory           resolved application data directory used by file choosers
-     * @param shipArtwork             shared artwork for reusable and One-Time Ship presentation
-     * @param rosterFileDialog        file selection and outcome-presentation boundary
-     * @param assignmentMessageDialog Assignment and deployment message boundary
-     * @throws NullPointerException  if any dependency is {@code null}
-     * @throws IllegalStateException if construction occurs outside the Swing event thread
-     */
-    AdmiralPanel(
-            Admiral admiral,
-            GameData gameData,
-            Path dataDirectory,
-            ShipArtwork shipArtwork,
-            ShipRosterPanel.RosterFileDialog rosterFileDialog,
-            AssignmentSelectionPanel.MessageDialog assignmentMessageDialog) {
-        this(
-                admiral,
-                gameData,
-                dataDirectory,
-                shipArtwork,
-                rosterFileDialog,
-                assignmentMessageDialog,
-                RosterSelectionDialog.swing());
-    }
-
-    /**
-     * Builds the root with every modal interaction supplied as an internal adapter.
-     * This overload keeps headless tests on the production root without exposing
-     * dialog mechanics through its public interface.
-     *
-     * @param admiral                 fixed construction-time Admiral
-     * @param gameData                read-only reference data used by Ship, Assignment, and Event lookup
-     * @param dataDirectory           resolved application data directory used by file choosers
-     * @param shipArtwork             shared artwork for reusable and One-Time Ship presentation
-     * @param rosterFileDialog        file selection and outcome-presentation boundary
-     * @param assignmentMessageDialog Assignment and deployment message boundary
-     * @param rosterSelectionDialog   reusable and One-Time Ship selection seam
-     * @throws NullPointerException  if any dependency is {@code null}
-     * @throws IllegalStateException if construction occurs outside the Swing event thread
-     */
-    AdmiralPanel(
-            Admiral admiral,
-            GameData gameData,
-            Path dataDirectory,
-            ShipArtwork shipArtwork,
-            ShipRosterPanel.RosterFileDialog rosterFileDialog,
-            AssignmentSelectionPanel.MessageDialog assignmentMessageDialog,
-            RosterSelectionDialog rosterSelectionDialog) {
+            AdmiralWorkspaceDialogs dialogs) {
         Swing.requireEventDispatchThread("construct an Admiral workspace");
         this.admiral = Objects.requireNonNull(admiral, "admiral");
         Objects.requireNonNull(gameData, "gameData");
         Objects.requireNonNull(dataDirectory, "dataDirectory");
         Objects.requireNonNull(shipArtwork, "shipArtwork");
-        Objects.requireNonNull(rosterFileDialog, "rosterFileDialog");
-        Objects.requireNonNull(assignmentMessageDialog, "assignmentMessageDialog");
-        Objects.requireNonNull(rosterSelectionDialog, "rosterSelectionDialog");
+        Objects.requireNonNull(dialogs, "dialogs");
         setLayout(new BorderLayout(5, 5));
 
         JPanel pnlAdmiral = new JPanel();
         pnlAdmiral.setBorder(null);
         add(pnlAdmiral, BorderLayout.NORTH);
         GridBagLayout gbl_pnlAdmiral = new GridBagLayout();
-        gbl_pnlAdmiral.columnWidths = new int[]{0, 0, 0, 0, 0};
+        gbl_pnlAdmiral.columnWidths = new int[]{0, 0, 0, 0, 0, 0};
         gbl_pnlAdmiral.rowHeights = new int[]{0};
-        gbl_pnlAdmiral.columnWeights = new double[]{0.0, 1.0, 0.0, 0.0, 0.0};
+        gbl_pnlAdmiral.columnWeights = new double[]{0.0, 1.0, 0.0, 0.0, 0.0, 0.0};
         gbl_pnlAdmiral.rowWeights = new double[]{0.0};
         pnlAdmiral.setLayout(gbl_pnlAdmiral);
 
@@ -228,19 +167,15 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
         gbc_lblFaction.gridy = 0;
         pnlAdmiral.add(lblFaction, gbc_lblFaction);
 
-        if (Beans.isDesignTime()) {
-            cbxFaction = new JComboBox<PlayerFaction>();
-        } else {
-            cbxFaction = new JComboBox<PlayerFaction>(PlayerFaction.values());
-            cbxFaction.addActionListener(new ActionListener() {
-                public void actionPerformed(ActionEvent e) {
-                    PlayerFaction faction = (PlayerFaction) cbxFaction.getSelectedItem();
-                    if (acceptsUserIntent()) {
-                        admiral.setFaction(faction);
-                    }
+        cbxFaction = new JComboBox<PlayerFaction>(PlayerFaction.values());
+        cbxFaction.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                PlayerFaction faction = (PlayerFaction) cbxFaction.getSelectedItem();
+                if (acceptsUserIntent()) {
+                    admiral.setFaction(faction);
                 }
-            });
-        }
+            }
+        });
         GridBagConstraints gbc_cbxFaction = new GridBagConstraints();
         gbc_cbxFaction.weightx = 10.0;
         gbc_cbxFaction.anchor = GridBagConstraints.WEST;
@@ -252,37 +187,29 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
         JLabel lblShipPriority = new JLabel(LabelShipPriority);
         lblShipPriority.setHorizontalAlignment(SwingConstants.RIGHT);
         GridBagConstraints gbc_lblShipPriority = new GridBagConstraints();
-        gbc_lblShipPriority.fill = GridBagConstraints.HORIZONTAL;
         gbc_lblShipPriority.weightx = 1.0;
-        gbc_lblFaction.weightx = 1.0;
-        gbc_lblFaction.fill = GridBagConstraints.HORIZONTAL;
-        gbc_lblFaction.insets = new Insets(5, 5, 5, 5);
-        gbc_lblFaction.gridx = 4;
-        gbc_lblFaction.gridy = 0;
+        gbc_lblShipPriority.fill = GridBagConstraints.HORIZONTAL;
+        gbc_lblShipPriority.insets = new Insets(5, 5, 5, 5);
+        gbc_lblShipPriority.gridx = 4;
+        gbc_lblShipPriority.gridy = 0;
         pnlAdmiral.add(lblShipPriority, gbc_lblShipPriority);
 
-        if (Beans.isDesignTime()) {
-            cbxShipPriority = new JComboBox<ShipPriority>();
-        } else {
-            cbxShipPriority = new JComboBox<ShipPriority>(ShipPriority.values());
-            cbxShipPriority.addActionListener(new ActionListener() {
-                public void actionPerformed(ActionEvent e) {
-                    ShipPriority priority = (ShipPriority) cbxShipPriority.getSelectedItem();
-                    if (acceptsUserIntent()) {
-                        admiral.setPrioritizeActive(priority == ShipPriority.Active);
-                    }
+        cbxShipPriority = new JComboBox<ShipPriority>(ShipPriority.values());
+        cbxShipPriority.addActionListener(new ActionListener() {
+            public void actionPerformed(ActionEvent e) {
+                ShipPriority priority = (ShipPriority) cbxShipPriority.getSelectedItem();
+                if (acceptsUserIntent()) {
+                    admiral.setPrioritizeActive(priority == ShipPriority.Active);
                 }
-            });
-        }
-        GridBagConstraints gbc_btnShipPriority = new GridBagConstraints();
-        gbc_btnShipPriority.anchor = GridBagConstraints.WEST;
-        gbc_btnShipPriority.weightx = 10.0;
-        gbc_cbxFaction.weightx = 10.0;
-        gbc_cbxFaction.anchor = GridBagConstraints.WEST;
-        gbc_cbxFaction.insets = new Insets(5, 5, 5, 5);
-        gbc_cbxFaction.gridx = 5;
-        gbc_cbxFaction.gridy = 0;
-        pnlAdmiral.add(cbxShipPriority, gbc_btnShipPriority);
+            }
+        });
+        GridBagConstraints gbc_cbxShipPriority = new GridBagConstraints();
+        gbc_cbxShipPriority.weightx = 10.0;
+        gbc_cbxShipPriority.anchor = GridBagConstraints.WEST;
+        gbc_cbxShipPriority.insets = new Insets(5, 5, 5, 5);
+        gbc_cbxShipPriority.gridx = 5;
+        gbc_cbxShipPriority.gridy = 0;
+        pnlAdmiral.add(cbxShipPriority, gbc_cbxShipPriority);
 
         JTabbedPane tabAdmiral = new JTabbedPane(JTabbedPane.TOP);
         add(tabAdmiral, BorderLayout.CENTER);
@@ -291,15 +218,14 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
                 gameData,
                 dataDirectory,
                 shipArtwork,
-                rosterFileDialog,
-                rosterSelectionDialog,
+                dialogs,
                 createRosterActions());
         tabAdmiral.addTab(TabPrimary, null, pnlPrimaryShips, null);
 
         pnlOneTime = new OneTimeShipPanel(
                 gameData,
                 shipArtwork,
-                rosterSelectionDialog,
+                dialogs,
                 createOneTimeActions());
         tabAdmiral.addTab(LabelOneTimeShips, null, pnlOneTime, null);
 
@@ -307,7 +233,7 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
                 gameData,
                 shipArtwork,
                 createAssignmentActions(),
-                assignmentMessageDialog);
+                dialogs);
         tabAdmiral.addTab(TabAssignments, null, pnlAssignments, null);
 
         pnlStarshipTraits = new StarshipTraitsPanel(shipArtwork);
@@ -333,8 +259,8 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
      */
     private void initializeWorkspace() {
         projectWorkspace(createWorkspaceView(admiral.getRoster()));
-        admiral.addPropertyChangeListener(this);
-        admiral.addRosterChangeListener(this);
+        admiral.addPropertyChangeListener(propertyChangeListener);
+        admiral.addRosterChangeListener(rosterChangeListener);
     }
 
     /**
@@ -406,8 +332,7 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
      * @param e committed Admiral property change
      * @throws IllegalStateException if invoked outside the Swing event thread
      */
-    @Override
-    public void propertyChange(PropertyChangeEvent e) {
+    private void handlePropertyChange(PropertyChangeEvent e) {
         Swing.requireEventDispatchThread("project an Admiral property change");
         if (disposed) {
             return;
@@ -427,8 +352,7 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
      * @param change committed Roster transition
      * @throws IllegalStateException if invoked outside the Swing event thread
      */
-    @Override
-    public void rosterChanged(RosterChange change) {
+    private void handleRosterChange(RosterChange change) {
         Swing.requireEventDispatchThread("project a committed Roster change");
         if (!disposed) {
             // Retain displayed Solutions so deploying an older revision can surface the
@@ -453,8 +377,8 @@ public class AdmiralPanel extends JPanel implements PropertyChangeListener, Rost
         // Mark first so synchronous callbacks cannot re-enter the workspace while its
         // listener ownership is being dismantled.
         disposed = true;
-        admiral.removePropertyChangeListener(this);
-        admiral.removeRosterChangeListener(this);
+        admiral.removePropertyChangeListener(propertyChangeListener);
+        admiral.removeRosterChangeListener(rosterChangeListener);
         pnlAssignments.dispose();
         disableComponentTree(this);
     }

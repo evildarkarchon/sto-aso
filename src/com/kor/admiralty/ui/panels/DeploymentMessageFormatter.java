@@ -14,7 +14,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-package com.kor.admiralty.ui;
+package com.kor.admiralty.ui.panels;
 
 import com.kor.admiralty.beans.Deployment;
 import com.kor.admiralty.beans.DeploymentOutcome;
@@ -22,11 +22,12 @@ import com.kor.admiralty.beans.DeploymentRejection;
 import com.kor.admiralty.beans.RosterCard;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Owns Swing-facing text for structured Admiral deployment outcomes.
  */
-public final class DeploymentMessageFormatter {
+final class DeploymentMessageFormatter {
 
     private DeploymentMessageFormatter() {
     }
@@ -39,7 +40,8 @@ public final class DeploymentMessageFormatter {
      * @return dialog-ready plain text or HTML
      * @throws NullPointerException if {@code outcome} is null
      */
-    public static String format(DeploymentOutcome outcome) {
+    static String format(DeploymentOutcome outcome) {
+        Objects.requireNonNull(outcome, "outcome");
         if (outcome instanceof Deployment deployment) {
             String reusable = cardList(deployment.getReusableCards());
             String oneTime = cardList(deployment.getOneTimeCards());

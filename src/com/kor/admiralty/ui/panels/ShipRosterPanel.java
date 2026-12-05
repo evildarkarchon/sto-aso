@@ -24,8 +24,8 @@ import com.kor.admiralty.enums.PlayerFaction;
 import com.kor.admiralty.enums.ShipSortOrder;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.io.RosterTextTransfer;
-import com.kor.admiralty.ui.RosterCardSelections;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
+import com.kor.admiralty.ui.panels.AdmiralWorkspaceDialogs.RosterFileOutcome;
 import com.kor.admiralty.ui.resources.Images;
 import com.kor.admiralty.ui.resources.Swing;
 import com.kor.admiralty.ui.shipfilter.ShipFilterView;
@@ -49,7 +49,7 @@ import java.util.logging.Logger;
 import static com.kor.admiralty.ui.resources.Strings.AdmiralPanel.*;
 import static com.kor.admiralty.ui.resources.Strings.Empty;
 
-public final class ShipRosterPanel extends JPanel {
+final class ShipRosterPanel extends JPanel {
 
     @Serial
     private static final long serialVersionUID = -6255733882357549115L;
@@ -64,9 +64,7 @@ public final class ShipRosterPanel extends JPanel {
     private final Action actionImportShips = new ImportShipsAction();
     private final GameData gameData;
     private final Path dataDirectory;
-    private final ShipArtwork shipArtwork;
-    private final RosterFileDialog rosterFileDialog;
-    private final RosterSelectionDialog rosterSelectionDialog;
+    private final AdmiralWorkspaceDialogs dialogs;
     private final Actions actions;
     private final ShipFilterView<RosterCard, ShipSortOrder> activeView;
     private final ShipFilterView<RosterCard, ShipSortOrder> maintenanceView;
@@ -77,12 +75,13 @@ public final class ShipRosterPanel extends JPanel {
     private JLabel lblMaintenance;
 
     /**
-     * Creates reusable-Roster presentation with explicit lookup, artwork, and user
-     * intent dependencies.
+     * Creates reusable-Roster presentation with explicit lookup, artwork, dialog,
+     * and user-intent dependencies.
      *
      * @param gameData      reference data used by reusable Ship selection and import
      * @param dataDirectory resolved application data directory used by file choosers
-     * @param shipArtwork   shared artwork used by lists and selection dialogs
+     * @param shipArtwork   shared artwork used by reusable Roster lists
+     * @param dialogs       consolidated modal chooser, outcome, and Ship-selection seam
      * @param actions       root-owned boundary for Roster user intent
      * @throws NullPointerException if any dependency is {@code null}
      */
@@ -90,65 +89,12 @@ public final class ShipRosterPanel extends JPanel {
             GameData gameData,
             Path dataDirectory,
             ShipArtwork shipArtwork,
-            Actions actions) {
-        this(
-                gameData,
-                dataDirectory,
-                shipArtwork,
-                RosterFileDialog.swing(),
-                actions);
-    }
-
-    /**
-     * Creates reusable-Roster presentation with a narrow file-dialog boundary for
-     * headless root integration tests.
-     *
-     * @param gameData         reference data used by reusable Ship selection and import
-     * @param dataDirectory    resolved application data directory used by file choosers
-     * @param shipArtwork      shared artwork used by lists and selection dialogs
-     * @param rosterFileDialog file selection and outcome-presentation boundary
-     * @param actions          root-owned boundary for Roster user intent
-     * @throws NullPointerException if any dependency is {@code null}
-     */
-    ShipRosterPanel(
-            GameData gameData,
-            Path dataDirectory,
-            ShipArtwork shipArtwork,
-            RosterFileDialog rosterFileDialog,
-            Actions actions) {
-        this(
-                gameData,
-                dataDirectory,
-                shipArtwork,
-                rosterFileDialog,
-                RosterSelectionDialog.swing(),
-                actions);
-    }
-
-    /**
-     * Creates reusable-Roster presentation with supplied file and Ship-selection
-     * adapters for root integration tests.
-     *
-     * @param gameData              reference data used by reusable Ship selection and import
-     * @param dataDirectory         resolved application data directory used by file choosers
-     * @param shipArtwork           shared artwork used by lists and selection dialogs
-     * @param rosterFileDialog      file selection and outcome-presentation boundary
-     * @param rosterSelectionDialog reusable Ship add/remove selection seam
-     * @param actions               root-owned boundary for Roster user intent
-     * @throws NullPointerException if any dependency is {@code null}
-     */
-    ShipRosterPanel(
-            GameData gameData,
-            Path dataDirectory,
-            ShipArtwork shipArtwork,
-            RosterFileDialog rosterFileDialog,
-            RosterSelectionDialog rosterSelectionDialog,
+            AdmiralWorkspaceDialogs dialogs,
             Actions actions) {
         this.gameData = Objects.requireNonNull(gameData, "gameData");
         this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
-        this.shipArtwork = Objects.requireNonNull(shipArtwork, "shipArtwork");
-        this.rosterFileDialog = Objects.requireNonNull(rosterFileDialog, "rosterFileDialog");
-        this.rosterSelectionDialog = Objects.requireNonNull(rosterSelectionDialog, "rosterSelectionDialog");
+        Objects.requireNonNull(shipArtwork, "shipArtwork");
+        this.dialogs = Objects.requireNonNull(dialogs, "dialogs");
         this.actions = Objects.requireNonNull(actions, "actions");
         GridBagLayout gbl_panel = new GridBagLayout();
         gbl_panel.columnWidths = new int[]{0, 0, 0, 0, 0};
@@ -378,8 +324,10 @@ public final class ShipRosterPanel extends JPanel {
      * @return structured success or failure presentation
      */
     private RosterFileOutcome exportRoster(File file) {
-        TreeSet<Ship> ships = new TreeSet<Ship>(
-                RosterCardSelections.ships(rosterView.getReusableCards()));
+        TreeSet<Ship> ships = new TreeSet<Ship>();
+        for (RosterCard card : rosterView.getReusableCards()) {
+            ships.add(card.getShip());
+        }
         String filename = file.getName();
         try {
             RosterTextTransfer.exportShips(file.toPath(), ships);
@@ -429,34 +377,6 @@ public final class ShipRosterPanel extends JPanel {
     }
 
     /**
-     * Opens the production Swing chooser and message dialogs.
-     */
-    private enum SwingRosterFileDialog implements RosterFileDialog {
-        INSTANCE;
-
-        /**
-         * Returns the approved selected file, or {@code null} after cancellation.
-         */
-        @Override
-        public File chooseFile(Window owner, JFileChooser chooser, String approveLabel) {
-            int result = chooser.showDialog(owner, approveLabel);
-            return result == JFileChooser.APPROVE_OPTION ? chooser.getSelectedFile() : null;
-        }
-
-        /**
-         * Presents the outcome with its established title and severity.
-         */
-        @Override
-        public void showOutcome(Window owner, RosterFileOutcome outcome) {
-            JOptionPane.showMessageDialog(
-                    owner,
-                    outcome.message(),
-                    outcome.title(),
-                    outcome.messageType());
-        }
-    }
-
-    /**
      * Receives reusable-Roster intent without exposing Admiral.
      */
     interface Actions {
@@ -477,96 +397,6 @@ public final class ShipRosterPanel extends JPanel {
         void removeReusableCards(List<RosterCard> cards);
     }
 
-    /**
-     * Keeps native file selection and message presentation at the outer Swing
-     * boundary while Roster mutation remains local to this panel.
-     */
-    interface RosterFileDialog {
-
-        /**
-         * Returns the production Swing implementation.
-         *
-         * @return shared native-dialog boundary
-         */
-        static RosterFileDialog swing() {
-            return SwingRosterFileDialog.INSTANCE;
-        }
-
-        /**
-         * Presents one configured chooser.
-         *
-         * @param owner        dialog owner derived from Swing ancestry
-         * @param chooser      configured Roster text-file chooser
-         * @param approveLabel established approve-button label
-         * @return selected file, or {@code null} when the user cancels
-         */
-        File chooseFile(Window owner, JFileChooser chooser, String approveLabel);
-
-        /**
-         * Presents one structured Roster file-operation outcome.
-         *
-         * @param owner   dialog owner derived from Swing ancestry
-         * @param outcome success, no-op, or failure presentation
-         */
-        void showOutcome(Window owner, RosterFileOutcome outcome);
-    }
-
-    /**
-     * Captures one file-operation meaning and its established dialog presentation.
-     */
-    record RosterFileOutcome(Type type, String message, String title) {
-
-        /**
-         * Validates complete outcome presentation at construction.
-         *
-         * @throws NullPointerException if {@code type}, {@code message}, or
-         *                              {@code title} is {@code null}
-         */
-        RosterFileOutcome {
-            Objects.requireNonNull(type, "type");
-            Objects.requireNonNull(message, "message");
-            Objects.requireNonNull(title, "title");
-        }
-
-        /**
-         * Returns the Swing severity implied by this semantic outcome.
-         *
-         * @return one of the {@link JOptionPane} message constants
-         */
-        int messageType() {
-            return type.messageType();
-        }
-
-        /**
-         * Established semantic categories shared by import and export.
-         */
-        enum Type {
-            SUCCESS(JOptionPane.INFORMATION_MESSAGE),
-            NO_OP(JOptionPane.INFORMATION_MESSAGE),
-            FAILURE(JOptionPane.ERROR_MESSAGE);
-
-            private final int messageType;
-
-            /**
-             * Captures the Swing severity implied by this semantic outcome.
-             *
-             * @param messageType one of the {@link JOptionPane} message constants
-             */
-            Type(int messageType) {
-                this.messageType = messageType;
-            }
-
-            /**
-             * Returns the established Swing presentation severity.
-             *
-             * @return one of the {@link JOptionPane} message constants
-             */
-            int messageType() {
-                return messageType;
-            }
-        }
-    }
-
     private class ExportShipsAction extends AbstractAction {
         @Serial
         private static final long serialVersionUID = -7749618373959400163L;
@@ -585,9 +415,9 @@ public final class ShipRosterPanel extends JPanel {
         @Override
         public void actionPerformed(ActionEvent event) {
             Window window = SwingUtilities.getWindowAncestor((Component) event.getSource());
-            File file = rosterFileDialog.chooseFile(window, createExportFileChooser(), LabelExportShips);
+            File file = dialogs.chooseFile(window, createExportFileChooser(), LabelExportShips);
             if (file != null) {
-                rosterFileDialog.showOutcome(window, exportRoster(file));
+                dialogs.showRosterFileOutcome(window, exportRoster(file));
             }
         }
     }
@@ -610,9 +440,9 @@ public final class ShipRosterPanel extends JPanel {
         @Override
         public void actionPerformed(ActionEvent event) {
             Window window = SwingUtilities.getWindowAncestor((Component) event.getSource());
-            File file = rosterFileDialog.chooseFile(window, createImportFileChooser(), LabelImportShips);
+            File file = dialogs.chooseFile(window, createImportFileChooser(), LabelImportShips);
             if (file != null) {
-                rosterFileDialog.showOutcome(window, importRoster(file));
+                dialogs.showRosterFileOutcome(window, importRoster(file));
             }
         }
     }
@@ -714,11 +544,10 @@ public final class ShipRosterPanel extends JPanel {
             for (RosterCard card : rosterView.getReusableCards()) {
                 inputShips.remove(card.getShip());
             }
-            List<Ship> ships = rosterSelectionDialog.chooseReusableShips(
+            List<Ship> ships = dialogs.chooseReusableShips(
                     window,
                     faction,
-                    inputShips,
-                    shipArtwork);
+                    inputShips);
             if (!ships.isEmpty()) {
                 actions.addReusableShips(ships, RosterState.ACTIVE);
             }
@@ -740,10 +569,9 @@ public final class ShipRosterPanel extends JPanel {
         @Override
         public void actionPerformed(ActionEvent e) {
             Window window = SwingUtilities.getWindowAncestor((Component) e.getSource());
-            List<RosterCard> selectedCards = rosterSelectionDialog.chooseRosterCards(
+            List<RosterCard> selectedCards = dialogs.chooseRosterCards(
                     window,
                     rosterView.getReusableCards(),
-                    shipArtwork,
                     TitleRemoveActiveShips);
             if (!selectedCards.isEmpty()) {
                 actions.removeReusableCards(selectedCards);

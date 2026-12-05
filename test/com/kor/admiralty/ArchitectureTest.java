@@ -1064,21 +1064,20 @@ class ArchitectureTest {
     }
 
     /**
-     * Verifies the production Roster selection adapter delegates every modal
-     * workflow through named Ship Filter paths and cannot return to either
-     * retired selection panel.
+     * Verifies no production workspace panel under {@code ui.panels} references
+     * either retired Ship Filter selection panel.
      *
-     * @throws IOException if the adapter source cannot be read
+     * @throws IOException if panel sources cannot be scanned
      */
     @Test
     void rosterSelectionAdapterDoesNotReferenceLegacyPanels() throws IOException {
-        Path adapter = Path.of(
-                "src", "com", "kor", "admiralty", "ui", "panels", "RosterSelectionDialog.java");
-        String code = codeTokensOnly(Files.readString(adapter));
+        Path panelsRoot = Path.of("src", "com", "kor", "admiralty", "ui", "panels");
 
         assertAll(
-                () -> assertFalse(Pattern.compile("\\bShipSelectionPanel\\b").matcher(code).find()),
-                () -> assertFalse(Pattern.compile("\\bShipListPanel\\b").matcher(code).find()));
+                () -> assertFalse(javaSourcesUnder(panelsRoot).isEmpty(),
+                        "Expected production sources under ui.panels"),
+                () -> assertNoTypeReference(panelsRoot, "ShipSelectionPanel"),
+                () -> assertNoTypeReference(panelsRoot, "ShipListPanel"));
     }
 
     /**
@@ -1678,6 +1677,180 @@ class ArchitectureTest {
                 () -> assertPackagePrivateNestedType(nestedTypes, "ClearUsageConfirmation"),
                 () -> assertEquals(List.of(), declaredRetiredUsagePanelMethods,
                         "ShipUsagePanel must not declare retired forwarding methods"));
+    }
+
+    /**
+     * Enforces the consolidated {@code ui.panels} seam: {@code AdmiralPanel} is
+     * the sole public type and exposes only its public constructor and
+     * {@code dispose()}, child panels and {@code AdmiralWorkspaceDialogs} remain
+     * package-private, legacy {@code Beans.isDesignTime()} checks are absent, and
+     * retired UI types remain deleted.
+     *
+     * @throws IOException            if production sources cannot be scanned
+     * @throws ClassNotFoundException if an expected workspace panel type cannot be loaded
+     */
+    @Test
+    void uiPanelsExposesOnlyAdmiralPanelAndRetiresOrphanedUiTypes()
+            throws IOException, ClassNotFoundException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        Path panelsRoot = sourceRoot.resolve("ui/panels");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
+        Set<String> expectedPublicPanelsTypes = Set.of("AdmiralPanel");
+        Set<String> exposedPanelsTypes = publicTypesUnder(panelsRoot, expectedPublicPanelsTypes, "ui.panels");
+
+        Class<?> admiralPanel = com.kor.admiralty.ui.panels.AdmiralPanel.class;
+        Class<?> workspaceDialogs = Class.forName("com.kor.admiralty.ui.panels.AdmiralWorkspaceDialogs");
+        int admiralPanelModifiers = admiralPanel.getModifiers();
+        int dialogsModifiers = workspaceDialogs.getModifiers();
+
+        List<java.lang.reflect.Constructor<?>> admiralPanelConstructors = Arrays.stream(
+                        admiralPanel.getDeclaredConstructors())
+                .filter(constructor -> !constructor.isSynthetic())
+                .toList();
+        List<java.lang.reflect.Constructor<?>> publicAdmiralPanelConstructors = admiralPanelConstructors.stream()
+                .filter(constructor -> Modifier.isPublic(constructor.getModifiers()))
+                .toList();
+        List<java.lang.reflect.Constructor<?>> packagePrivateAdmiralPanelConstructors = admiralPanelConstructors.stream()
+                .filter(constructor -> !Modifier.isPublic(constructor.getModifiers())
+                        && !Modifier.isProtected(constructor.getModifiers())
+                        && !Modifier.isPrivate(constructor.getModifiers()))
+                .toList();
+        List<String> admiralPanelPublicMethods = Arrays.stream(admiralPanel.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic() && Modifier.isPublic(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> admiralPanelProtectedFields = Arrays.stream(admiralPanel.getDeclaredFields())
+                .filter(field -> !field.isSynthetic() && Modifier.isProtected(field.getModifiers()))
+                .map(field -> field.getName())
+                .sorted()
+                .toList();
+        List<String> admiralPanelProtectedMethods = Arrays.stream(admiralPanel.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic() && Modifier.isProtected(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+
+        assertAll(
+                () -> assertEquals(expectedPublicPanelsTypes, exposedPanelsTypes,
+                        "ui.panels must expose AdmiralPanel as its sole public type"),
+                () -> assertTrue(Modifier.isPublic(admiralPanelModifiers),
+                        "AdmiralPanel must remain public"),
+                () -> assertTrue(Modifier.isFinal(admiralPanelModifiers),
+                        "AdmiralPanel must remain final"),
+                () -> assertFalse(java.beans.PropertyChangeListener.class.isAssignableFrom(admiralPanel),
+                        "AdmiralPanel must not implement PropertyChangeListener"),
+                () -> assertFalse(com.kor.admiralty.beans.RosterChangeListener.class.isAssignableFrom(admiralPanel),
+                        "AdmiralPanel must not implement RosterChangeListener"),
+                () -> assertEquals(2, admiralPanelConstructors.size(),
+                        "AdmiralPanel must declare exactly two constructors"),
+                () -> assertEquals(1, publicAdmiralPanelConstructors.size(),
+                        "AdmiralPanel must declare exactly one public constructor"),
+                () -> assertEquals(1, packagePrivateAdmiralPanelConstructors.size(),
+                        "AdmiralPanel must declare exactly one package-private constructor"),
+                () -> assertTrue(packagePrivateAdmiralPanelConstructors.size() == 1
+                                && Arrays.asList(packagePrivateAdmiralPanelConstructors.getFirst().getParameterTypes())
+                                        .contains(workspaceDialogs),
+                        "AdmiralPanel package-private constructor must accept AdmiralWorkspaceDialogs"),
+                () -> assertEquals(List.of("dispose"), admiralPanelPublicMethods,
+                        "AdmiralPanel must expose only dispose() as a declared public method"),
+                () -> assertEquals(List.of(), admiralPanelProtectedFields,
+                        "AdmiralPanel must not declare protected fields"),
+                () -> assertEquals(List.of(), admiralPanelProtectedMethods,
+                        "AdmiralPanel must not declare protected methods"),
+                () -> assertTrue(workspaceDialogs.isInterface(),
+                        "AdmiralWorkspaceDialogs must remain an interface"),
+                () -> assertFalse(Modifier.isPublic(dialogsModifiers),
+                        "AdmiralWorkspaceDialogs must remain package-private"),
+                () -> assertFalse(Modifier.isProtected(dialogsModifiers),
+                        "AdmiralWorkspaceDialogs must remain package-private"),
+                () -> assertFalse(Modifier.isPrivate(dialogsModifiers),
+                        "AdmiralWorkspaceDialogs must remain package-private"));
+
+        for (String childName : List.of(
+                "ShipRosterPanel",
+                "OneTimeShipPanel",
+                "AssignmentSelectionPanel",
+                "StarshipTraitsPanel")) {
+            Class<?> childPanel = Class.forName("com.kor.admiralty.ui.panels." + childName);
+            int childModifiers = childPanel.getModifiers();
+            List<String> exposedConstructors = Arrays.stream(childPanel.getDeclaredConstructors())
+                    .filter(constructor -> !constructor.isSynthetic())
+                    .filter(constructor -> Modifier.isPublic(constructor.getModifiers())
+                            || Modifier.isProtected(constructor.getModifiers()))
+                    .map(constructor -> constructor.toGenericString())
+                    .sorted()
+                    .toList();
+            List<String> exposedMethods = Arrays.stream(childPanel.getDeclaredMethods())
+                    .filter(method -> !method.isSynthetic())
+                    .filter(method -> Modifier.isPublic(method.getModifiers())
+                            || Modifier.isProtected(method.getModifiers()))
+                    .map(method -> method.getName())
+                    .sorted()
+                    .toList();
+            List<String> exposedFields = Arrays.stream(childPanel.getDeclaredFields())
+                    .filter(field -> !field.isSynthetic())
+                    .filter(field -> Modifier.isPublic(field.getModifiers())
+                            || Modifier.isProtected(field.getModifiers()))
+                    .map(field -> field.getName())
+                    .sorted()
+                    .toList();
+            List<String> exposedNestedTypes = Arrays.stream(childPanel.getDeclaredClasses())
+                    .filter(type -> Modifier.isPublic(type.getModifiers())
+                            || Modifier.isProtected(type.getModifiers()))
+                    .map(Class::getSimpleName)
+                    .sorted()
+                    .toList();
+            assertAll(
+                    () -> assertTrue(Modifier.isFinal(childModifiers),
+                            () -> childName + " must remain final"),
+                    () -> assertFalse(Modifier.isPublic(childModifiers),
+                            () -> childName + " must remain package-private"),
+                    () -> assertFalse(Modifier.isProtected(childModifiers),
+                            () -> childName + " must remain package-private"),
+                    () -> assertFalse(Modifier.isPrivate(childModifiers),
+                            () -> childName + " must remain package-private"),
+                    () -> assertEquals(List.of(), exposedConstructors,
+                            () -> childName + " must not expose public or protected constructors"),
+                    () -> assertEquals(List.of(), exposedMethods,
+                            () -> childName + " must not expose public or protected methods"),
+                    () -> assertEquals(List.of(), exposedFields,
+                            () -> childName + " must not expose public or protected fields"),
+                    () -> assertEquals(List.of(), exposedNestedTypes,
+                            () -> childName + " must not expose public or protected nested types"));
+        }
+
+        assertNoImport(panelsRoot, "java.beans.Beans");
+        for (Path panelSource : javaSourcesUnder(panelsRoot)) {
+            String code = codeTokensOnly(Files.readString(panelSource));
+            assertAll(
+                    () -> assertFalse(
+                            Pattern.compile("\\bjava\\s*\\.\\s*beans\\s*\\.\\s*Beans\\b").matcher(code).find(),
+                            () -> panelSource + " must not reference java.beans.Beans"),
+                    () -> assertFalse(
+                            Pattern.compile("\\bisDesignTime\\s*\\(").matcher(code).find(),
+                            () -> panelSource + " must not call isDesignTime()"));
+        }
+
+        for (String retired : List.of(
+                "RosterSelectionDialog",
+                "RosterCardSelections",
+                "AdmAssignmentRenderer",
+                "EnumCellRenderer",
+                "CustomFocusTraversalPolicy")) {
+            long matchingFiles = productionSources.stream()
+                    .filter(path -> path.getFileName().toString().equals(retired + ".java"))
+                    .count();
+            long declaringSources = countSourcesDeclaringType(productionSources, retired);
+            assertAll(
+                    () -> assertEquals(0L, matchingFiles,
+                            () -> "Retired UI file must not return anywhere: " + retired),
+                    () -> assertEquals(0L, declaringSources,
+                            () -> "Retired UI type must not return: " + retired));
+        }
+
+        assertFalse(Files.exists(sourceRoot.resolve("ui/DeploymentMessageFormatter.java")),
+                "DeploymentMessageFormatter must remain absent from com.kor.admiralty.ui");
     }
 
     /**

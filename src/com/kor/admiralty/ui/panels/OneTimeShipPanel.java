@@ -22,7 +22,6 @@ import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.enums.PlayerFaction;
 import com.kor.admiralty.enums.ShipSortOrder;
 import com.kor.admiralty.io.GameData;
-import com.kor.admiralty.ui.RosterCardSelections;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.resources.Images;
 import com.kor.admiralty.ui.resources.Swing;
@@ -33,21 +32,23 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.io.Serial;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 
 import static com.kor.admiralty.ui.resources.Strings.AdmiralPanel.*;
 import static com.kor.admiralty.ui.resources.Strings.Empty;
 
-public final class OneTimeShipPanel extends JPanel {
+final class OneTimeShipPanel extends JPanel {
 
     @Serial
     private static final long serialVersionUID = -8838468996200841140L;
     private final Action actionAddOneTimeShip = new AddOneTimeShipAction();
     private final Action actionRemoveOneTimeShip = new RemoveOneTimeShipAction();
     private final GameData gameData;
-    private final ShipArtwork shipArtwork;
-    private final RosterSelectionDialog rosterSelectionDialog;
+    private final AdmiralWorkspaceDialogs dialogs;
     private final Actions actions;
     private final ShipFilterView<RosterCard, ShipSortOrder> oneTimeView;
     private PlayerFaction faction;
@@ -55,35 +56,23 @@ public final class OneTimeShipPanel extends JPanel {
     private JLabel lblOnetimeShips;
 
     /**
-     * Creates One-Time Ship presentation with explicit lookup, artwork, and intent
-     * dependencies.
+     * Creates One-Time Ship presentation with explicit lookup, artwork, dialog,
+     * and intent dependencies.
      *
-     * @param gameData     reference data used by One-Time Ship selection
-     * @param shipArtwork  shared artwork used by lists and selection dialogs
-     * @param actions      root-owned mutation boundary for reported user intent
-     * @throws NullPointerException if a dependency is {@code null}
-     */
-    OneTimeShipPanel(GameData gameData, ShipArtwork shipArtwork, Actions actions) {
-        this(gameData, shipArtwork, RosterSelectionDialog.swing(), actions);
-    }
-
-    /**
-     * Creates One-Time Ship presentation with a supplied modal-selection adapter.
-     *
-     * @param gameData              reference data used by One-Time Ship selection
-     * @param shipArtwork           shared artwork used by lists and selection dialogs
-     * @param rosterSelectionDialog One-Time Ship add/remove selection seam
-     * @param actions               root-owned mutation boundary for reported user intent
+     * @param gameData    reference data used by One-Time Ship selection
+     * @param shipArtwork shared artwork used by the One-Time Ship list
+     * @param dialogs     consolidated modal Ship-selection seam
+     * @param actions     root-owned mutation boundary for reported user intent
      * @throws NullPointerException if a dependency is {@code null}
      */
     OneTimeShipPanel(
             GameData gameData,
             ShipArtwork shipArtwork,
-            RosterSelectionDialog rosterSelectionDialog,
+            AdmiralWorkspaceDialogs dialogs,
             Actions actions) {
         this.gameData = Objects.requireNonNull(gameData, "gameData");
-        this.shipArtwork = Objects.requireNonNull(shipArtwork, "shipArtwork");
-        this.rosterSelectionDialog = Objects.requireNonNull(rosterSelectionDialog, "rosterSelectionDialog");
+        Objects.requireNonNull(shipArtwork, "shipArtwork");
+        this.dialogs = Objects.requireNonNull(dialogs, "dialogs");
         this.actions = Objects.requireNonNull(actions, "actions");
         GridBagLayout gbl_panel = new GridBagLayout();
         gbl_panel.columnWidths = new int[]{0, 0, 0};
@@ -159,6 +148,24 @@ public final class OneTimeShipPanel extends JPanel {
     }
 
     /**
+     * Retains one representative card per present One-Time Ship type for quantity
+     * removal dialogs.
+     *
+     * @param roster immutable view supplying independently selectable One-Time copies
+     * @return one identity-bearing card for each present One-Time Ship type
+     */
+    private static List<RosterCard> oneTimeShipTypes(RosterView roster) {
+        Set<String> includedShipNames = new HashSet<String>();
+        List<RosterCard> cardTypes = new ArrayList<RosterCard>();
+        for (RosterCard card : roster.getOneTimeCards()) {
+            if (includedShipNames.add(card.getShip().getName())) {
+                cardTypes.add(card);
+            }
+        }
+        return cardTypes;
+    }
+
+    /**
      * Receives One-Time Ship user intent without exposing the bound Admiral.
      */
     interface Actions {
@@ -184,11 +191,10 @@ public final class OneTimeShipPanel extends JPanel {
         @Override
         public void actionPerformed(ActionEvent e) {
             Window window = SwingUtilities.getWindowAncestor((Component) e.getSource());
-            List<Ship> ships = rosterSelectionDialog.chooseOneTimeShips(
+            List<Ship> ships = dialogs.chooseOneTimeShips(
                     window,
                     faction,
-                    gameData.ships(),
-                    shipArtwork);
+                    gameData.ships());
             if (!ships.isEmpty()) {
                 actions.adjustOneTimeShipQuantities(ships, 1);
             }
@@ -210,13 +216,14 @@ public final class OneTimeShipPanel extends JPanel {
         @Override
         public void actionPerformed(ActionEvent e) {
             Window window = SwingUtilities.getWindowAncestor((Component) e.getSource());
-            List<RosterCard> cards = rosterSelectionDialog.chooseRosterCards(
+            List<RosterCard> cards = dialogs.chooseRosterCards(
                     window,
-                    RosterCardSelections.oneTimeShipTypes(rosterView),
-                    shipArtwork,
+                    oneTimeShipTypes(rosterView),
                     TitleRemoveOneTimeShips);
             if (!cards.isEmpty()) {
-                actions.adjustOneTimeShipQuantities(RosterCardSelections.ships(cards), -1);
+                actions.adjustOneTimeShipQuantities(
+                        cards.stream().map(RosterCard::getShip).toList(),
+                        -1);
             }
         }
     }

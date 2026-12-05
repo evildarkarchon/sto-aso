@@ -20,7 +20,6 @@ import com.kor.admiralty.Globals;
 import com.kor.admiralty.beans.*;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.AssignmentPanel;
-import com.kor.admiralty.ui.DeploymentMessageFormatter;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.resources.Images;
 import com.kor.admiralty.ui.resources.Swing;
@@ -29,7 +28,6 @@ import javax.swing.*;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
-import java.beans.Beans;
 import java.io.Serial;
 import java.util.ArrayList;
 import java.util.List;
@@ -38,7 +36,7 @@ import java.util.Objects;
 import static com.kor.admiralty.ui.resources.Strings.AdmiralPanel.*;
 import static com.kor.admiralty.ui.resources.Strings.Empty;
 
-public class AssignmentSelectionPanel extends JPanel {
+final class AssignmentSelectionPanel extends JPanel {
 
     @Serial
     private static final long serialVersionUID = -3837967504802185087L;
@@ -52,51 +50,38 @@ public class AssignmentSelectionPanel extends JPanel {
     private final GameData gameData;
     private final ShipArtwork shipArtwork;
     private final Actions actions;
-    private final MessageDialog messageDialog;
-    protected RosterView rosterView;
-    protected List<Assignment> assignments = List.of();
-    protected List<CompositeSolution> solutions = new ArrayList<CompositeSolution>();
-    protected int solutionIndex = -1;
-    protected JPanel pnlAssignmentButtons;
-    protected JScrollPane sclAssignments;
-    protected JPanel pnlAssignmentGrid;
-    protected AssignmentPanel[] pnlAssignments;
-    protected JButton btnPrev;
-    protected JButton btnBest;
-    protected JButton btnNext;
+    private final AdmiralWorkspaceDialogs dialogs;
+    RosterView rosterView;
+    private List<Assignment> assignments = List.of();
+    List<CompositeSolution> solutions = new ArrayList<CompositeSolution>();
+    int solutionIndex = -1;
+    private JPanel pnlAssignmentButtons;
+    private JScrollPane sclAssignments;
+    private JPanel pnlAssignmentGrid;
+    AssignmentPanel[] pnlAssignments;
+    private JButton btnPrev;
+    private JButton btnBest;
+    private JButton btnNext;
 
     /**
-     * Creates Assignment planning with explicit lookup, Ship artwork, and root-owned
-     * intent dependencies.
+     * Creates Assignment planning with explicit lookup, Ship artwork, root-owned
+     * intent, and modal dialog dependencies.
      *
-     * @param gameData     reference data used by Assignment and Event lookup
-     * @param shipArtwork  shared artwork used by Ship cards in displayed Solutions
-     * @param actions      root-owned boundary for planning and deployment intent
-     * @throws NullPointerException if a dependency is {@code null}
-     */
-    AssignmentSelectionPanel(GameData gameData, ShipArtwork shipArtwork, Actions actions) {
-        this(gameData, shipArtwork, actions, MessageDialog.swing());
-    }
-
-    /**
-     * Creates Assignment planning with a narrow message boundary for root
-     * integration tests.
-     *
-     * @param gameData      reference data used by Assignment and Event lookup
-     * @param shipArtwork   shared artwork used by Ship cards in displayed Solutions
-     * @param actions       root-owned boundary for planning and deployment intent
-     * @param messageDialog deployment and validation message boundary
+     * @param gameData    reference data used by Assignment and Event lookup
+     * @param shipArtwork shared artwork used by Ship cards in displayed Solutions
+     * @param actions     root-owned boundary for planning and deployment intent
+     * @param dialogs     consolidated modal message boundary
      * @throws NullPointerException if a dependency is {@code null}
      */
     AssignmentSelectionPanel(
             GameData gameData,
             ShipArtwork shipArtwork,
             Actions actions,
-            MessageDialog messageDialog) {
+            AdmiralWorkspaceDialogs dialogs) {
         this.gameData = Objects.requireNonNull(gameData, "gameData");
         this.shipArtwork = Objects.requireNonNull(shipArtwork, "shipArtwork");
         this.actions = Objects.requireNonNull(actions, "actions");
-        this.messageDialog = Objects.requireNonNull(messageDialog, "messageDialog");
+        this.dialogs = Objects.requireNonNull(dialogs, "dialogs");
         setLayout(new BorderLayout(0, 0));
 
         JPanel pnlTop = new JPanel();
@@ -236,19 +221,10 @@ public class AssignmentSelectionPanel extends JPanel {
         pnlAssignmentGrid.setLayout(new GridLayout(0, 1, 5, 5));
         add(sclAssignments, BorderLayout.CENTER);
 
-        if (Beans.isDesignTime()) {
-            initDesignTime();
-        } else {
-            initRunTime();
-        }
+        initRunTime();
     }
 
-    protected void initDesignTime() {
-        AssignmentPanel assignmentPanel = new AssignmentPanel(gameData, shipArtwork);
-        pnlAssignmentGrid.add(assignmentPanel);
-    }
-
-    protected void initRunTime() {
+    private void initRunTime() {
         pnlAssignments = new AssignmentPanel[Globals.MAX_ASSIGNMENTS];
         for (int i = 0; i < Globals.MAX_ASSIGNMENTS; i++) {
             // Create toggle button
@@ -301,7 +277,7 @@ public class AssignmentSelectionPanel extends JPanel {
      *
      * @param solutions Admiral-owned Solutions in score order
      */
-    public void setSolutions(List<CompositeSolution> solutions) {
+    private void setSolutions(List<CompositeSolution> solutions) {
         this.solutions.clear();
         this.solutions.addAll(solutions);
         setSolutionIndex(0);
@@ -311,7 +287,7 @@ public class AssignmentSelectionPanel extends JPanel {
      * Clears every retained Solution and removes its selected cards from the
      * Assignment presentation.
      */
-    public void clearSolutions() {
+    void clearSolutions() {
         this.solutions.clear();
         setSolutionIndex(-1);
     }
@@ -322,7 +298,7 @@ public class AssignmentSelectionPanel extends JPanel {
      *
      * @param index zero-based Solution index
      */
-    protected void setSolutionIndex(int index) {
+    private void setSolutionIndex(int index) {
         solutionIndex = index;
         boolean hasSolution = solutionIndex >= 0 && solutionIndex < solutions.size();
         btnPrev.setEnabled(hasSolution && solutionIndex > 0);
@@ -350,8 +326,8 @@ public class AssignmentSelectionPanel extends JPanel {
      *
      * @param message dialog-ready message owned by the UI layer
      */
-    protected void showMessageDialog(Object message) {
-        messageDialog.show(SwingUtilities.getWindowAncestor(this), message);
+    private void showMessageDialog(Object message) {
+        dialogs.showMessage(SwingUtilities.getWindowAncestor(this), message);
     }
 
     /**
@@ -398,24 +374,6 @@ public class AssignmentSelectionPanel extends JPanel {
          * Deploys one identity-bearing Solution through the fixed Admiral.
          */
         DeploymentOutcome deploySolution(CompositeSolution solution);
-    }
-
-    /**
-     * Presents Assignment and deployment messages at the outer Swing boundary.
-     */
-    interface MessageDialog {
-
-        /**
-         * Returns the production message presenter.
-         */
-        static MessageDialog swing() {
-            return (owner, message) -> JOptionPane.showMessageDialog(owner, message);
-        }
-
-        /**
-         * Presents one message relative to the workspace's owning window.
-         */
-        void show(Window owner, Object message);
     }
 
     private class AssignmentNumberAction extends AbstractAction {

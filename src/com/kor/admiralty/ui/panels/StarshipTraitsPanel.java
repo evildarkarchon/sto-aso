@@ -30,7 +30,7 @@ import java.io.Serial;
 import java.util.List;
 import java.util.Objects;
 
-public final class StarshipTraitsPanel extends JPanel {
+final class StarshipTraitsPanel extends JPanel {
 
     @Serial
     private static final long serialVersionUID = -8042884852436619063L;
