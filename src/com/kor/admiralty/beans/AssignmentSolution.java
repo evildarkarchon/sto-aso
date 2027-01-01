@@ -17,6 +17,7 @@
 package com.kor.admiralty.beans;
 
 import java.util.Arrays;
+import java.util.Objects;
 
 /** Frozen scored values and exact Roster-card slots for one Assignment. */
 public final class AssignmentSolution {
@@ -32,22 +33,48 @@ public final class AssignmentSolution {
 
     /**
      * Captures values and exact card references computed by Solver for one
-     * Assignment. The slot array is copied so later caller edits cannot alter it.
+     * Assignment. The slot array is copied before validation so later caller edits
+     * cannot alter it or bypass structural invariants.
      *
      * @param eventCritRate    captured Event critical rate
-     * @param planningRevision Admiral planning revision represented by the candidate
+     * @param planningRevision non-negative Admiral planning revision represented by
+     *                         the candidate
      * @param eng              final engineering total
      * @param tac              final tactical total
      * @param sci              final science total
      * @param critRate         final rounded critical rating
      * @param score            final score, including existing non-finite outcomes
-     * @param rosterCards      selected cards in slot order, with null empty slots
+     * @param rosterCards      three-slot card array whose non-null selections form
+     *                         a non-empty contiguous prefix starting at slot 0
+     * @throws IllegalArgumentException if {@code planningRevision} is negative,
+     *                                  {@code rosterCards.length != 3}, or the
+     *                                  selected cards do not form a non-empty
+     *                                  contiguous prefix starting at slot 0
+     * @throws NullPointerException     if {@code rosterCards} is null
      */
     AssignmentSolution(int eventCritRate, long planningRevision, int eng, int tac,
                        int sci, int critRate, double score, RosterCard[] rosterCards) {
+        RosterCard[] copiedCards = Objects.requireNonNull(rosterCards, "rosterCards").clone();
+        if (planningRevision < 0L) {
+            throw new IllegalArgumentException("planningRevision must not be negative: " + planningRevision);
+        }
+        if (copiedCards.length != 3) {
+            throw new IllegalArgumentException(
+                    "AssignmentSolution requires exactly 3 Roster-card slots: " + copiedCards.length);
+        }
+        if (copiedCards[0] == null) {
+            throw new IllegalArgumentException(
+                    "AssignmentSolution requires at least one selected Roster card starting at slot 0");
+        }
+        for (int slot = 1; slot < copiedCards.length; slot++) {
+            if (copiedCards[slot] != null && copiedCards[slot - 1] == null) {
+                throw new IllegalArgumentException(
+                        "AssignmentSolution selected Roster cards must form a contiguous prefix");
+            }
+        }
         this.eventCritRate = eventCritRate;
         this.planningRevision = planningRevision;
-        this.rosterCards = rosterCards.clone();
+        this.rosterCards = copiedCards;
         this.eng = eng;
         this.tac = tac;
         this.sci = sci;
@@ -77,24 +104,6 @@ public final class AssignmentSolution {
      */
     public long getPlanningRevision() {
         return planningRevision;
-    }
-
-    /**
-     * Verifies the selected cards occupy a nonempty prefix of the three slots.
-     *
-     * @return {@code true} when the Solution carries a complete identity-bearing
-     * selection
-     */
-    boolean hasCompleteRosterCardSelection() {
-        if (rosterCards.length != 3 || rosterCards[0] == null) {
-            return false;
-        }
-        for (int slot = 1; slot < rosterCards.length; slot++) {
-            if (rosterCards[slot] != null && rosterCards[slot - 1] == null) {
-                return false;
-            }
-        }
-        return true;
     }
 
     public int getEng() {

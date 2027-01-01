@@ -12,7 +12,6 @@ import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.Assignment;
 import com.kor.admiralty.beans.CompositeSolution;
 import com.kor.admiralty.beans.Deployment;
-import com.kor.admiralty.beans.DeploymentOutcomeTestFixture;
 import com.kor.admiralty.beans.DeploymentRejection;
 import com.kor.admiralty.beans.RosterCard;
 import com.kor.admiralty.beans.RosterState;
@@ -180,10 +179,10 @@ class DeploymentMessageFormatterTest {
                 .findFirst()
                 .orElseThrow();
 
-        DeploymentRejection stale = DeploymentOutcomeTestFixture.stale(1L, 2L);
-        DeploymentRejection unavailable = DeploymentOutcomeTestFixture.unavailable(enterpriseCard);
-        DeploymentRejection duplicate = DeploymentOutcomeTestFixture.duplicate(defiantCard);
-        DeploymentRejection insufficient = DeploymentOutcomeTestFixture.insufficientOneTimeQuantity(voyager, 3, 1);
+        DeploymentRejection stale = new DeploymentRejection.StaleSolution(1L, 2L);
+        DeploymentRejection unavailable = new DeploymentRejection.UnavailableCard(enterpriseCard);
+        DeploymentRejection duplicate = new DeploymentRejection.DuplicateCard(defiantCard);
+        DeploymentRejection insufficient = new DeploymentRejection.InsufficientOneTimeQuantity(voyager, 3, 1);
 
         assertAll(
                 () -> assertEquals(

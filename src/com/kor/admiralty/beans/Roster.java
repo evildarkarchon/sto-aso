@@ -171,7 +171,7 @@ final class Roster {
         Map<String, Ship> requestedOneTimeShips = new LinkedHashMap<String, Ship>();
         for (RosterCard card : cards) {
             if (!selectedIds.add(card.getId())) {
-                return rejectedDeployment(DeploymentRejection.duplicate(card));
+                return rejectedDeployment(new DeploymentRejection.DuplicateCard(card));
             }
             if (card.getKind() == RosterCardKind.ONE_TIME) {
                 String shipName = card.getShip().getName();
@@ -186,7 +186,7 @@ final class Roster {
             List<RosterCard> availableCards = state.oneTimeCardsByShipName.get(entry.getKey());
             int availableQuantity = availableCards == null ? 0 : availableCards.size();
             if (entry.getValue() > availableQuantity) {
-                return rejectedDeployment(DeploymentRejection.insufficientOneTimeQuantity(
+                return rejectedDeployment(new DeploymentRejection.InsufficientOneTimeQuantity(
                         requestedOneTimeShips.get(entry.getKey()),
                         entry.getValue(),
                         availableQuantity));
@@ -201,7 +201,7 @@ final class Roster {
                     || currentCard.getShip() != card.getShip()
                     || (currentCard.getKind() == RosterCardKind.REUSABLE
                     && currentCard.getState() != RosterState.ACTIVE)) {
-                return rejectedDeployment(DeploymentRejection.unavailable(card));
+                return rejectedDeployment(new DeploymentRejection.UnavailableCard(card));
             }
             selectedCards.add(currentCard);
         }

@@ -22,197 +22,92 @@ import java.util.Objects;
  * Immutable typed description of an expected deployment conflict that committed
  * no state.
  */
-public final class DeploymentRejection implements DeploymentOutcome {
-
-    private final DeploymentRejectionReason reason;
-    private final long solutionPlanningRevision;
-    private final long currentPlanningRevision;
-    private final RosterCard card;
-    private final Ship ship;
-    private final int requestedQuantity;
-    private final int availableQuantity;
+public sealed interface DeploymentRejection extends DeploymentOutcome
+        permits DeploymentRejection.StaleSolution,
+                DeploymentRejection.UnavailableCard,
+                DeploymentRejection.DuplicateCard,
+                DeploymentRejection.InsufficientOneTimeQuantity {
 
     /**
-     * Creates a rejection with planning revision details when applicable.
+     * Rejection returned when a Solution's captured planning revision no longer
+     * matches the Admiral's current planning revision.
      *
-     * @param reason                   typed conflict reason
-     * @param solutionPlanningRevision revision captured by the rejected Solution,
-     *                                 or {@code -1}
-     * @param currentPlanningRevision  current Admiral revision, or {@code -1}
-     * @param card                     exact offending card, or {@code null}
-     * @param ship                     canonical Ship associated with the conflict,
-     *                                 or {@code null}
-     * @param requestedQuantity        requested One-Time quantity, or {@code -1}
-     * @param availableQuantity        available One-Time quantity, or {@code -1}
-     * @throws NullPointerException if {@code reason} is null
+     * @param solutionPlanningRevision non-negative revision captured by the Solution
+     * @param currentPlanningRevision  non-negative current Admiral planning revision
+     * @throws IllegalArgumentException if either revision is negative or both
+     *                                  revisions are equal
      */
-    private DeploymentRejection(
-            DeploymentRejectionReason reason,
-            long solutionPlanningRevision,
-            long currentPlanningRevision,
-            RosterCard card,
-            Ship ship,
-            int requestedQuantity,
-            int availableQuantity) {
-        this.reason = Objects.requireNonNull(reason, "reason");
-        this.solutionPlanningRevision = solutionPlanningRevision;
-        this.currentPlanningRevision = currentPlanningRevision;
-        this.card = card;
-        this.ship = ship;
-        this.requestedQuantity = requestedQuantity;
-        this.availableQuantity = availableQuantity;
+    public record StaleSolution(long solutionPlanningRevision, long currentPlanningRevision)
+            implements DeploymentRejection {
+
+        public StaleSolution {
+            if (solutionPlanningRevision < 0L) {
+                throw new IllegalArgumentException(
+                        "solutionPlanningRevision must not be negative: " + solutionPlanningRevision);
+            }
+            if (currentPlanningRevision < 0L) {
+                throw new IllegalArgumentException(
+                        "currentPlanningRevision must not be negative: " + currentPlanningRevision);
+            }
+            if (solutionPlanningRevision == currentPlanningRevision) {
+                throw new IllegalArgumentException(
+                        "StaleSolution requires different planning revisions: " + solutionPlanningRevision);
+            }
+        }
     }
 
     /**
-     * Creates a stale-Solution rejection without mutating the Admiral.
+     * Rejection returned when a selected Roster card is absent or no longer Active.
      *
-     * @param solutionPlanningRevision revision captured by the Solution
-     * @param currentPlanningRevision  current Admiral planning revision
-     * @return structured stale rejection
-     */
-    static DeploymentRejection stale(long solutionPlanningRevision, long currentPlanningRevision) {
-        return new DeploymentRejection(
-                DeploymentRejectionReason.STALE_SOLUTION,
-                solutionPlanningRevision,
-                currentPlanningRevision,
-                null,
-                null,
-                -1,
-                -1);
-    }
-
-    /**
-     * Creates a duplicate-card rejection identifying the repeated selection.
-     *
-     * @param card card selected more than once
-     * @return structured duplicate rejection
+     * @param card offending selected Roster card
      * @throws NullPointerException if {@code card} is null
      */
-    static DeploymentRejection duplicate(RosterCard card) {
-        return cardConflict(DeploymentRejectionReason.DUPLICATE_CARD, card);
+    public record UnavailableCard(RosterCard card) implements DeploymentRejection {
+
+        public UnavailableCard {
+            Objects.requireNonNull(card, "card");
+        }
     }
 
     /**
-     * Creates an unavailable-card rejection identifying the non-deployable
-     * selection.
+     * Rejection returned when the same Roster card identity is selected more than
+     * once.
      *
-     * @param card selected card that is absent or not Active
-     * @return structured unavailable rejection
+     * @param card repeated selected Roster card
      * @throws NullPointerException if {@code card} is null
      */
-    static DeploymentRejection unavailable(RosterCard card) {
-        return cardConflict(DeploymentRejectionReason.UNAVAILABLE_CARD, card);
+    public record DuplicateCard(RosterCard card) implements DeploymentRejection {
+
+        public DuplicateCard {
+            Objects.requireNonNull(card, "card");
+        }
     }
 
     /**
-     * Creates a One-Time quantity rejection after counting the complete requested
-     * batch.
+     * Rejection returned when a Solution requests more copies of a One-Time Ship
+     * than remain available in the Roster.
      *
-     * @param ship              selected One-Time Ship type
+     * @param ship              canonical One-Time Ship
      * @param requestedQuantity copies requested by the Solution
-     * @param availableQuantity copies currently available
-     * @return structured insufficient-quantity rejection
-     * @throws NullPointerException if {@code ship} is null
+     * @param availableQuantity copies currently available in the Roster
+     * @throws NullPointerException     if {@code ship} is null
+     * @throws IllegalArgumentException if {@code availableQuantity} is negative or
+     *                                  {@code requestedQuantity <= availableQuantity}
      */
-    static DeploymentRejection insufficientOneTimeQuantity(
-            Ship ship,
-            int requestedQuantity,
-            int availableQuantity) {
-        return new DeploymentRejection(
-                DeploymentRejectionReason.INSUFFICIENT_ONE_TIME_QUANTITY,
-                -1L,
-                -1L,
-                null,
-                Objects.requireNonNull(ship, "ship"),
-                requestedQuantity,
-                availableQuantity);
-    }
+    public record InsufficientOneTimeQuantity(Ship ship, int requestedQuantity, int availableQuantity)
+            implements DeploymentRejection {
 
-    /**
-     * Creates a rejection associated with one exact card identity.
-     *
-     * @param reason duplicate or unavailable reason
-     * @param card   offending selected card
-     * @return structured card rejection
-     * @throws NullPointerException if an argument is null
-     */
-    private static DeploymentRejection cardConflict(
-            DeploymentRejectionReason reason,
-            RosterCard card) {
-        RosterCard offendingCard = Objects.requireNonNull(card, "card");
-        return new DeploymentRejection(
-                reason,
-                -1L,
-                -1L,
-                offendingCard,
-                offendingCard.getShip(),
-                -1,
-                -1);
-    }
-
-    /**
-     * Returns the expected conflict category.
-     *
-     * @return typed rejection reason
-     */
-    public DeploymentRejectionReason getReason() {
-        return reason;
-    }
-
-    /**
-     * Returns the planning revision captured by a stale Solution.
-     *
-     * @return Solution revision, or {@code -1} when the rejection is not
-     * revision-related
-     */
-    public long getSolutionPlanningRevision() {
-        return solutionPlanningRevision;
-    }
-
-    /**
-     * Returns the Admiral planning revision observed during stale validation.
-     *
-     * @return current revision, or {@code -1} when the rejection is not
-     * revision-related
-     */
-    public long getCurrentPlanningRevision() {
-        return currentPlanningRevision;
-    }
-
-    /**
-     * Returns the exact card associated with a duplicate or unavailable rejection.
-     *
-     * @return offending card, or {@code null} for revision and quantity rejections
-     */
-    public RosterCard getCard() {
-        return card;
-    }
-
-    /**
-     * Returns the canonical Ship associated with a card or quantity rejection.
-     *
-     * @return associated Ship, or {@code null} for a stale rejection
-     */
-    public Ship getShip() {
-        return ship;
-    }
-
-    /**
-     * Returns the number of One-Time copies requested by an insufficient batch.
-     *
-     * @return requested quantity, or {@code -1} for other rejection reasons
-     */
-    public int getRequestedQuantity() {
-        return requestedQuantity;
-    }
-
-    /**
-     * Returns the One-Time copies available when an insufficient batch was
-     * rejected.
-     *
-     * @return available quantity, or {@code -1} for other rejection reasons
-     */
-    public int getAvailableQuantity() {
-        return availableQuantity;
+        public InsufficientOneTimeQuantity {
+            Objects.requireNonNull(ship, "ship");
+            if (availableQuantity < 0) {
+                throw new IllegalArgumentException(
+                        "availableQuantity must not be negative: " + availableQuantity);
+            }
+            if (requestedQuantity <= availableQuantity) {
+                throw new IllegalArgumentException(
+                        "requestedQuantity (" + requestedQuantity
+                                + ") must exceed availableQuantity (" + availableQuantity + ")");
+            }
+        }
     }
 }

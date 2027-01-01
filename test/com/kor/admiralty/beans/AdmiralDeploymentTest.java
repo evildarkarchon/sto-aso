@@ -75,12 +75,12 @@ class AdmiralDeploymentTest {
     }
 
     /**
-     * Creates canonical Ship facts for deployment tests.
+     * Creates canonical Ship facts for deployment and Solution tests.
      *
      * @param name canonical Ship name
      * @return a Ship suitable for builder-created GameData
      */
-    private static Ship ship(String name) {
+    static Ship ship(String name) {
         return new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,
@@ -92,6 +92,69 @@ class AdmiralDeploymentTest {
                 10,
                 SpecialAbility.none(),
                 StarshipTrait.none());
+    }
+
+    /**
+     * Verifies a reusable-only Solution commits cleanly, moves the reusable Ship
+     * to Maintenance, leaves One-Time lists empty, and publishes one Roster change.
+     */
+    @Test
+    void deploysReusableOnlySolutionInOneCommittedChange() {
+        Ship reusableShip = ship("Reusable Only Deployment Ship");
+        Admiral admiral = new Admiral(GameData.builder().ships(List.of(reusableShip)).build());
+        admiral.addReusableShips(List.of(reusableShip), RosterState.ACTIVE);
+        configureAssignment(admiral, 0);
+        CompositeSolution solution = admiral.solveAssignments().getFirst();
+        RosterView before = admiral.getRoster();
+        long planningRevision = admiral.getPlanningRevision();
+        List<RosterChange> committedChanges = new ArrayList<RosterChange>();
+        admiral.addRosterChangeListener(committedChanges::add);
+
+        Deployment deployment = assertInstanceOf(Deployment.class, admiral.deploySolution(solution));
+
+        assertEquals(solution.getRosterCards(), deployment.getCards());
+        assertEquals(solution.getRosterCards(), deployment.getReusableCards());
+        assertEquals(List.of(), deployment.getOneTimeCards());
+        assertSame(before, deployment.getRosterChange().getBefore());
+        assertSame(admiral.getRoster(), deployment.getRosterChange().getAfter());
+        assertEquals(RosterState.MAINTENANCE, admiral.getRoster().getReusableState(reusableShip));
+        assertEquals(Map.of(reusableShip.getName(), 1), admiral.getUsageCounts());
+        assertEquals(before.getRevision() + 1, admiral.getRoster().getRevision());
+        assertEquals(planningRevision + 1, admiral.getPlanningRevision());
+        assertEquals(List.of(deployment.getRosterChange()), committedChanges);
+    }
+
+    /**
+     * Verifies a One-Time-only Solution commits cleanly, consumes only the
+     * selected One-Time copies, leaves reusable lists empty, and publishes one
+     * Roster change.
+     */
+    @Test
+    void deploysOneTimeOnlySolutionInOneCommittedChange() {
+        Ship oneTimeShip = ship("One-Time Only Deployment Ship");
+        Admiral admiral = new Admiral(GameData.builder().ships(List.of(oneTimeShip)).build());
+        admiral.adjustOneTimeShipQuantity(oneTimeShip, 2);
+        admiral.setAssignmentCount(2);
+        configureAssignment(admiral, 0);
+        configureAssignment(admiral, 1);
+        CompositeSolution solution = admiral.solveAssignments().getFirst();
+        RosterView before = admiral.getRoster();
+        long planningRevision = admiral.getPlanningRevision();
+        List<RosterChange> committedChanges = new ArrayList<RosterChange>();
+        admiral.addRosterChangeListener(committedChanges::add);
+
+        Deployment deployment = assertInstanceOf(Deployment.class, admiral.deploySolution(solution));
+
+        assertEquals(solution.getRosterCards(), deployment.getCards());
+        assertEquals(List.of(), deployment.getReusableCards());
+        assertEquals(solution.getRosterCards(), deployment.getOneTimeCards());
+        assertSame(before, deployment.getRosterChange().getBefore());
+        assertSame(admiral.getRoster(), deployment.getRosterChange().getAfter());
+        assertEquals(0, admiral.getRoster().getOneTimeQuantity(oneTimeShip));
+        assertEquals(Map.of(oneTimeShip.getName(), 2), admiral.getUsageCounts());
+        assertEquals(before.getRevision() + 1, admiral.getRoster().getRevision());
+        assertEquals(planningRevision + 1, admiral.getPlanningRevision());
+        assertEquals(List.of(deployment.getRosterChange()), committedChanges);
     }
 
     /**
@@ -151,13 +214,14 @@ class AdmiralDeploymentTest {
         List<RosterChange> rejectedChanges = new ArrayList<RosterChange>();
         admiral.addRosterChangeListener(rejectedChanges::add);
 
-        DeploymentRejection rejection = assertInstanceOf(
-                DeploymentRejection.class,
+        long currentPlanningRevision = admiral.getPlanningRevision();
+        DeploymentRejection.StaleSolution rejection = assertInstanceOf(
+                DeploymentRejection.StaleSolution.class,
                 admiral.deploySolution(solution));
 
-        assertEquals(DeploymentRejectionReason.STALE_SOLUTION, rejection.getReason());
-        assertEquals(solution.getPlanningRevision(), rejection.getSolutionPlanningRevision());
-        assertEquals(admiral.getPlanningRevision(), rejection.getCurrentPlanningRevision());
+        assertEquals(solution.getPlanningRevision(), rejection.solutionPlanningRevision());
+        assertEquals(currentPlanningRevision, rejection.currentPlanningRevision());
+        assertEquals(currentPlanningRevision, admiral.getPlanningRevision());
         assertSame(before, admiral.getRoster());
         assertEquals(usageBefore, admiral.getUsageCounts());
         assertEquals(List.of(), rejectedChanges);
@@ -233,11 +297,14 @@ class AdmiralDeploymentTest {
         List<RosterChange> rejectedChanges = new ArrayList<RosterChange>();
         admiral.addRosterChangeListener(rejectedChanges::add);
 
-        DeploymentRejection rejection = assertInstanceOf(
-                DeploymentRejection.class,
+        long planningRevisionBefore = admiral.getPlanningRevision();
+        DeploymentRejection.UnavailableCard rejection = assertInstanceOf(
+                DeploymentRejection.UnavailableCard.class,
                 admiral.deploySolution(solution));
 
-        assertEquals(DeploymentRejectionReason.UNAVAILABLE_CARD, rejection.getReason());
+        assertSame(unavailableBetaCard, rejection.card());
+        assertSame(beta, rejection.card().getShip());
+        assertEquals(planningRevisionBefore, admiral.getPlanningRevision());
         assertSame(before, admiral.getRoster());
         assertEquals(RosterState.ACTIVE, admiral.getRoster().getReusableState(alpha));
         assertEquals(RosterState.MAINTENANCE, admiral.getRoster().getReusableState(beta));
@@ -246,8 +313,9 @@ class AdmiralDeploymentTest {
     }
 
     /**
-     * Verifies a repeated exact identity is a typed conflict rather than two
-     * deployments of one card.
+     * Verifies a repeated exact identity—within one Assignment Solution or across
+     * child Assignment Solutions—is a typed conflict rather than two deployments
+     * of one card.
      */
     @Test
     void rejectsDuplicateCardIdentityWithoutMutation() {
@@ -255,18 +323,34 @@ class AdmiralDeploymentTest {
         Admiral admiral = new Admiral(GameData.builder().ships(List.of(ship)).build());
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
         RosterCard card = cardFor(admiral.getRoster(), ship);
-        CompositeSolution solution = solution(admiral.getPlanningRevision(), List.of(card, card));
+        CompositeSolution sameAssignmentDuplicate = solution(admiral.getPlanningRevision(), List.of(card, card));
+        CompositeSolution crossAssignmentDuplicate = new CompositeSolution(
+                new AssignmentSolution(0, admiral.getPlanningRevision(), 0, 0, 0, 0, 0d,
+                        new RosterCard[]{card, null, null}),
+                new AssignmentSolution(0, admiral.getPlanningRevision(), 0, 0, 0, 0, 0d,
+                        new RosterCard[]{card, null, null}));
         RosterView before = admiral.getRoster();
 
-        DeploymentRejection rejection = assertInstanceOf(
-                DeploymentRejection.class,
-                admiral.deploySolution(solution));
+        long planningRevisionBefore = admiral.getPlanningRevision();
+        List<RosterChange> rejectedChanges = new ArrayList<RosterChange>();
+        admiral.addRosterChangeListener(rejectedChanges::add);
 
-        assertEquals(DeploymentRejectionReason.DUPLICATE_CARD, rejection.getReason());
-        assertSame(card, rejection.getCard());
+        DeploymentRejection.DuplicateCard sameAssignmentRejection = assertInstanceOf(
+                DeploymentRejection.DuplicateCard.class,
+                admiral.deploySolution(sameAssignmentDuplicate));
+        DeploymentRejection.DuplicateCard crossAssignmentRejection = assertInstanceOf(
+                DeploymentRejection.DuplicateCard.class,
+                admiral.deploySolution(crossAssignmentDuplicate));
+
+        assertSame(card, sameAssignmentRejection.card());
+        assertSame(ship, sameAssignmentRejection.card().getShip());
+        assertSame(card, crossAssignmentRejection.card());
+        assertSame(ship, crossAssignmentRejection.card().getShip());
+        assertEquals(planningRevisionBefore, admiral.getPlanningRevision());
         assertSame(before, admiral.getRoster());
         assertEquals(RosterState.ACTIVE, admiral.getRoster().getReusableState(ship));
         assertEquals(Map.of(), admiral.getUsageCounts());
+        assertEquals(List.of(), rejectedChanges);
     }
 
     /**
@@ -283,22 +367,26 @@ class AdmiralDeploymentTest {
         CompositeSolution solution = solution(admiral.getPlanningRevision(), originallyAvailable);
         RosterView before = admiral.getRoster();
 
-        DeploymentRejection rejection = assertInstanceOf(
-                DeploymentRejection.class,
+        long planningRevisionBefore = admiral.getPlanningRevision();
+        List<RosterChange> rejectedChanges = new ArrayList<RosterChange>();
+        admiral.addRosterChangeListener(rejectedChanges::add);
+
+        DeploymentRejection.InsufficientOneTimeQuantity rejection = assertInstanceOf(
+                DeploymentRejection.InsufficientOneTimeQuantity.class,
                 admiral.deploySolution(solution));
 
-        assertEquals(DeploymentRejectionReason.INSUFFICIENT_ONE_TIME_QUANTITY, rejection.getReason());
-        assertSame(ship, rejection.getShip());
-        assertEquals(2, rejection.getRequestedQuantity());
-        assertEquals(1, rejection.getAvailableQuantity());
+        assertSame(ship, rejection.ship());
+        assertEquals(2, rejection.requestedQuantity());
+        assertEquals(1, rejection.availableQuantity());
+        assertEquals(planningRevisionBefore, admiral.getPlanningRevision());
         assertSame(before, admiral.getRoster());
         assertEquals(1, admiral.getRoster().getOneTimeQuantity(ship));
         assertEquals(Map.of(), admiral.getUsageCounts());
+        assertEquals(List.of(), rejectedChanges);
     }
 
     /**
-     * Verifies null, empty, incomplete, and foreign-identity inputs fail loudly
-     * before mutation.
+     * Verifies null and foreign-identity inputs fail loudly before mutation.
      */
     @Test
     void callerMisuseFailsLoudlyBeforeMutation() {
@@ -309,52 +397,21 @@ class AdmiralDeploymentTest {
         local.addReusableShips(List.of(ship), RosterState.ACTIVE);
         foreign.addReusableShips(List.of(ship), RosterState.ACTIVE);
         RosterView before = local.getRoster();
+        long planningRevisionBefore = local.getPlanningRevision();
+        List<RosterChange> rejectedChanges = new ArrayList<RosterChange>();
+        local.addRosterChangeListener(rejectedChanges::add);
         CompositeSolution foreignSolution = solution(
                 local.getPlanningRevision(),
                 foreign.getRoster().getActiveCards());
-        CompositeSolution identityBearingSolution = solution(
-                local.getPlanningRevision(),
-                local.getRoster().getActiveCards());
-        CompositeSolution partiallyIdentityBearingSolution = new CompositeSolution(
-                identityBearingSolution.getSolution(0),
-                new AssignmentSolution(0, local.getPlanningRevision(), 0, 0, 0,
-                        0, 0d, new RosterCard[3]));
 
         assertThrows(NullPointerException.class, () -> local.deploySolution(null));
-        assertThrows(IllegalArgumentException.class, () -> local.deploySolution(new CompositeSolution()));
         assertThrows(IllegalArgumentException.class, () -> local.deploySolution(foreignSolution));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> local.deploySolution(partiallyIdentityBearingSolution));
 
+        assertEquals(planningRevisionBefore, local.getPlanningRevision());
         assertSame(before, local.getRoster());
         assertEquals(RosterState.ACTIVE, local.getRoster().getReusableState(ship));
         assertEquals(Map.of(), local.getUsageCounts());
-    }
-
-    /**
-     * Verifies a constructible selection covering more than the three available
-     * Assignment slots cannot move any selected cards.
-     */
-    @Test
-    void rejectsMoreThanThreeAssignmentSolutionsBeforeMutation() {
-        List<Ship> ships = List.of(ship("Extra One"), ship("Extra Two"),
-                ship("Extra Three"), ship("Extra Four"));
-        Admiral admiral = new Admiral(GameData.builder().ships(ships).build());
-        admiral.addReusableShips(ships, RosterState.ACTIVE);
-        List<RosterCard> cards = admiral.getRoster().getActiveCards();
-        AssignmentSolution[] children = new AssignmentSolution[cards.size()];
-        for (int index = 0; index < cards.size(); index++) {
-            children[index] = new AssignmentSolution(0, admiral.getPlanningRevision(),
-                    0, 0, 0, 0, 0d, new RosterCard[]{cards.get(index), null, null});
-        }
-        CompositeSolution solution = new CompositeSolution(children);
-        RosterView before = admiral.getRoster();
-
-        assertThrows(IllegalArgumentException.class, () -> admiral.deploySolution(solution));
-        assertSame(before, admiral.getRoster());
-        assertEquals(4, admiral.getRoster().getActiveCards().size());
-        assertEquals(Map.of(), admiral.getUsageCounts());
+        assertEquals(List.of(), rejectedChanges);
     }
 
     /**
@@ -388,9 +445,16 @@ class AdmiralDeploymentTest {
     /** Verifies mixed planning revisions are rejected during construction. */
     @Test
     void compositeConstructionRejectsMixedPlanningRevisions() {
-        RosterCard[] noCards = new RosterCard[3];
-        AssignmentSolution first = new AssignmentSolution(0, 1L, 0, 0, 0, 0, 0d, noCards);
-        AssignmentSolution second = new AssignmentSolution(0, 2L, 0, 0, 0, 0, 0d, noCards);
+        Ship alpha = ship("Mixed Revision Alpha");
+        Ship beta = ship("Mixed Revision Beta");
+        Admiral admiral = new Admiral(GameData.builder().ships(List.of(alpha, beta)).build());
+        admiral.addReusableShips(List.of(alpha, beta), RosterState.ACTIVE);
+        RosterCard alphaCard = cardFor(admiral.getRoster(), alpha);
+        RosterCard betaCard = cardFor(admiral.getRoster(), beta);
+        AssignmentSolution first = new AssignmentSolution(
+                0, 1L, 0, 0, 0, 0, 0d, new RosterCard[]{alphaCard, null, null});
+        AssignmentSolution second = new AssignmentSolution(
+                0, 2L, 0, 0, 0, 0, 0d, new RosterCard[]{betaCard, null, null});
 
         assertThrows(IllegalArgumentException.class, () -> new CompositeSolution(first, second));
     }
