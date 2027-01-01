@@ -503,8 +503,9 @@ class ArchitectureTest {
     }
 
     /**
-     * Verifies retired application-lifecycle types and the obsolete standalone
-     * downloader remain deleted and cannot return as production declarations.
+     * Verifies retired application-lifecycle types, the obsolete standalone
+     * downloader, and the retired ui.workers package remain deleted and cannot
+     * return as production declarations.
      *
      * @throws IOException if production sources cannot be scanned
      */
@@ -522,6 +523,10 @@ class ArchitectureTest {
                         "Retired StandaloneArtworkCloseListener source must remain deleted"),
                 () -> assertFalse(Files.exists(sourceRoot.resolve("ui/workers/FileDownloader.java")),
                         "Retired FileDownloader source must remain deleted"),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/workers/UpdateDataFiles.java")),
+                        "Retired UpdateDataFiles source must remain deleted"),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/workers")),
+                        "Retired ui.workers package directory must remain deleted"),
                 () -> assertEquals(0, countSourcesDeclaringType(productionSources, "App"),
                         "Retired App type must not return"),
                 () -> assertEquals(0, countSourcesDeclaringType(productionSources, "SwingWorkerExecutor"),
@@ -529,23 +534,26 @@ class ArchitectureTest {
                 () -> assertEquals(0, countSourcesDeclaringType(productionSources, "StandaloneArtworkCloseListener"),
                         "Retired StandaloneArtworkCloseListener type must not return"),
                 () -> assertEquals(0, countSourcesDeclaringType(productionSources, "FileDownloader"),
-                        "Retired FileDownloader type must not return"));
+                        "Retired FileDownloader type must not return"),
+                () -> assertEquals(0, countSourcesDeclaringType(productionSources, "UpdateDataFiles"),
+                        "Retired UpdateDataFiles type must not return"));
     }
 
     /**
      * Verifies production GameData Refresh scheduling creates one GameDataRefresh
-     * during bootstrap, checks freshness on that instance, and passes the exact
-     * same instance through AppSession into new UpdateDataFiles(refresh) without
-     * reconstructing another instance.
+     * during bootstrap, checks freshness on that instance, passes the exact same
+     * instance to AppSession.scheduleGameDataRefresh, and dispatches through
+     * AppSession's package-private Supplier seam via refreshExecutor.execute(...)
+     * without Swing, AWT, or ui.workers coupling.
      *
-     * @throws IOException if the lifecycle or worker sources cannot be read
+     * @throws IOException if the lifecycle sources cannot be read
      */
     @Test
     void productionLifecycleSchedulesTheConsultedGameDataRefresh() throws IOException {
         Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        Path sessionSource = sourceRoot.resolve("AppSession.java");
         String bootstrapCode = codeTokensOnly(Files.readString(sourceRoot.resolve("AppBootstrap.java")));
-        String sessionCode = codeTokensOnly(Files.readString(sourceRoot.resolve("AppSession.java")));
-        String workerCode = codeTokensOnly(Files.readString(sourceRoot.resolve("ui/workers/UpdateDataFiles.java")));
+        String sessionCode = codeTokensOnly(Files.readString(sessionSource));
 
         Pattern newRefresh = Pattern.compile("\\bnew\\s+GameDataRefresh\\s*\\(");
         long bootstrapRefreshConstructions = newRefresh.matcher(bootstrapCode).results().count();
@@ -559,6 +567,23 @@ class ArchitectureTest {
                 .matcher(sessionCode);
         boolean foundSessionParam = sessionRefreshParam.find();
         String sessionParam = foundSessionParam ? sessionRefreshParam.group(1) : "";
+
+        var sessionSupplierParam = Pattern.compile(
+                "\\bvoid\\s+scheduleGameDataRefresh\\s*\\(\\s*Supplier\\s*<\\s*GameDataRefreshOutcome\\s*>\\s+(\\w+)\\s*\\)")
+                .matcher(sessionCode);
+        boolean foundSupplierParam = sessionSupplierParam.find();
+
+        List<java.lang.reflect.Method> scheduleOverloads = Arrays.stream(AppSession.class.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic() && "scheduleGameDataRefresh".equals(method.getName()))
+                .toList();
+        Set<List<Class<?>>> scheduleParameterLists = scheduleOverloads.stream()
+                .map(method -> List.of(method.getParameterTypes()))
+                .collect(Collectors.toSet());
+        List<String> declaredPublicSessionMethods = Arrays.stream(AppSession.class.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic() && Modifier.isPublic(method.getModifiers()))
+                .map(java.lang.reflect.Method::getName)
+                .sorted()
+                .toList();
 
         assertAll(
                 () -> assertTrue(
@@ -585,17 +610,52 @@ class ArchitectureTest {
                         "AppBootstrap must pass the exact consulted GameDataRefresh to refreshScheduler"),
                 () -> assertTrue(foundSessionParam,
                         "AppSession must declare scheduleGameDataRefresh(GameDataRefresh)"),
+                () -> assertTrue(foundSupplierParam,
+                        "AppSession must declare scheduleGameDataRefresh(Supplier<GameDataRefreshOutcome>)"),
                 () -> assertTrue(
                         foundSessionParam && Pattern.compile(
-                                        "\\brefreshExecutor\\s*\\.\\s*submit\\s*\\(\\s*new\\s+UpdateDataFiles\\s*\\(\\s*"
-                                                + Pattern.quote(sessionParam) + "\\s*\\)\\s*\\)")
+                                        "\\bscheduleGameDataRefresh\\s*\\(\\s*"
+                                                + Pattern.quote(sessionParam) + "\\s*::\\s*refresh\\s*\\)")
                                 .matcher(sessionCode)
                                 .find(),
-                        "AppSession must submit new UpdateDataFiles(refresh) for the supplied GameDataRefresh"),
+                        "AppSession must delegate scheduleGameDataRefresh(GameDataRefresh) via refresh::refresh"),
+                () -> assertTrue(
+                        Pattern.compile("\\brefreshExecutor\\s*\\.\\s*execute\\s*\\(")
+                                .matcher(sessionCode)
+                                .find(),
+                        "AppSession must dispatch refresh work via refreshExecutor.execute(...)"),
+                () -> assertFalse(
+                        Pattern.compile("\\brefreshExecutor\\s*\\.\\s*submit\\s*\\(")
+                                .matcher(sessionCode)
+                                .find(),
+                        "AppSession must not dispatch refresh work via refreshExecutor.submit(...)"),
                 () -> assertFalse(newRefresh.matcher(sessionCode).find(),
                         "AppSession must not reconstruct GameDataRefresh"),
-                () -> assertFalse(newRefresh.matcher(workerCode).find(),
-                        "UpdateDataFiles must not reconstruct GameDataRefresh"));
+                () -> assertEquals(2, scheduleOverloads.size(),
+                        "AppSession must declare exactly two scheduleGameDataRefresh overloads"),
+                () -> assertEquals(
+                        Set.of(
+                                List.of(com.kor.admiralty.io.GameDataRefresh.class),
+                                List.of(java.util.function.Supplier.class)),
+                        scheduleParameterLists,
+                        "AppSession scheduling overloads must accept GameDataRefresh and Supplier"),
+                () -> assertTrue(
+                        scheduleOverloads.stream().allMatch(method -> {
+                            int modifiers = method.getModifiers();
+                            return !Modifier.isPublic(modifiers)
+                                    && !Modifier.isProtected(modifiers)
+                                    && !Modifier.isPrivate(modifiers);
+                        }),
+                        "Both AppSession.scheduleGameDataRefresh overloads must remain package-private"),
+                () -> assertEquals(
+                        List.of("admirals", "close", "dataDirectory", "gameData", "saveAndClose", "shipArtwork"),
+                        declaredPublicSessionMethods,
+                        "AppSession public method surface must remain unchanged"),
+                () -> assertNoImport(sessionSource, "com.kor.admiralty.ui.workers"),
+                () -> assertNoImport(sessionSource, "javax.swing"),
+                () -> assertNoImport(sessionSource, "java.awt"),
+                () -> assertNoTypeReference(sessionSource, "UpdateDataFiles"),
+                () -> assertNoTypeReference(sessionSource, "SwingWorker"));
     }
 
     /**

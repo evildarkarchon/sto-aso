@@ -25,13 +25,12 @@ import com.kor.admiralty.io.AdmiralsStoreException;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.io.GameDataRefresh;
 import com.kor.admiralty.io.GameDataRefreshOutcome;
+import com.kor.admiralty.io.GameDataRefreshOutcome.FailureCategory;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
-import com.kor.admiralty.ui.workers.UpdateDataFiles;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.swing.SwingUtilities;
-import javax.swing.SwingWorker;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Modifier;
@@ -40,6 +39,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -49,7 +49,16 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
+import static com.kor.admiralty.io.GameDataRefreshOutcomeTestFixture.current;
+import static com.kor.admiralty.io.GameDataRefreshOutcomeTestFixture.failed;
+import static com.kor.admiralty.io.GameDataRefreshOutcomeTestFixture.refreshed;
+import static com.kor.admiralty.io.GameDataRefreshOutcomeTestFixture.withCleanupDiagnostics;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -60,6 +69,7 @@ class AppSessionTest {
 
     private static final List<String> GAME_DATA_FILES = List.of(
             "ships.csv", "renamed.csv", "traits.csv", "events.csv", "assignments.csv");
+    private static final Logger SESSION_LOGGER = Logger.getLogger(AppSession.class.getName());
 
     @TempDir
     Path tempDir;
@@ -385,14 +395,60 @@ class AppSessionTest {
     }
 
     /**
-     * Verifies scheduling submits an UpdateDataFiles worker and close() calls
-     * shutdownNow() without calling SwingWorker.cancel(true).
+     * Verifies both scheduling overloads validate non-null arguments before
+     * checking closed state, and closed sessions reject Supplier scheduling
+     * without creating an executor.
      *
      * @throws Exception if fixture setup unexpectedly fails
      */
     @Test
-    void schedulingSubmitsUpdateDataFilesAndCloseNeverCancelsSwingWorker() throws Exception {
-        Path dataDirectory = prepareGameDataDirectory("submit-worker");
+    void scheduleGameDataRefreshRejectsNullBeforeClosedStateCheck() throws Exception {
+        Path dataDirectory = prepareGameDataDirectory("null-validation");
+        GameData gameData = GameData.load(dataDirectory);
+        AdmiralsStore store = new AdmiralsStore();
+        Admirals admirals = new Admirals(gameData);
+        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
+        AtomicInteger factoryCalls = new AtomicInteger();
+
+        AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork, () -> {
+            factoryCalls.incrementAndGet();
+            return new RecordingExecutorService(null);
+        });
+
+        assertAll(
+                () -> assertThrows(NullPointerException.class,
+                        () -> session.scheduleGameDataRefresh((GameDataRefresh) null)),
+                () -> assertThrows(NullPointerException.class,
+                        () -> session.scheduleGameDataRefresh((Supplier<GameDataRefreshOutcome>) null)),
+                () -> assertEquals(0, factoryCalls.get(),
+                        "Rejected null arguments must not create an executor"));
+
+        session.close();
+
+        assertAll(
+                () -> assertThrows(NullPointerException.class,
+                        () -> session.scheduleGameDataRefresh((GameDataRefresh) null),
+                        "Null GameDataRefresh must fail with NullPointerException even when closed"),
+                () -> assertThrows(NullPointerException.class,
+                        () -> session.scheduleGameDataRefresh((Supplier<GameDataRefreshOutcome>) null),
+                        "Null Supplier must fail with NullPointerException even when closed"),
+                () -> assertThrows(IllegalStateException.class,
+                        () -> session.scheduleGameDataRefresh(() -> {
+                            throw new AssertionError("Closed session must not run supplier");
+                        })),
+                () -> assertEquals(0, factoryCalls.get(),
+                        "Closed session must not create an executor"));
+    }
+
+    /**
+     * Verifies scheduling dispatches directly via ExecutorService.execute(...)
+     * rather than submit(...) and close() shuts down the executor once.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
+    @Test
+    void schedulingDispatchesViaExecuteAndCloseShutsDownExecutor() throws Exception {
+        Path dataDirectory = prepareGameDataDirectory("execute-dispatch");
         GameData gameData = GameData.load(dataDirectory);
         AdmiralsStore store = new AdmiralsStore();
         Admirals admirals = new Admirals(gameData);
@@ -402,22 +458,21 @@ class AppSessionTest {
         AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork, () -> executor);
         session.scheduleGameDataRefresh(new GameDataRefresh(dataDirectory));
 
-        assertEquals(1, executor.submittedTasks.size());
-        UpdateDataFiles worker = assertInstanceOf(UpdateDataFiles.class, executor.submittedTasks.getFirst());
-        assertFalse(worker.isCancelled());
+        assertAll(
+                () -> assertEquals(1, executor.executedTasks.size(),
+                        "Scheduling must dispatch one task through execute(...)"),
+                () -> assertEquals(0, executor.submitCalls.get(),
+                        "Scheduling must not wrap refresh work in submit(...)"));
 
         session.close();
 
-        assertAll(
-                () -> assertEquals(1, executor.shutdownNowCalls.get()),
-                () -> assertFalse(worker.isCancelled(),
-                        "Closing AppSession must use shutdownNow(), never SwingWorker.cancel(true)"));
+        assertEquals(1, executor.shutdownNowCalls.get());
     }
 
     /**
-     * Verifies the production refresh executor runs on a single daemon thread,
-     * interrupts in-flight work on close(), and drops queued refreshes before
-     * they start without cancelling the SwingWorker.
+     * Verifies the production refresh executor runs off-EDT on a single daemon
+     * thread, interrupts in-flight work on close(), and drops queued refreshes
+     * before they start.
      *
      * @throws Exception if fixture setup or synchronization unexpectedly fails
      */
@@ -433,10 +488,16 @@ class AppSessionTest {
         CountDownLatch blockerStarted = new CountDownLatch(1);
         CountDownLatch blockerInterrupted = new CountDownLatch(1);
         AtomicBoolean workerThreadIsDaemon = new AtomicBoolean(false);
-        AtomicReference<UpdateDataFiles> queuedWorker = new AtomicReference<>();
+        AtomicBoolean workerThreadIsEdt = new AtomicBoolean(true);
+        AtomicReference<String> workerThreadName = new AtomicReference<>();
+        AtomicBoolean queuedRefreshInvoked = new AtomicBoolean(false);
+        AtomicReference<Runnable> queuedTask = new AtomicReference<>();
 
-        realDaemonExecutor.submit(() -> {
-            workerThreadIsDaemon.set(Thread.currentThread().isDaemon());
+        realDaemonExecutor.execute(() -> {
+            Thread current = Thread.currentThread();
+            workerThreadIsDaemon.set(current.isDaemon());
+            workerThreadIsEdt.set(SwingUtilities.isEventDispatchThread());
+            workerThreadName.set(current.getName());
             blockerStarted.countDown();
             try {
                 Thread.sleep(TimeUnit.SECONDS.toMillis(30));
@@ -447,62 +508,497 @@ class AppSessionTest {
         });
         assertTrue(blockerStarted.await(5, TimeUnit.SECONDS));
 
-        ExecutorService spyingDelegate = new DelegatingExecutorService(realDaemonExecutor, task -> {
-            if (task instanceof UpdateDataFiles worker) {
-                queuedWorker.set(worker);
-            }
-        });
+        ExecutorService spyingDelegate = new DelegatingExecutorService(realDaemonExecutor, queuedTask::set);
 
         AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork, () -> spyingDelegate);
-        session.scheduleGameDataRefresh(new GameDataRefresh(dataDirectory));
+        session.scheduleGameDataRefresh(() -> {
+            queuedRefreshInvoked.set(true);
+            return null;
+        });
         session.close();
 
         assertAll(
                 () -> assertTrue(workerThreadIsDaemon.get(), "Refresh executor must use a daemon thread"),
+                () -> assertFalse(workerThreadIsEdt.get(), "Refresh executor must run off the EDT"),
+                () -> assertEquals("aso-gamedata-refresh", workerThreadName.get(),
+                        "Refresh executor must retain its canonical daemon thread name"),
                 () -> assertTrue(blockerInterrupted.await(5, TimeUnit.SECONDS),
                         "close() must interrupt in-flight refresh work via shutdownNow()"),
                 () -> assertTrue(realDaemonExecutor.isShutdown(), "Refresh executor must be shut down"),
                 () -> assertTrue(realDaemonExecutor.awaitTermination(5, TimeUnit.SECONDS),
                         "Daemon refresh executor must terminate promptly"),
-                () -> assertNotNull(queuedWorker.get()),
-                () -> assertEquals(SwingWorker.StateValue.PENDING, queuedWorker.get().getState(),
-                        "Queued refresh must be dropped before starting"),
-                () -> assertFalse(queuedWorker.get().isCancelled(),
-                        "Queued SwingWorker must never be cancelled via cancel(true)"));
+                () -> assertNotNull(queuedTask.get(), "Queued refresh task must be dispatched to execute(...)"),
+                () -> assertFalse(queuedRefreshInvoked.get(),
+                        "Queued refresh must be dropped before starting"));
     }
 
     /**
-     * Verifies an in-flight UpdateDataFiles interrupted via thread interruption
-     * completes normally through GameDataRefresh's interruption contract without
-     * triggering CancellationException on the EDT.
+     * Verifies a CURRENT outcome runs once off-EDT and logs at INFO level on the
+     * refresh daemon thread through AppSession's logger.
      *
-     * @throws Exception if fixture setup or EDT synchronization fails
+     * @throws Exception if fixture setup or background execution fails
      */
     @Test
-    void interruptedInFlightUpdateDataFilesCompletesNormallyWithoutEdtCancellationException() throws Exception {
-        Path dataDirectory = prepareGameDataDirectory("inflight-interrupt");
-        ExecutorService daemonExecutor = AppSession.createRefreshExecutor();
+    void currentOutcomeLogsInfoOffEdtOnRefreshDaemonThread() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        AtomicBoolean invokedOnEdt = new AtomicBoolean(true);
+
+        RecordingHandler handler = scheduleAndRecord("outcome-current", () -> {
+            calls.incrementAndGet();
+            invokedOnEdt.set(SwingUtilities.isEventDispatchThread());
+            return current();
+        }, 1);
+
+        LogRecord record = handler.records().getFirst();
+        assertAll(
+                () -> assertEquals(1, calls.get()),
+                () -> assertFalse(invokedOnEdt.get(), "Refresh must run off the EDT"),
+                () -> assertEquals(Level.INFO, record.getLevel()),
+                () -> assertEquals("GameData Refresh found the installed GameData current.", record.getMessage()),
+                () -> assertNull(record.getThrown()),
+                () -> assertTrue(handler.allPublishedOffEventDispatchThread()),
+                () -> assertTrue(handler.allPublishedOnRefreshDaemonThread()));
+    }
+
+    /**
+     * Verifies a REFRESHED outcome logs the changed files and restart guidance at
+     * INFO level on the refresh daemon thread.
+     *
+     * @throws Exception if fixture setup or background execution fails
+     */
+    @Test
+    void refreshedOutcomeLogsChangedFilesAndRestartGuidance() throws Exception {
+        GameDataRefreshOutcome outcome = refreshed(Set.of("ships.csv", "events.csv"));
+
+        RecordingHandler handler = scheduleAndRecord("outcome-refreshed", () -> outcome, 1);
+
+        LogRecord record = handler.records().getFirst();
+        assertAll(
+                () -> assertEquals(Level.INFO, record.getLevel()),
+                () -> assertTrue(record.getMessage().contains("ships.csv")),
+                () -> assertTrue(record.getMessage().contains("events.csv")),
+                () -> assertTrue(record.getMessage().contains("restart ASO")),
+                () -> assertNull(record.getThrown()),
+                () -> assertTrue(handler.allPublishedOffEventDispatchThread()),
+                () -> assertTrue(handler.allPublishedOnRefreshDaemonThread()));
+    }
+
+    /**
+     * Verifies a FAILED outcome with diagnostic cause and recovery directory logs
+     * a WARNING preserving category, recovery location, and exact cause.
+     *
+     * @throws Exception if fixture setup or background execution fails
+     */
+    @Test
+    void failedOutcomeLogsCategoryDiagnosticAndRecoveryDirectory() throws Exception {
+        IllegalStateException diagnostic = new IllegalStateException("replacement rejected");
+        Path recoveryDirectory = Path.of("retained-refresh-recovery");
+        GameDataRefreshOutcome outcome = failed(FailureCategory.RECOVERY, diagnostic, recoveryDirectory);
+
+        RecordingHandler handler = scheduleAndRecord("outcome-failed-full", () -> outcome, 1);
+
+        LogRecord record = handler.records().getFirst();
+        assertAll(
+                () -> assertEquals(Level.WARNING, record.getLevel()),
+                () -> assertTrue(record.getMessage().contains(FailureCategory.RECOVERY.name())),
+                () -> assertTrue(record.getMessage().contains(recoveryDirectory.toString())),
+                () -> assertSame(diagnostic, record.getThrown()),
+                () -> assertTrue(handler.allPublishedOffEventDispatchThread()),
+                () -> assertTrue(handler.allPublishedOnRefreshDaemonThread()));
+    }
+
+    /**
+     * Verifies a FAILED outcome without diagnostic cause or recovery directory
+     * logs a clean WARNING naming the category without placeholder text.
+     *
+     * @throws Exception if fixture setup or background execution fails
+     */
+    @Test
+    void failedOutcomeWithoutCauseOrRecoveryDirectoryLogsCleanWarning() throws Exception {
+        GameDataRefreshOutcome outcome = failed(FailureCategory.REMOTE_ACQUISITION, null, null);
+
+        RecordingHandler handler = scheduleAndRecord("outcome-failed-minimal", () -> outcome, 1);
+
+        LogRecord record = handler.records().getFirst();
+        assertAll(
+                () -> assertEquals(Level.WARNING, record.getLevel()),
+                () -> assertEquals("GameData Refresh failed during REMOTE_ACQUISITION.", record.getMessage()),
+                () -> assertFalse(record.getMessage().contains("Recovery files")),
+                () -> assertFalse(record.getMessage().contains("null")),
+                () -> assertNull(record.getThrown()),
+                () -> assertTrue(handler.allPublishedOffEventDispatchThread()),
+                () -> assertTrue(handler.allPublishedOnRefreshDaemonThread()));
+    }
+
+    /**
+     * Verifies non-fatal cleanup diagnostics on a CURRENT outcome are logged
+     * separately in order at WARNING level without misrepresenting the primary
+     * INFO outcome as failed.
+     *
+     * @throws Exception if fixture setup or background execution fails
+     */
+    @Test
+    void cleanupWarningsPreserveCurrentOutcomeAndLogInOrder() throws Exception {
+        Exception firstCleanup = new Exception("first staging artifact retained");
+        Exception secondCleanup = new Exception("second staging artifact retained");
+        GameDataRefreshOutcome outcome = withCleanupDiagnostics(
+                current(),
+                List.of(firstCleanup, secondCleanup));
+
+        RecordingHandler handler = scheduleAndRecord("outcome-current-cleanup", () -> outcome, 3);
+
+        List<LogRecord> records = handler.records();
+        assertAll(
+                () -> assertEquals(Level.INFO, records.get(0).getLevel()),
+                () -> assertTrue(records.get(0).getMessage().contains("current")),
+                () -> assertFalse(records.get(0).getMessage().contains("failed")),
+                () -> assertCleanupWarning(records.get(1), GameDataRefreshOutcome.Status.CURRENT, firstCleanup),
+                () -> assertCleanupWarning(records.get(2), GameDataRefreshOutcome.Status.CURRENT, secondCleanup),
+                () -> assertTrue(handler.allPublishedOffEventDispatchThread()),
+                () -> assertTrue(handler.allPublishedOnRefreshDaemonThread()));
+    }
+
+    /**
+     * Verifies non-fatal cleanup diagnostics on a REFRESHED outcome remain
+     * secondary to the primary INFO outcome and restart guidance.
+     *
+     * @throws Exception if fixture setup or background execution fails
+     */
+    @Test
+    void cleanupWarningPreservesRefreshedOutcomeAndRestartGuidance() throws Exception {
+        Exception cleanupDiagnostic = new Exception("staging directory retained");
+        GameDataRefreshOutcome outcome = withCleanupDiagnostics(
+                refreshed(Set.of("ships.csv")),
+                List.of(cleanupDiagnostic));
+
+        RecordingHandler handler = scheduleAndRecord("outcome-refreshed-cleanup", () -> outcome, 2);
+
+        List<LogRecord> records = handler.records();
+        assertAll(
+                () -> assertEquals(Level.INFO, records.get(0).getLevel()),
+                () -> assertTrue(records.get(0).getMessage().contains("ships.csv")),
+                () -> assertTrue(records.get(0).getMessage().contains("restart ASO")),
+                () -> assertFalse(records.get(0).getMessage().contains("failed")),
+                () -> assertCleanupWarning(records.get(1), GameDataRefreshOutcome.Status.REFRESHED, cleanupDiagnostic),
+                () -> assertTrue(handler.allPublishedOffEventDispatchThread()),
+                () -> assertTrue(handler.allPublishedOnRefreshDaemonThread()));
+    }
+
+    /**
+     * Verifies a RuntimeException from a scheduled refresh is logged at SEVERE
+     * level with its cause without propagating out of the executed runnable.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
+    @Test
+    void runtimeExceptionDuringRefreshLogsSevereWithoutPropagating() throws Exception {
+        Path dataDirectory = prepareGameDataDirectory("runtime-failure");
+        GameData gameData = GameData.load(dataDirectory);
+        AdmiralsStore store = new AdmiralsStore();
+        Admirals admirals = new Admirals(gameData);
+        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
+        RecordingExecutorService executor = new RecordingExecutorService(null);
+        IllegalArgumentException programmingFailure = new IllegalArgumentException("broken invariant");
+        AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork, () -> executor);
+
+        RecordingHandler handler = new RecordingHandler(1);
+        SESSION_LOGGER.addHandler(handler);
         try {
-            UpdateDataFiles worker = new UpdateDataFiles(new GameDataRefresh(dataDirectory));
-            Future<?> submitted = daemonExecutor.submit(() -> {
-                Thread.currentThread().interrupt();
-                worker.run();
+            session.scheduleGameDataRefresh(() -> {
+                throw programmingFailure;
             });
-            submitted.get(5, TimeUnit.SECONDS);
-            // Flush the EDT so UpdateDataFiles.done() executes completely.
-            SwingUtilities.invokeAndWait(() -> {
+            Runnable dispatched = executor.executedTasks.getFirst();
+
+            assertDoesNotThrow(dispatched::run);
+            assertTrue(handler.await());
+        } finally {
+            session.close();
+            SESSION_LOGGER.removeHandler(handler);
+        }
+
+        LogRecord record = handler.records().getFirst();
+        assertAll(
+                () -> assertEquals(Level.SEVERE, record.getLevel()),
+                () -> assertEquals("GameData Refresh execution failure.", record.getMessage()),
+                () -> assertSame(programmingFailure, record.getThrown()));
+    }
+
+    /**
+     * Verifies a null outcome returned by a refresh supplier is treated as a
+     * programming failure and logged at SEVERE level without propagating.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
+    @Test
+    void nullOutcomeDuringRefreshLogsSevereWithoutPropagating() throws Exception {
+        Path dataDirectory = prepareGameDataDirectory("null-outcome");
+        GameData gameData = GameData.load(dataDirectory);
+        AdmiralsStore store = new AdmiralsStore();
+        Admirals admirals = new Admirals(gameData);
+        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
+        RecordingExecutorService executor = new RecordingExecutorService(null);
+        AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork, () -> executor);
+
+        RecordingHandler handler = new RecordingHandler(1);
+        SESSION_LOGGER.addHandler(handler);
+        try {
+            session.scheduleGameDataRefresh(() -> null);
+            Runnable dispatched = executor.executedTasks.getFirst();
+
+            assertDoesNotThrow(dispatched::run);
+            assertTrue(handler.await());
+        } finally {
+            session.close();
+            SESSION_LOGGER.removeHandler(handler);
+        }
+
+        LogRecord record = handler.records().getFirst();
+        assertAll(
+                () -> assertEquals(Level.SEVERE, record.getLevel()),
+                () -> assertEquals("GameData Refresh execution failure.", record.getMessage()),
+                () -> assertInstanceOf(NullPointerException.class, record.getThrown()));
+    }
+
+    /**
+     * Verifies a fatal Error thrown during refresh is logged at SEVERE level with
+     * its cause and rethrown out of the executed runnable.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
+    @Test
+    void errorDuringRefreshLogsSevereAndRethrows() throws Exception {
+        Path dataDirectory = prepareGameDataDirectory("fatal-error");
+        GameData gameData = GameData.load(dataDirectory);
+        AdmiralsStore store = new AdmiralsStore();
+        Admirals admirals = new Admirals(gameData);
+        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
+        RecordingExecutorService executor = new RecordingExecutorService(null);
+        Error fatalError = new Error("fatal refresh error");
+        AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork, () -> executor);
+
+        RecordingHandler handler = new RecordingHandler(1);
+        SESSION_LOGGER.addHandler(handler);
+        try {
+            session.scheduleGameDataRefresh(() -> {
+                throw fatalError;
+            });
+            Runnable dispatched = executor.executedTasks.getFirst();
+
+            Error thrown = assertThrows(Error.class, dispatched::run);
+            assertSame(fatalError, thrown);
+            assertTrue(handler.await());
+        } finally {
+            session.close();
+            SESSION_LOGGER.removeHandler(handler);
+        }
+
+        LogRecord record = handler.records().getFirst();
+        assertAll(
+                () -> assertEquals(Level.SEVERE, record.getLevel()),
+                () -> assertEquals("GameData Refresh execution failure.", record.getMessage()),
+                () -> assertSame(fatalError, record.getThrown()));
+    }
+
+    /**
+     * Verifies an in-flight refresh that finishes after close() or saveAndClose()
+     * still logs its completed outcome and cleanup diagnostics uniformly.
+     *
+     * @throws Exception if fixture setup or thread coordination fails
+     */
+    @Test
+    void inFlightRefreshCompletingAfterCloseOrSaveAndCloseStillLogsUniformly() throws Exception {
+        assertPostCloseRefreshLogsOutcome("post-close-logging", false);
+        assertPostCloseRefreshLogsOutcome("post-save-and-close-logging", true);
+    }
+
+    /**
+     * Verifies an in-flight real GameDataRefresh interrupted by session close()
+     * completes through GameDataRefresh's interruption contract and logs the
+     * resulting INSTALLATION failure warning on the daemon thread without any EDT
+     * synchronization.
+     *
+     * @throws Exception if fixture setup or synchronization fails
+     */
+    @Test
+    void interruptedInFlightGameDataRefreshLogsFailureWithoutEdtWait() throws Exception {
+        Path dataDirectory = prepareGameDataDirectory("inflight-interrupt");
+        GameData gameData = GameData.load(dataDirectory);
+        AdmiralsStore store = new AdmiralsStore();
+        Admirals admirals = new Admirals(gameData);
+        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
+        ExecutorService realDaemonExecutor = AppSession.createRefreshExecutor();
+        CountDownLatch taskInFlight = new CountDownLatch(1);
+        CountDownLatch waitForClose = new CountDownLatch(1);
+        AtomicBoolean interruptedByClose = new AtomicBoolean(false);
+        ExecutorService interruptingDelegate = new DelegatingExecutorService(
+                realDaemonExecutor,
+                command -> { },
+                (delegate, command) -> delegate.execute(() -> {
+                    taskInFlight.countDown();
+                    try {
+                        waitForClose.await(5, TimeUnit.SECONDS);
+                    } catch (InterruptedException interrupted) {
+                        interruptedByClose.set(true);
+                        Thread.currentThread().interrupt();
+                        command.run();
+                    }
+                }));
+
+        AppSession session = new AppSession(
+                dataDirectory, gameData, admirals, store, artwork, () -> interruptingDelegate);
+        RecordingHandler handler = new RecordingHandler(1);
+        SESSION_LOGGER.addHandler(handler);
+        try {
+            session.scheduleGameDataRefresh(new GameDataRefresh(dataDirectory));
+            assertTrue(taskInFlight.await(5, TimeUnit.SECONDS), "Refresh task must enter daemon thread");
+
+            session.close();
+
+            assertTrue(handler.await(), "Interrupted real GameDataRefresh must still log its outcome");
+            assertTrue(realDaemonExecutor.awaitTermination(5, TimeUnit.SECONDS),
+                    "Daemon refresh executor must terminate promptly");
+        } finally {
+            session.close();
+            realDaemonExecutor.shutdownNow();
+            SESSION_LOGGER.removeHandler(handler);
+        }
+
+        LogRecord record = handler.records().getFirst();
+        assertAll(
+                () -> assertTrue(interruptedByClose.get(),
+                        "session.close() must interrupt the in-flight daemon thread via shutdownNow()"),
+                () -> assertEquals(Level.WARNING, record.getLevel()),
+                () -> assertTrue(record.getMessage().contains(FailureCategory.INSTALLATION.name())),
+                () -> assertInstanceOf(InterruptedException.class, record.getThrown()),
+                () -> assertTrue(handler.allPublishedOffEventDispatchThread()),
+                () -> assertTrue(handler.allPublishedOnRefreshDaemonThread()));
+    }
+
+    /**
+     * Starts a refresh on AppSession's default daemon executor, closes the
+     * session while the refresh is in flight, then allows the refresh to return a
+     * committed outcome and verifies all records still log uniformly.
+     *
+     * @param directoryName temporary fixture directory name
+     * @param saveOnClose   whether to close via {@link AppSession#saveAndClose()} instead of {@link AppSession#close()}
+     * @throws Exception if fixture setup, save, or synchronization fails
+     */
+    private void assertPostCloseRefreshLogsOutcome(String directoryName, boolean saveOnClose) throws Exception {
+        Path dataDirectory = prepareGameDataDirectory(directoryName);
+        GameData gameData = GameData.load(dataDirectory);
+        AdmiralsStore store = new AdmiralsStore();
+        Admirals admirals = new Admirals(gameData);
+        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
+        AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork);
+
+        CountDownLatch refreshInFlight = new CountDownLatch(1);
+        CountDownLatch sessionClosed = new CountDownLatch(1);
+        Exception cleanupDiagnostic = new Exception("post-close staging artifact retained");
+        GameDataRefreshOutcome committedOutcome = withCleanupDiagnostics(
+                refreshed(Set.of("ships.csv")),
+                List.of(cleanupDiagnostic));
+
+        RecordingHandler handler = new RecordingHandler(2);
+        SESSION_LOGGER.addHandler(handler);
+        try {
+            session.scheduleGameDataRefresh(() -> {
+                refreshInFlight.countDown();
+                boolean interrupted = false;
+                long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+                while (true) {
+                    long remaining = deadline - System.nanoTime();
+                    if (remaining <= 0) {
+                        break;
+                    }
+                    try {
+                        if (sessionClosed.await(remaining, TimeUnit.NANOSECONDS)) {
+                            break;
+                        }
+                    } catch (InterruptedException ignored) {
+                        interrupted = true;
+                    }
+                }
+                if (interrupted) {
+                    Thread.currentThread().interrupt();
+                }
+                return committedOutcome;
             });
 
-            GameDataRefreshOutcome outcome = worker.get(5, TimeUnit.SECONDS);
-            assertAll(
-                    () -> assertFalse(worker.isCancelled()),
-                    () -> assertEquals(GameDataRefreshOutcome.Status.FAILED, outcome.status()),
-                    () -> assertEquals(
-                            GameDataRefreshOutcome.FailureCategory.INSTALLATION,
-                            outcome.failureCategory().orElseThrow()),
-                    () -> assertInstanceOf(InterruptedException.class, outcome.diagnosticCause().orElseThrow()));
+            assertTrue(refreshInFlight.await(5, TimeUnit.SECONDS), "Refresh must be in flight before closing");
+            if (saveOnClose) {
+                session.saveAndClose();
+            } else {
+                session.close();
+            }
+            sessionClosed.countDown();
+
+            assertTrue(handler.await(), "Post-close completed refresh must still emit its outcome logs");
         } finally {
-            daemonExecutor.shutdownNow();
+            session.close();
+            SESSION_LOGGER.removeHandler(handler);
+        }
+
+        List<LogRecord> records = handler.records();
+        assertAll(
+                () -> assertThrows(IllegalStateException.class, session::gameData),
+                () -> assertEquals(Level.INFO, records.get(0).getLevel()),
+                () -> assertTrue(records.get(0).getMessage().contains("ships.csv")),
+                () -> assertTrue(records.get(0).getMessage().contains("restart ASO")),
+                () -> assertCleanupWarning(records.get(1), GameDataRefreshOutcome.Status.REFRESHED, cleanupDiagnostic),
+                () -> assertTrue(handler.allPublishedOffEventDispatchThread()),
+                () -> assertTrue(handler.allPublishedOnRefreshDaemonThread()));
+    }
+
+    /**
+     * Verifies one secondary cleanup warning preserves its primary outcome status
+     * and diagnostic cause.
+     *
+     * @param record            logged warning record
+     * @param primaryStatus     primary outcome status retained despite cleanup trouble
+     * @param cleanupDiagnostic expected cleanup diagnostic cause
+     */
+    private static void assertCleanupWarning(
+            LogRecord record,
+            GameDataRefreshOutcome.Status primaryStatus,
+            Throwable cleanupDiagnostic) {
+        assertAll(
+                () -> assertEquals(Level.WARNING, record.getLevel()),
+                () -> assertTrue(record.getMessage().contains("cleanup")),
+                () -> assertTrue(record.getMessage().contains(primaryStatus.name())),
+                () -> assertSame(cleanupDiagnostic, record.getThrown()));
+    }
+
+    /**
+     * Schedules one refresh supplier through AppSession's default daemon executor
+     * and captures the expected number of log records published to AppSession's
+     * logger.
+     *
+     * @param directoryName    temporary fixture directory name
+     * @param refreshOperation refresh operation supplying one outcome
+     * @param expectedRecords  number of log records expected before returning
+     * @return handler holding the captured records
+     * @throws Exception if fixture setup or logging times out
+     */
+    private RecordingHandler scheduleAndRecord(
+            String directoryName,
+            Supplier<GameDataRefreshOutcome> refreshOperation,
+            int expectedRecords) throws Exception {
+        Path dataDirectory = prepareGameDataDirectory(directoryName);
+        GameData gameData = GameData.load(dataDirectory);
+        AdmiralsStore store = new AdmiralsStore();
+        Admirals admirals = new Admirals(gameData);
+        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
+        AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork);
+
+        RecordingHandler handler = new RecordingHandler(expectedRecords);
+        SESSION_LOGGER.addHandler(handler);
+        try {
+            session.scheduleGameDataRefresh(refreshOperation);
+            assertTrue(handler.await(), "Expected " + expectedRecords + " GameData Refresh log record(s)");
+            return handler;
+        } finally {
+            session.close();
+            SESSION_LOGGER.removeHandler(handler);
         }
     }
 
@@ -527,12 +1023,13 @@ class AppSessionTest {
     }
 
     /**
-     * Captures submitted tasks and shutdownNow() calls without starting threads or
+     * Captures executed tasks and shutdownNow() calls without starting threads or
      * touching the network.
      */
     private static final class RecordingExecutorService extends AbstractExecutorService {
 
-        private final List<Runnable> submittedTasks = new ArrayList<>();
+        private final List<Runnable> executedTasks = new ArrayList<>();
+        private final AtomicInteger submitCalls = new AtomicInteger();
         private final AtomicInteger shutdownNowCalls = new AtomicInteger();
         private final RuntimeException shutdownFailure;
         private volatile boolean shutdown;
@@ -543,13 +1040,13 @@ class AppSessionTest {
 
         @Override
         public Future<?> submit(Runnable task) {
-            submittedTasks.add(task);
+            submitCalls.incrementAndGet();
             return super.submit(task);
         }
 
         @Override
         public void execute(Runnable command) {
-            // Recorded via submit(Runnable); intentionally does not run network work.
+            executedTasks.add(command);
         }
 
         @Override
@@ -564,7 +1061,7 @@ class AppSessionTest {
             if (shutdownFailure != null) {
                 throw shutdownFailure;
             }
-            return List.copyOf(submittedTasks);
+            return List.copyOf(executedTasks);
         }
 
         @Override
@@ -584,30 +1081,34 @@ class AppSessionTest {
     }
 
     /**
-     * Delegates execution to a real ExecutorService while observing submitted
-     * tasks prior to FutureTask wrapping.
+     * Delegates execution to a real ExecutorService while observing or wrapping
+     * tasks dispatched via execute(Runnable).
      */
     private static final class DelegatingExecutorService extends AbstractExecutorService {
 
         private final ExecutorService delegate;
-        private final java.util.function.Consumer<Runnable> onSubmit;
+        private final java.util.function.Consumer<Runnable> onExecute;
+        private final java.util.function.BiConsumer<ExecutorService, Runnable> dispatcher;
 
         private DelegatingExecutorService(
                 ExecutorService delegate,
-                java.util.function.Consumer<Runnable> onSubmit) {
-            this.delegate = delegate;
-            this.onSubmit = onSubmit;
+                java.util.function.Consumer<Runnable> onExecute) {
+            this(delegate, onExecute, ExecutorService::execute);
         }
 
-        @Override
-        public Future<?> submit(Runnable task) {
-            onSubmit.accept(task);
-            return delegate.submit(task);
+        private DelegatingExecutorService(
+                ExecutorService delegate,
+                java.util.function.Consumer<Runnable> onExecute,
+                java.util.function.BiConsumer<ExecutorService, Runnable> dispatcher) {
+            this.delegate = delegate;
+            this.onExecute = onExecute;
+            this.dispatcher = dispatcher;
         }
 
         @Override
         public void execute(Runnable command) {
-            delegate.execute(command);
+            onExecute.accept(command);
+            dispatcher.accept(delegate, command);
         }
 
         @Override
@@ -633,6 +1134,58 @@ class AppSessionTest {
         @Override
         public boolean awaitTermination(long timeout, TimeUnit unit) throws InterruptedException {
             return delegate.awaitTermination(timeout, unit);
+        }
+    }
+
+    /**
+     * Captures log records emitted by AppSession's logger together with thread
+     * characteristics at publication time.
+     */
+    private static final class RecordingHandler extends Handler {
+
+        private final CountDownLatch expectedRecords;
+        private final List<LogRecord> records = new ArrayList<>();
+        private boolean allPublishedOffEventDispatchThread = true;
+        private boolean allPublishedOnRefreshDaemonThread = true;
+
+        private RecordingHandler(int expectedRecordCount) {
+            this.expectedRecords = new CountDownLatch(expectedRecordCount);
+        }
+
+        @Override
+        public synchronized void publish(LogRecord record) {
+            Thread publisher = Thread.currentThread();
+            records.add(record);
+            allPublishedOffEventDispatchThread &= !SwingUtilities.isEventDispatchThread();
+            allPublishedOnRefreshDaemonThread &= publisher.isDaemon()
+                    && "aso-gamedata-refresh".equals(publisher.getName());
+            expectedRecords.countDown();
+        }
+
+        @Override
+        public void flush() {
+            // Records are retained in memory and require no flushing.
+        }
+
+        @Override
+        public void close() {
+            // Handler registration is owned by each test's finally block.
+        }
+
+        private boolean await() throws InterruptedException {
+            return expectedRecords.await(5, TimeUnit.SECONDS);
+        }
+
+        private synchronized List<LogRecord> records() {
+            return List.copyOf(records);
+        }
+
+        private synchronized boolean allPublishedOffEventDispatchThread() {
+            return allPublishedOffEventDispatchThread;
+        }
+
+        private synchronized boolean allPublishedOnRefreshDaemonThread() {
+            return allPublishedOnRefreshDaemonThread;
         }
     }
 }
