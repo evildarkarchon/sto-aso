@@ -36,9 +36,6 @@ import java.awt.event.ActionEvent;
 import java.awt.event.ActionListener;
 import java.awt.event.FocusEvent;
 import java.awt.event.FocusListener;
-import java.beans.Beans;
-import java.beans.PropertyChangeEvent;
-import java.beans.PropertyChangeListener;
 import java.io.Serial;
 import java.text.NumberFormat;
 import java.util.Hashtable;
@@ -60,17 +57,10 @@ public final class AssignmentPanel extends JPanel {
             new AssignmentOption("~~ Select Assignment ~~", null);
     private static final EventOption NO_EVENT_OPTION =
             new EventOption("~~ Select Event ~~", null);
-    private final JPanel panel_1;
     private final JLabel lblScore;
     private final JComboBox<AssignmentOption> cbxAssignment;
     private final JComboBox<EventOption> cbxEvent;
     private final JSlider sliTargetCritChance;
-    private final JTabbedPane tabbedPane;
-    private final JPanel pnlShips;
-    private final JPanel panel;
-    private final JLabel lblTargetCritChance;
-    private final GameData gameData;
-    private final NumberFormat intFormat;
     private final JFormattedTextField txtAssignmentEng;
     private final JFormattedTextField txtEventEng;
     private final JFormattedTextField txtAssignmentTac;
@@ -119,9 +109,9 @@ public final class AssignmentPanel extends JPanel {
      */
     public AssignmentPanel(GameData gameData, ShipArtwork shipArtwork) {
         Swing.requireEventDispatchThread("create an Assignment editor");
-        this.gameData = Objects.requireNonNull(gameData, "gameData");
+        Objects.requireNonNull(gameData, "gameData");
         Objects.requireNonNull(shipArtwork, "shipArtwork");
-        intFormat = NumberFormat.getIntegerInstance();
+        NumberFormat intFormat = NumberFormat.getIntegerInstance();
         solution = null;
 
         setBorder(new EtchedBorder(EtchedBorder.LOWERED, null, null));
@@ -145,7 +135,7 @@ public final class AssignmentPanel extends JPanel {
         gbc_cbxAssignment.gridy = 0;
         add(cbxAssignment, gbc_cbxAssignment);
 
-        panel = new JPanel();
+        JPanel panel = new JPanel();
         GridBagConstraints gbc_panel = new GridBagConstraints();
         gbc_panel.fill = GridBagConstraints.BOTH;
         gbc_panel.gridwidth = 4;
@@ -172,7 +162,7 @@ public final class AssignmentPanel extends JPanel {
         gbc_cbxEvent.gridy = 0;
         panel.add(cbxEvent, gbc_cbxEvent);
 
-        lblTargetCritChance = new JLabel(LabelCriticalChance);
+        JLabel lblTargetCritChance = new JLabel(LabelCriticalChance);
         GridBagConstraints gbc_lblTargetCritChance = new GridBagConstraints();
         gbc_lblTargetCritChance.fill = GridBagConstraints.HORIZONTAL;
         gbc_lblTargetCritChance.anchor = GridBagConstraints.NORTH;
@@ -204,7 +194,7 @@ public final class AssignmentPanel extends JPanel {
         gbc_sliTargetCritChance.gridy = 0;
         panel.add(sliTargetCritChance, gbc_sliTargetCritChance);
 
-        lblSlottedEng = new JLabel(String.format(HtmlSlot, LabelENG, ColorPositive, 0, 0));
+        lblSlottedEng = new JLabel(formatStatSummary(LabelENG, 0, 0));
         Swing.setFont(lblSlottedEng, Font.BOLD, 12);
         GridBagConstraints gbc_lblSlottedEng = new GridBagConstraints();
         gbc_lblSlottedEng.weighty = 1.0;
@@ -214,7 +204,7 @@ public final class AssignmentPanel extends JPanel {
         gbc_lblSlottedEng.gridy = 2;
         add(lblSlottedEng, gbc_lblSlottedEng);
 
-        lblSlottedTac = new JLabel(String.format(HtmlSlot, LabelTAC, ColorPositive, 0, 0));
+        lblSlottedTac = new JLabel(formatStatSummary(LabelTAC, 0, 0));
         Swing.setFont(lblSlottedTac, Font.BOLD, 12);
         GridBagConstraints gbc_lblSlottedTac = new GridBagConstraints();
         gbc_lblSlottedTac.weighty = 1.0;
@@ -224,7 +214,7 @@ public final class AssignmentPanel extends JPanel {
         gbc_lblSlottedTac.gridy = 2;
         add(lblSlottedTac, gbc_lblSlottedTac);
 
-        lblSlottedSci = new JLabel(String.format(HtmlSlot, LabelSCI, ColorPositive, 0, 0));
+        lblSlottedSci = new JLabel(formatStatSummary(LabelSCI, 0, 0));
         Swing.setFont(lblSlottedSci, Font.BOLD, 12);
         GridBagConstraints gbc_lblSlottedSci = new GridBagConstraints();
         gbc_lblSlottedSci.weighty = 1.0;
@@ -234,7 +224,7 @@ public final class AssignmentPanel extends JPanel {
         gbc_lblSlottedSci.gridy = 2;
         add(lblSlottedSci, gbc_lblSlottedSci);
 
-        lblSlottedCritRating = new JLabel(String.format(HtmlSlot, labelCRIT, ColorPositive, 0, 0));
+        lblSlottedCritRating = new JLabel(formatStatSummary(labelCRIT, 0, 0));
         Swing.setFont(lblSlottedCritRating, Font.BOLD, 12);
         GridBagConstraints gbc_lblSlottedCritRating = new GridBagConstraints();
         gbc_lblSlottedCritRating.weighty = 1.0;
@@ -244,7 +234,7 @@ public final class AssignmentPanel extends JPanel {
         gbc_lblSlottedCritRating.gridy = 2;
         add(lblSlottedCritRating, gbc_lblSlottedCritRating);
 
-        tabbedPane = new JTabbedPane(JTabbedPane.LEFT);
+        JTabbedPane tabbedPane = new JTabbedPane(JTabbedPane.LEFT);
         GridBagConstraints gbc_tabbedPane = new GridBagConstraints();
         gbc_tabbedPane.gridwidth = 4;
         gbc_tabbedPane.weighty = 20.0;
@@ -254,7 +244,7 @@ public final class AssignmentPanel extends JPanel {
         gbc_tabbedPane.gridy = 3;
         add(tabbedPane, gbc_tabbedPane);
 
-        pnlShips = new JPanel();
+        JPanel pnlShips = new JPanel();
         tabbedPane.addTab(TabAssignedShips, null, pnlShips, null);
         pnlShips.setLayout(new GridLayout(3, 1, 0, 1));
 
@@ -346,84 +336,15 @@ public final class AssignmentPanel extends JPanel {
         gbc_lblCritRating.gridy = 6;
         pnlStats.add(lblCritRating, gbc_lblCritRating);
 
-        txtAssignmentEng = new JFormattedTextField(intFormat);
-        txtAssignmentEng.addFocusListener(selectAllOnFocus);
-        txtAssignmentEng.setText("0");
-        GridBagConstraints gbc_txtAssignmentEng = new GridBagConstraints();
-        gbc_txtAssignmentEng.weightx = 1.0;
-        gbc_txtAssignmentEng.insets = new Insets(0, 0, 5, 5);
-        gbc_txtAssignmentEng.gridx = 1;
-        gbc_txtAssignmentEng.gridy = 3;
-        pnlStats.add(txtAssignmentEng, gbc_txtAssignmentEng);
-        txtAssignmentEng.setColumns(4);
+        txtAssignmentEng = createNumericField(pnlStats, intFormat, 1, 3, Assignment::withRequiredEng);
+        txtAssignmentTac = createNumericField(pnlStats, intFormat, 1, 4, Assignment::withRequiredTac);
+        txtAssignmentSci = createNumericField(pnlStats, intFormat, 1, 5, Assignment::withRequiredSci);
+        txtEventEng = createNumericField(pnlStats, intFormat, 2, 3, Assignment::withEventEng);
+        txtEventTac = createNumericField(pnlStats, intFormat, 2, 4, Assignment::withEventTac);
+        txtEventSci = createNumericField(pnlStats, intFormat, 2, 5, Assignment::withEventSci);
+        txtEventCritRating = createNumericField(pnlStats, intFormat, 2, 6, Assignment::withEventCritRate);
 
-        txtAssignmentTac = new JFormattedTextField(intFormat);
-        txtAssignmentTac.addFocusListener(selectAllOnFocus);
-        txtAssignmentTac.setText("0");
-        GridBagConstraints gbc_txtAssignmentTac = new GridBagConstraints();
-        gbc_txtAssignmentTac.weightx = 1.0;
-        gbc_txtAssignmentTac.insets = new Insets(0, 0, 5, 5);
-        gbc_txtAssignmentTac.gridx = 1;
-        gbc_txtAssignmentTac.gridy = 4;
-        pnlStats.add(txtAssignmentTac, gbc_txtAssignmentTac);
-        txtAssignmentTac.setColumns(4);
-
-        txtAssignmentSci = new JFormattedTextField(intFormat);
-        txtAssignmentSci.addFocusListener(selectAllOnFocus);
-        txtAssignmentSci.setText("0");
-        GridBagConstraints gbc_txtAssignmentSci = new GridBagConstraints();
-        gbc_txtAssignmentSci.weightx = 1.0;
-        gbc_txtAssignmentSci.insets = new Insets(0, 0, 5, 5);
-        gbc_txtAssignmentSci.gridx = 1;
-        gbc_txtAssignmentSci.gridy = 5;
-        pnlStats.add(txtAssignmentSci, gbc_txtAssignmentSci);
-        txtAssignmentSci.setColumns(4);
-
-        txtEventEng = new JFormattedTextField(intFormat);
-        txtEventEng.addFocusListener(selectAllOnFocus);
-        txtEventEng.setText("0");
-        GridBagConstraints gbc_txtEventEng = new GridBagConstraints();
-        gbc_txtEventEng.weightx = 1.0;
-        gbc_txtEventEng.insets = new Insets(0, 0, 5, 5);
-        gbc_txtEventEng.gridx = 2;
-        gbc_txtEventEng.gridy = 3;
-        pnlStats.add(txtEventEng, gbc_txtEventEng);
-        txtEventEng.setColumns(4);
-
-        txtEventTac = new JFormattedTextField(intFormat);
-        txtEventTac.addFocusListener(selectAllOnFocus);
-        txtEventTac.setText("0");
-        GridBagConstraints gbc_txtEventTac = new GridBagConstraints();
-        gbc_txtEventTac.weightx = 1.0;
-        gbc_txtEventTac.insets = new Insets(0, 0, 5, 5);
-        gbc_txtEventTac.gridx = 2;
-        gbc_txtEventTac.gridy = 4;
-        pnlStats.add(txtEventTac, gbc_txtEventTac);
-        txtEventTac.setColumns(4);
-
-        txtEventSci = new JFormattedTextField(intFormat);
-        txtEventSci.addFocusListener(selectAllOnFocus);
-        txtEventSci.setText("0");
-        GridBagConstraints gbc_txtEventSci = new GridBagConstraints();
-        gbc_txtEventSci.weightx = 1.0;
-        gbc_txtEventSci.insets = new Insets(0, 0, 5, 5);
-        gbc_txtEventSci.gridx = 2;
-        gbc_txtEventSci.gridy = 5;
-        pnlStats.add(txtEventSci, gbc_txtEventSci);
-        txtEventSci.setColumns(4);
-
-        txtEventCritRating = new JFormattedTextField(intFormat);
-        txtEventCritRating.addFocusListener(selectAllOnFocus);
-        txtEventCritRating.setText("0");
-        GridBagConstraints gbc_txtEventCritRating = new GridBagConstraints();
-        gbc_txtEventCritRating.weightx = 1.0;
-        gbc_txtEventCritRating.insets = new Insets(0, 0, 5, 5);
-        gbc_txtEventCritRating.gridx = 2;
-        gbc_txtEventCritRating.gridy = 6;
-        pnlStats.add(txtEventCritRating, gbc_txtEventCritRating);
-        txtEventCritRating.setColumns(4);
-
-        panel_1 = new JPanel();
+        JPanel panel_1 = new JPanel();
         panel_1.setBorder(null);
         GridBagConstraints gbc_panel_1 = new GridBagConstraints();
         gbc_panel_1.insets = new Insets(0, 0, 5, 0);
@@ -437,11 +358,7 @@ public final class AssignmentPanel extends JPanel {
         lblScore = new JLabel("Score");
         panel_1.add(lblScore);
 
-        if (Beans.isDesignTime()) {
-            initDesignTime();
-        } else {
-            initRunTime();
-        }
+        initRunTime(gameData);
     }
 
     /**
@@ -575,11 +492,7 @@ public final class AssignmentPanel extends JPanel {
             int eventCritRate) {
     }
 
-    private void initDesignTime() {
-
-    }
-
-    private void initRunTime() {
+    private void initRunTime(GameData gameData) {
         lblScore.setVisible(Globals.DEBUG);
 
         cbxAssignment.addItem(NO_ASSIGNMENT_OPTION);
@@ -621,69 +534,6 @@ public final class AssignmentPanel extends JPanel {
                 int sci = selected == null ? 0 : selected.sci();
                 int critRate = selected == null ? 0 : selected.critRate();
                 reportAssignmentIntent(assignment.withEvent(eng, tac, sci, critRate));
-            }
-        });
-        txtAssignmentEng.addPropertyChangeListener(new PropertyChangeListener() {
-            public void propertyChange(PropertyChangeEvent evt) {
-                if (!acceptsAssignmentIntent()) {
-                    return;
-                }
-                int value = ((Number) txtAssignmentEng.getValue()).intValue();
-                reportAssignmentIntent(assignment.withRequiredEng(value));
-            }
-        });
-        txtEventEng.addPropertyChangeListener(new PropertyChangeListener() {
-            public void propertyChange(PropertyChangeEvent evt) {
-                if (!acceptsAssignmentIntent()) {
-                    return;
-                }
-                int value = ((Number) txtEventEng.getValue()).intValue();
-                reportAssignmentIntent(assignment.withEventEng(value));
-            }
-        });
-        txtAssignmentTac.addPropertyChangeListener(new PropertyChangeListener() {
-            public void propertyChange(PropertyChangeEvent evt) {
-                if (!acceptsAssignmentIntent()) {
-                    return;
-                }
-                int value = ((Number) txtAssignmentTac.getValue()).intValue();
-                reportAssignmentIntent(assignment.withRequiredTac(value));
-            }
-        });
-        txtEventTac.addPropertyChangeListener(new PropertyChangeListener() {
-            public void propertyChange(PropertyChangeEvent evt) {
-                if (!acceptsAssignmentIntent()) {
-                    return;
-                }
-                int value = ((Number) txtEventTac.getValue()).intValue();
-                reportAssignmentIntent(assignment.withEventTac(value));
-            }
-        });
-        txtAssignmentSci.addPropertyChangeListener(new PropertyChangeListener() {
-            public void propertyChange(PropertyChangeEvent evt) {
-                if (!acceptsAssignmentIntent()) {
-                    return;
-                }
-                int value = ((Number) txtAssignmentSci.getValue()).intValue();
-                reportAssignmentIntent(assignment.withRequiredSci(value));
-            }
-        });
-        txtEventSci.addPropertyChangeListener(new PropertyChangeListener() {
-            public void propertyChange(PropertyChangeEvent evt) {
-                if (!acceptsAssignmentIntent()) {
-                    return;
-                }
-                int value = ((Number) txtEventSci.getValue()).intValue();
-                reportAssignmentIntent(assignment.withEventSci(value));
-            }
-        });
-        txtEventCritRating.addPropertyChangeListener(new PropertyChangeListener() {
-            public void propertyChange(PropertyChangeEvent evt) {
-                if (!acceptsAssignmentIntent()) {
-                    return;
-                }
-                int value = ((Number) txtEventCritRating.getValue()).intValue();
-                reportAssignmentIntent(assignment.withEventCritRate(value));
             }
         });
         sliTargetCritChance.addChangeListener(new ChangeListener() {
@@ -770,6 +620,7 @@ public final class AssignmentPanel extends JPanel {
         assignmentIntent = Objects.requireNonNull(intent, "intent");
         projectingAssignment = true;
         try {
+            reconcileComboBoxes(assignment);
             txtAssignmentEng.setValue(assignment.requiredEng());
             txtAssignmentTac.setValue(assignment.requiredTac());
             txtAssignmentSci.setValue(assignment.requiredSci());
@@ -790,6 +641,66 @@ public final class AssignmentPanel extends JPanel {
     }
 
     /**
+     * Reconciles the Assignment Template and Event combo boxes with the projected
+     * Assignment while projection suppression is active so stale names are cleared
+     * without emitting intent callbacks or inferring entries from raw numbers.
+     *
+     * @param projected immutable Assignment currently being projected
+     */
+    private void reconcileComboBoxes(Assignment projected) {
+        if (projected.equals(Assignment.empty())) {
+            resetComboBoxToPlaceholder(cbxAssignment, NO_ASSIGNMENT_OPTION);
+            resetComboBoxToPlaceholder(cbxEvent, NO_EVENT_OPTION);
+            return;
+        }
+        if (!matchesSelectedTemplate(projected)) {
+            resetComboBoxToPlaceholder(cbxAssignment, NO_ASSIGNMENT_OPTION);
+        }
+        if (!matchesSelectedEvent(projected)) {
+            resetComboBoxToPlaceholder(cbxEvent, NO_EVENT_OPTION);
+        }
+    }
+
+    /** Returns whether the selected Assignment Template still matches the projected Assignment. */
+    private boolean matchesSelectedTemplate(Assignment projected) {
+        Object selected = cbxAssignment.getSelectedItem();
+        if (selected == NO_ASSIGNMENT_OPTION) {
+            return true;
+        }
+        if (selected instanceof AssignmentOption option && option.template() != null) {
+            AssignmentTemplate template = option.template();
+            return template.eng() == projected.requiredEng()
+                    && template.tac() == projected.requiredTac()
+                    && template.sci() == projected.requiredSci()
+                    && template.duration() == projected.duration();
+        }
+        return false;
+    }
+
+    /** Returns whether the selected Event still matches the projected Assignment. */
+    private boolean matchesSelectedEvent(Assignment projected) {
+        Object selected = cbxEvent.getSelectedItem();
+        if (selected == NO_EVENT_OPTION) {
+            return true;
+        }
+        if (selected instanceof EventOption option && option.event() != null) {
+            Event event = option.event();
+            return event.eng() == projected.eventEng()
+                    && event.tac() == projected.eventTac()
+                    && event.sci() == projected.eventSci()
+                    && event.critRate() == projected.eventCritRate();
+        }
+        return false;
+    }
+
+    /** Resets a combo box to its placeholder only when it is not already selected. */
+    private static <T> void resetComboBoxToPlaceholder(JComboBox<T> comboBox, T placeholder) {
+        if (comboBox.getSelectedItem() != placeholder) {
+            comboBox.setSelectedItem(placeholder);
+        }
+    }
+
+    /**
      * Presents one calculated Assignment solution from its exact immutable
      * Roster-card identities. Off-thread or unbound calls fail before changing
      * any editor state.
@@ -804,45 +715,42 @@ public final class AssignmentPanel extends JPanel {
             throw new IllegalStateException("Cannot project a Solution without an Assignment");
         }
         if (solution == null) {
-            int aEng = assignment.eng();
-            int aTac = assignment.tac();
-            int aSci = assignment.sci();
-            int aCrit = assignment.critRate();
-            int eventCrit = assignment.eventCritRate();
-            String cEng = 0 >= aEng ? ColorPositive : ColorNegative;
-            String cTac = 0 >= aTac ? ColorPositive : ColorNegative;
-            String cSci = 0 >= aSci ? ColorPositive : ColorNegative;
-            String cCrit = 0 >= aCrit ? ColorPositive : ColorNegative;
-            lblSlottedEng.setText(String.format(HtmlSlot, LabelENG, cEng, 0, aEng));
-            lblSlottedTac.setText(String.format(HtmlSlot, LabelTAC, cTac, 0, aTac));
-            lblSlottedSci.setText(String.format(HtmlSlot, LabelSCI, cSci, 0, aSci));
-            lblSlottedCritRating.setText(String.format(HtmlSlot, labelCRIT, cCrit, eventCrit, aCrit));
+            updateStatSummary(0, 0, 0, assignment.eventCritRate());
             lblScore.setText("0");
             clearSolutionPresentation();
         } else {
             this.solution = solution;
-            int aEng = assignment.eng();
-            int aTac = assignment.tac();
-            int aSci = assignment.sci();
-            int aCrit = assignment.critRate();
-            int sEng = solution.getEng();
-            int sTac = solution.getTac();
-            int sSci = solution.getSci();
-            int sCrit = solution.getCritRate();
-            String cEng = sEng >= aEng ? ColorPositive : ColorNegative;
-            String cTac = sTac >= aTac ? ColorPositive : ColorNegative;
-            String cSci = sSci >= aSci ? ColorPositive : ColorNegative;
-            String cCrit = sCrit >= aCrit ? ColorPositive : ColorNegative;
-            lblSlottedEng.setText(String.format(HtmlSlot, LabelENG, cEng, sEng, aEng));
-            lblSlottedTac.setText(String.format(HtmlSlot, LabelTAC, cTac, sTac, aTac));
-            lblSlottedSci.setText(String.format(HtmlSlot, LabelSCI, cSci, sSci, aSci));
-            lblSlottedCritRating.setText(String.format(HtmlSlot, labelCRIT, cCrit, sCrit, aCrit));
+            updateStatSummary(
+                    solution.getEng(),
+                    solution.getTac(),
+                    solution.getSci(),
+                    solution.getCritRate());
             lblScore.setText("" + solution.getScore());
             RosterCard[] bestCards = solution.getRosterCards();
             pnlShip1.setRosterCard(bestCards[0]);
             pnlShip2.setRosterCard(bestCards[1]);
             pnlShip3.setRosterCard(bestCards[2]);
         }
+    }
+
+    /**
+     * Updates all four stat summary labels uniformly by comparing each slotted
+     * total against the current Assignment's required total.
+     */
+    private void updateStatSummary(int slottedEng, int slottedTac, int slottedSci, int slottedCrit) {
+        lblSlottedEng.setText(formatStatSummary(LabelENG, slottedEng, assignment.eng()));
+        lblSlottedTac.setText(formatStatSummary(LabelTAC, slottedTac, assignment.tac()));
+        lblSlottedSci.setText(formatStatSummary(LabelSCI, slottedSci, assignment.sci()));
+        lblSlottedCritRating.setText(formatStatSummary(labelCRIT, slottedCrit, assignment.critRate()));
+    }
+
+    /**
+     * Formats one HTML stat summary label, coloring the slotted total green when
+     * it meets or exceeds {@code required} and black otherwise.
+     */
+    private static String formatStatSummary(String label, int slotted, int required) {
+        String color = slotted >= required ? ColorPositive : ColorNegative;
+        return String.format(HtmlSlot, label, color, slotted, required);
     }
 
     /**
@@ -860,6 +768,53 @@ public final class AssignmentPanel extends JPanel {
         pnlShip1.setShip(null);
         pnlShip2.setShip(null);
         pnlShip3.setShip(null);
+    }
+
+    /**
+     * Creates one numeric formatted field initialized to numeric {@code 0}, adds it to the
+     * stats grid at the given coordinates, and listens strictly to {@code "value"} property
+     * changes while ignoring {@code null} or non-numeric values.
+     *
+     * @param container stats grid container
+     * @param format    integer formatter
+     * @param gridx     GridBag column coordinate
+     * @param gridy     GridBag row coordinate
+     * @param updater   pure Assignment wither applying the edited integer value
+     * @return configured formatted text field
+     */
+    private JFormattedTextField createNumericField(
+            JPanel container,
+            NumberFormat format,
+            int gridx,
+            int gridy,
+            AssignmentIntUpdater updater) {
+        JFormattedTextField field = new JFormattedTextField(format);
+        field.addFocusListener(selectAllOnFocus);
+        field.setValue(0);
+        field.setColumns(4);
+        GridBagConstraints constraints = new GridBagConstraints();
+        constraints.weightx = 1.0;
+        constraints.insets = new Insets(0, 0, 5, 5);
+        constraints.gridx = gridx;
+        constraints.gridy = gridy;
+        container.add(field, constraints);
+        field.addPropertyChangeListener("value", evt -> {
+            if (!acceptsAssignmentIntent()) {
+                return;
+            }
+            if (evt.getNewValue() instanceof Number number) {
+                reportAssignmentIntent(updater.apply(assignment, number.intValue()));
+            }
+        });
+        return field;
+    }
+
+    /**
+     * Applies one edited integer value to an immutable {@link Assignment}.
+     */
+    @FunctionalInterface
+    private interface AssignmentIntUpdater {
+        Assignment apply(Assignment current, int value);
     }
 
     /**

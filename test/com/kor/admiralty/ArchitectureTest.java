@@ -238,6 +238,34 @@ class ArchitectureTest {
     }
 
     /**
+     * Rejects {@code java.beans.Beans}, {@code Beans.isDesignTime()}, and
+     * {@code isDesignTime()} across all production Java sources under
+     * {@code com.kor.admiralty}.
+     *
+     * @throws IOException if production sources cannot be scanned
+     */
+    @Test
+    void productionSourcesContainNoDesignTimeChecks() throws IOException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        assertNoImport(sourceRoot, "java.beans.Beans");
+
+        Pattern beansQualifiedPattern = Pattern.compile("\\bjava\\s*\\.\\s*beans\\s*\\.\\s*Beans\\b");
+        Pattern beansDesignTimePattern = Pattern.compile("\\bBeans\\s*\\.\\s*isDesignTime\\s*\\(");
+        Pattern isDesignTimePattern = Pattern.compile("\\bisDesignTime\\s*\\(");
+
+        for (Path source : javaSourcesUnder(sourceRoot)) {
+            String code = codeTokensOnly(Files.readString(source));
+            assertAll(
+                    () -> assertFalse(beansQualifiedPattern.matcher(code).find(),
+                            () -> source + " must not reference java.beans.Beans"),
+                    () -> assertFalse(beansDesignTimePattern.matcher(code).find(),
+                            () -> source + " must not call Beans.isDesignTime()"),
+                    () -> assertFalse(isDesignTimePattern.matcher(code).find(),
+                            () -> source + " must not call isDesignTime()"));
+        }
+    }
+
+    /**
      * Lists Java sources at or beneath one file-system path while closing the
      * traversal stream before returning.
      *

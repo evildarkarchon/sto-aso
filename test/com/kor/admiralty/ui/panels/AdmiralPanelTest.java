@@ -25,6 +25,7 @@ import org.junit.jupiter.api.io.TempDir;
 import javax.swing.*;
 import javax.swing.event.ListDataEvent;
 import javax.swing.event.ListDataListener;
+import javax.swing.text.JTextComponent;
 import java.awt.*;
 import java.awt.event.AdjustmentEvent;
 import java.awt.event.AdjustmentListener;
@@ -1360,6 +1361,90 @@ class AdmiralPanelTest {
             buttonWithDescription(assignments, DescClearAssignments).doClick();
             assertEquals(1, assignmentEvents.size(),
                     "Clearing already-empty active Assignments must not fire PROP_ASSIGNMENTS");
+        });
+    }
+
+    /**
+     * Verifies Clear Assignments resets active slots' Assignment Template and Event
+     * combo boxes back to their placeholders while preserving inactive slots' combo
+     * selections and stats with exactly one {@code PROP_ASSIGNMENTS} event.
+     *
+     * @throws Exception if workspace construction or Swing event-thread dispatch fails
+     */
+    @Test
+    void clearAssignmentsResetsActiveComboBoxesWhilePreservingInactiveSlotsWithOneEvent() throws Exception {
+        AssignmentTemplate activeTemplate = new AssignmentTemplate(
+                "Active Recon Template", Rarity.Rare, 45, 40, 65, 2, 30);
+        AssignmentTemplate inactiveTemplate = new AssignmentTemplate(
+                "Inactive Patrol Template", Rarity.VeryRare, 71, 72, 73, 1, 15);
+        Event activeEvent = new Event("Active Ion Storm", -10, 15, -5, 10, EventReward.DilithiumS);
+        Event inactiveEvent = new Event("Inactive Ambush", 0, 75, 0, 100, EventReward.EcL);
+        GameData gameData = GameData.builder()
+                .assignmentTemplates(List.of(activeTemplate, inactiveTemplate))
+                .events(List.of(activeEvent, inactiveEvent))
+                .build();
+        Admiral admiral = new Admiral(gameData);
+        admiral.setAssignmentCount(3);
+        AdmiralPanel root = createRootOnEventThread(
+                admiral,
+                gameData,
+                testArtwork(gameData),
+                new RecordingAssignmentMessageDialog());
+        AssignmentSelectionPanel assignments = child(root, AssignmentSelectionPanel.class);
+        List<PropertyChangeEvent> assignmentEvents = new ArrayList<>();
+
+        SwingUtilities.invokeAndWait(() -> {
+            selectComboLabel(assignments.pnlAssignments[0], activeTemplate.name());
+            selectComboLabel(assignments.pnlAssignments[0], activeEvent.name());
+            selectComboLabel(assignments.pnlAssignments[1], activeTemplate.name());
+            selectComboLabel(assignments.pnlAssignments[1], activeEvent.name());
+            selectComboLabel(assignments.pnlAssignments[2], inactiveTemplate.name());
+            selectComboLabel(assignments.pnlAssignments[2], inactiveEvent.name());
+            // Hide slot 2 so slots 0 and 1 are active while slot 2 stays inactive with its selections.
+            admiral.setAssignmentCount(2);
+
+            Assignment expectedInactive = new Assignment(71, 72, 73, 0, 75, 0, 100, 0, 75);
+            assertEquals(expectedInactive, admiral.getAssignment(2));
+
+            admiral.addPropertyChangeListener(event -> {
+                if (Admiral.PROP_ASSIGNMENTS.equals(event.getPropertyName())) {
+                    assignmentEvents.add(event);
+                }
+            });
+
+            buttonWithDescription(assignments, DescClearAssignments).doClick();
+
+            List<JComboBox> slot0Combos = components(assignments.pnlAssignments[0], JComboBox.class);
+            List<JComboBox> slot1Combos = components(assignments.pnlAssignments[1], JComboBox.class);
+            List<JComboBox> slot2Combos = components(assignments.pnlAssignments[2], JComboBox.class);
+            assertAll(
+                    () -> assertEquals(1, assignmentEvents.size(),
+                            "Clearing active Assignments must emit exactly one PROP_ASSIGNMENTS event"),
+                    () -> assertEquals(Assignment.empty(), admiral.getAssignment(0)),
+                    () -> assertEquals(Assignment.empty(), admiral.getAssignment(1)),
+                    () -> assertEquals(expectedInactive, admiral.getAssignment(2)),
+                    () -> assertEquals("~~ Select Assignment ~~", slot0Combos.get(0).getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Assignment ~~",
+                            ((JTextComponent) slot0Combos.get(0).getEditor().getEditorComponent()).getText()),
+                    () -> assertEquals("~~ Select Event ~~", slot0Combos.get(1).getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Event ~~",
+                            ((JTextComponent) slot0Combos.get(1).getEditor().getEditorComponent()).getText()),
+                    () -> assertEquals("~~ Select Assignment ~~", slot1Combos.get(0).getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Assignment ~~",
+                            ((JTextComponent) slot1Combos.get(0).getEditor().getEditorComponent()).getText()),
+                    () -> assertEquals("~~ Select Event ~~", slot1Combos.get(1).getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Event ~~",
+                            ((JTextComponent) slot1Combos.get(1).getEditor().getEditorComponent()).getText()),
+                    () -> assertEquals(inactiveTemplate.name(), slot2Combos.get(0).getSelectedItem().toString()),
+                    () -> assertEquals(inactiveTemplate.name(),
+                            ((JTextComponent) slot2Combos.get(0).getEditor().getEditorComponent()).getText()),
+                    () -> assertEquals(inactiveEvent.name(), slot2Combos.get(1).getSelectedItem().toString()),
+                    () -> assertEquals(inactiveEvent.name(),
+                            ((JTextComponent) slot2Combos.get(1).getEditor().getEditorComponent()).getText()),
+                    () -> assertEquals(71, ((Number) formattedFieldAt(
+                            assignments.pnlAssignments[2], 1, 3).getValue()).intValue()),
+                    () -> assertEquals(100, ((Number) formattedFieldAt(
+                            assignments.pnlAssignments[2], 2, 6).getValue()).intValue()));
         });
     }
 
