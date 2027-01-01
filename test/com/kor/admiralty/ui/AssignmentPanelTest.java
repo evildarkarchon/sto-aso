@@ -28,8 +28,14 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import javax.swing.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.plaf.metal.MetalLookAndFeel;
+import javax.swing.text.JTextComponent;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.KeyboardFocusManager;
+import java.awt.event.KeyEvent;
 import java.lang.ref.WeakReference;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -512,6 +518,209 @@ class AssignmentPanelTest {
                     edits.getLast());
             assertEquals(4, edits.size());
         });
+    }
+
+    /**
+     * Verifies integrated keyboard prefix completion through AssignmentPanel's real combo boxes
+     * reports canonical Assignment Template and Event intents, while Delete and non-matching
+     * input preserve the current selection without emitting spurious intents.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void keyboardPrefixCompletionReportsCanonicalIntentsAndRejectsDeleteOrUnmatchedInput() throws Exception {
+        AssignmentTemplate chart = new AssignmentTemplate(
+                "Chart the B'Tran Cluster", Rarity.Uncommon, 45, 40, 65, 2, 30);
+        AssignmentTemplate patrol = new AssignmentTemplate(
+                "Patrol Distant Colonies", Rarity.Rare, 50, 50, 50, 0, 45);
+        Event ionStorm = new Event("Ion Storm", -10, 15, -5, 5, EventReward.DilithiumS);
+        Event pirates = new Event("Pirate Raiding Party", 0, 10, 0, 5, EventReward.EcS);
+        GameData gameData = GameData.builder()
+                .assignmentTemplates(List.of(chart, patrol))
+                .events(List.of(ionStorm, pirates))
+                .build();
+
+        withRecordingLookAndFeel(feedback -> {
+            AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
+            List<JComboBox<?>> combos = comboBoxes(editor);
+            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> eventCombo = combos.get(1);
+            JTextComponent assignmentField = comboEditorField(assignmentCombo);
+            JTextComponent eventField = comboEditorField(eventCombo);
+
+            List<Assignment> edits = new ArrayList<>();
+            Consumer<Assignment> owner = new Consumer<>() {
+                @Override
+                public void accept(Assignment intended) {
+                    edits.add(intended);
+                    editor.setAssignment(intended, this);
+                }
+            };
+            editor.setAssignment(INITIAL, owner);
+
+            assignmentField.selectAll();
+            assignmentField.replaceSelection("ch");
+            assertAll(
+                    () -> assertEquals(chart.name(), assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals(chart.name(), assignmentField.getText()),
+                    () -> assertEquals(2, assignmentField.getSelectionStart()),
+                    () -> assertEquals(chart.name().length(), assignmentField.getSelectionEnd()),
+                    () -> assertEquals(new Assignment(45, 40, 65, 4, 5, 6, 7, 20, 150), edits.getLast()),
+                    () -> assertTrue(feedback.isEmpty()));
+
+            eventField.selectAll();
+            eventField.replaceSelection("ION");
+            assertAll(
+                    () -> assertEquals(ionStorm.name(), eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals(ionStorm.name(), eventField.getText()),
+                    () -> assertEquals(3, eventField.getSelectionStart()),
+                    () -> assertEquals(ionStorm.name().length(), eventField.getSelectionEnd()),
+                    () -> assertEquals(new Assignment(45, 40, 65, -10, 15, -5, 5, 20, 150), edits.getLast()),
+                    () -> assertTrue(feedback.isEmpty()));
+
+            edits.clear();
+            feedback.clear();
+            KeyEvent deleteEvent = new KeyEvent(
+                    assignmentField, KeyEvent.KEY_PRESSED, 0L, 0, KeyEvent.VK_DELETE, KeyEvent.CHAR_UNDEFINED);
+            KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(assignmentField, deleteEvent);
+            assertAll(
+                    () -> assertTrue(deleteEvent.isConsumed()),
+                    () -> assertEquals(chart.name(), assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals(chart.name(), assignmentField.getText()),
+                    () -> assertEquals(List.of(assignmentCombo), feedback),
+                    () -> assertTrue(edits.isEmpty()));
+
+            feedback.clear();
+            eventField.selectAll();
+            eventField.replaceSelection("z");
+            assertAll(
+                    () -> assertEquals(ionStorm.name(), eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals(ionStorm.name(), eventField.getText()),
+                    () -> assertEquals(List.of(eventCombo), feedback),
+                    () -> assertTrue(edits.isEmpty()));
+        });
+    }
+
+    /**
+     * Pressing Backspace in an Assignment Template or Event combo box must not leave sticky
+     * state that blocks a subsequent programmatic reset to the placeholder label.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void backspaceFollowedByProgrammaticPlaceholderSelectionResetsComboEditorTextCleanly() throws Exception {
+        AssignmentTemplate chart = new AssignmentTemplate(
+                "Chart the B'Tran Cluster", Rarity.Uncommon, 45, 40, 65, 2, 30);
+        Event ionStorm = new Event("Ion Storm", -10, 15, -5, 5, EventReward.DilithiumS);
+        GameData gameData = GameData.builder()
+                .assignmentTemplates(List.of(chart))
+                .events(List.of(ionStorm))
+                .build();
+
+        withRecordingLookAndFeel(feedback -> {
+            AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
+            List<JComboBox<?>> combos = comboBoxes(editor);
+            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> eventCombo = combos.get(1);
+            JTextComponent assignmentField = comboEditorField(assignmentCombo);
+            JTextComponent eventField = comboEditorField(eventCombo);
+
+            Consumer<Assignment> owner = new Consumer<>() {
+                @Override
+                public void accept(Assignment intended) {
+                    editor.setAssignment(intended, this);
+                }
+            };
+            editor.setAssignment(INITIAL, owner);
+
+            assignmentField.selectAll();
+            assignmentField.replaceSelection("ch");
+            KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(
+                    assignmentField,
+                    new KeyEvent(assignmentField, KeyEvent.KEY_PRESSED, 0L, 0,
+                            KeyEvent.VK_BACK_SPACE, KeyEvent.CHAR_UNDEFINED));
+            assertEquals(1, assignmentField.getSelectionStart());
+
+            List<String> assignmentSnapshots = recordDocumentSnapshots(assignmentField);
+            feedback.clear();
+            assignmentCombo.setSelectedIndex(0);
+            assertAll(
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentField.getText()),
+                    () -> assertEquals("", assignmentSnapshots.getFirst(),
+                            "Sticky Backspace must not block clearing the prior editor text"),
+                    () -> assertTrue(feedback.isEmpty()));
+
+            eventField.selectAll();
+            eventField.replaceSelection("io");
+            KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(
+                    eventField,
+                    new KeyEvent(eventField, KeyEvent.KEY_PRESSED, 0L, 0,
+                            KeyEvent.VK_BACK_SPACE, KeyEvent.CHAR_UNDEFINED));
+            assertEquals(1, eventField.getSelectionStart());
+
+            List<String> eventSnapshots = recordDocumentSnapshots(eventField);
+            feedback.clear();
+            eventCombo.setSelectedIndex(0);
+            assertAll(
+                    () -> assertEquals("~~ Select Event ~~", eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Event ~~", eventField.getText()),
+                    () -> assertEquals("", eventSnapshots.getFirst(),
+                            "Sticky Backspace must not block clearing the prior editor text"),
+                    () -> assertTrue(feedback.isEmpty()));
+        });
+    }
+
+    /** Records editor text snapshots as document mutations occur during a programmatic reset. */
+    private static List<String> recordDocumentSnapshots(JTextComponent field) {
+        List<String> snapshots = new ArrayList<>();
+        field.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                snapshots.add(field.getText());
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                snapshots.add(field.getText());
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                // PlainDocument does not emit attribute-only updates.
+            }
+        });
+        return snapshots;
+    }
+
+    /** Runs a Swing test action under a LookAndFeel that records error-feedback targets. */
+    private static void withRecordingLookAndFeel(Consumer<List<Component>> action) throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            LookAndFeel previous = UIManager.getLookAndFeel();
+            List<Component> feedbackTargets = new ArrayList<>();
+            try {
+                UIManager.setLookAndFeel(new MetalLookAndFeel() {
+                    @Override
+                    public void provideErrorFeedback(Component component) {
+                        feedbackTargets.add(component);
+                    }
+                });
+                action.accept(feedbackTargets);
+            } catch (UnsupportedLookAndFeelException e) {
+                throw new AssertionError(e);
+            } finally {
+                try {
+                    UIManager.setLookAndFeel(previous);
+                } catch (UnsupportedLookAndFeelException e) {
+                    throw new AssertionError(e);
+                }
+            }
+        });
+    }
+
+    /** Returns the editable text component backing a combo box. */
+    private static JTextComponent comboEditorField(JComboBox<?> comboBox) {
+        return assertInstanceOf(JTextComponent.class, comboBox.getEditor().getEditorComponent());
     }
 
     /** Collects all combo boxes in visual traversal order inside the editor. */

@@ -134,6 +134,110 @@ class ArchitectureTest {
     }
 
     /**
+     * Enforces retirement of public {@code ui.util.AutoCompletion}, keeps
+     * {@code AssignmentPanel} free of {@code com.kor.admiralty.ui.util} imports,
+     * preserves {@code TextFileFilter}, and locks {@code ComboBoxAutoCompletion}
+     * as a package-private {@code final} helper in {@code com.kor.admiralty.ui}.
+     *
+     * @throws IOException            if production sources cannot be scanned
+     * @throws ClassNotFoundException if {@code ComboBoxAutoCompletion} is missing
+     */
+    @Test
+    void comboBoxAutoCompletionIsInternalizedAndRetiredUtilAutoCompletionIsAbsent()
+            throws IOException, ClassNotFoundException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
+        long retiredAutoCompletionFiles = productionSources.stream()
+                .filter(path -> path.getFileName().toString().equals("AutoCompletion.java"))
+                .count();
+        long retiredAutoCompletionDeclarations = countSourcesDeclaringType(
+                productionSources, "AutoCompletion");
+
+        Class<?> autoCompletion = Class.forName("com.kor.admiralty.ui.ComboBoxAutoCompletion");
+        int modifiers = autoCompletion.getModifiers();
+        List<String> declaredPublicMethods = Arrays.stream(autoCompletion.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .filter(method -> Modifier.isPublic(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> declaredProtectedMethods = Arrays.stream(autoCompletion.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .filter(method -> Modifier.isProtected(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> exposedFields = Arrays.stream(autoCompletion.getDeclaredFields())
+                .filter(field -> !field.isSynthetic())
+                .filter(field -> Modifier.isPublic(field.getModifiers())
+                        || Modifier.isProtected(field.getModifiers()))
+                .map(field -> field.getName())
+                .sorted()
+                .toList();
+        List<String> exposedNestedTypes = Arrays.stream(autoCompletion.getDeclaredClasses())
+                .filter(nested -> !nested.isSynthetic())
+                .filter(nested -> Modifier.isPublic(nested.getModifiers())
+                        || Modifier.isProtected(nested.getModifiers()))
+                .map(Class::getSimpleName)
+                .sorted()
+                .toList();
+        List<java.lang.reflect.Method> enableMethods = Arrays.stream(autoCompletion.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .filter(method -> "enable".equals(method.getName()))
+                .toList();
+        String autoCompletionSource = codeTokensOnly(
+                Files.readString(sourceRoot.resolve("ui/ComboBoxAutoCompletion.java")));
+
+        assertAll(
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/util/AutoCompletion.java")),
+                        "Retired ui.util.AutoCompletion source must remain deleted"),
+                () -> assertEquals(0L, retiredAutoCompletionFiles,
+                        "Retired AutoCompletion.java file must not return anywhere"),
+                () -> assertEquals(0L, retiredAutoCompletionDeclarations,
+                        "Retired AutoCompletion type must not return"),
+                () -> assertTrue(Files.exists(sourceRoot.resolve("ui/util/TextFileFilter.java")),
+                        "TextFileFilter must remain in com.kor.admiralty.ui.util"),
+                () -> assertNoImport(sourceRoot.resolve("ui/AssignmentPanel.java"),
+                        "com.kor.admiralty.ui.util"),
+                () -> assertFalse(Modifier.isPublic(modifiers),
+                        "ComboBoxAutoCompletion must not be public"),
+                () -> assertFalse(Modifier.isProtected(modifiers),
+                        "ComboBoxAutoCompletion must not be protected"),
+                () -> assertFalse(Modifier.isPrivate(modifiers),
+                        "ComboBoxAutoCompletion must not be private"),
+                () -> assertTrue(Modifier.isFinal(modifiers),
+                        "ComboBoxAutoCompletion must be final"),
+                () -> assertEquals(javax.swing.text.PlainDocument.class, autoCompletion.getSuperclass(),
+                        "ComboBoxAutoCompletion must remain a PlainDocument"),
+                () -> assertEquals(List.of(), exposedConstructors(autoCompletion),
+                        "ComboBoxAutoCompletion must not expose public or protected constructors"),
+                () -> assertEquals(List.of(), exposedFields,
+                        "ComboBoxAutoCompletion must not expose public or protected fields"),
+                () -> assertEquals(List.of(), exposedNestedTypes,
+                        "ComboBoxAutoCompletion must not expose public or protected nested types"),
+                () -> assertEquals(List.of(), declaredProtectedMethods,
+                        "ComboBoxAutoCompletion must not declare protected methods"),
+                () -> assertEquals(List.of("insertString", "remove"), declaredPublicMethods,
+                        "ComboBoxAutoCompletion may only declare PlainDocument public overrides"),
+                () -> assertEquals(List.of(), declaredMethodsNamed(autoCompletion, "main"),
+                        "ComboBoxAutoCompletion must not include tutorial main()"),
+                () -> assertEquals(List.of(), declaredMethodsNamed(autoCompletion, "createAndShowGUI"),
+                        "ComboBoxAutoCompletion must not include tutorial createAndShowGUI()"),
+                () -> assertEquals(1, enableMethods.size(),
+                        "ComboBoxAutoCompletion must declare exactly one enable(...) entry point"),
+                () -> assertTrue(enableMethods.stream().allMatch(method -> {
+                            int m = method.getModifiers();
+                            return Modifier.isStatic(m)
+                                    && !Modifier.isPublic(m)
+                                    && !Modifier.isProtected(m)
+                                    && !Modifier.isPrivate(m);
+                        }),
+                        "ComboBoxAutoCompletion.enable(...) must be static and package-private"),
+                () -> assertFalse(autoCompletionSource.contains("hidePopupOnFocusLoss"),
+                        "ComboBoxAutoCompletion must omit the retired Java 1.5 popup workaround"));
+    }
+
+    /**
      * Lists Java sources at or beneath one file-system path while closing the
      * traversal stream before returning.
      *

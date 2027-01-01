@@ -26,7 +26,6 @@ import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.renderers.ShipCellRenderer;
 import com.kor.admiralty.ui.resources.Swing;
-import com.kor.admiralty.ui.util.AutoCompletion;
 
 import javax.swing.*;
 import javax.swing.border.EtchedBorder;
@@ -135,7 +134,7 @@ public final class AssignmentPanel extends JPanel {
         setLayout(gridBagLayout);
 
         cbxAssignment = new JComboBox<AssignmentOption>();
-        AutoCompletion.enable(cbxAssignment);
+        ComboBoxAutoCompletion.enable(cbxAssignment);
         Swing.setFont(cbxAssignment, Font.PLAIN, 16);
         GridBagConstraints gbc_cbxAssignment = new GridBagConstraints();
         gbc_cbxAssignment.gridwidth = 4;
@@ -162,7 +161,7 @@ public final class AssignmentPanel extends JPanel {
         panel.setLayout(gbl_panel);
 
         cbxEvent = new JComboBox<EventOption>();
-        AutoCompletion.enable(cbxEvent);
+        ComboBoxAutoCompletion.enable(cbxEvent);
         GridBagConstraints gbc_cbxEvent = new GridBagConstraints();
         gbc_cbxEvent.anchor = GridBagConstraints.NORTH;
         gbc_cbxEvent.weighty = 1.0;
