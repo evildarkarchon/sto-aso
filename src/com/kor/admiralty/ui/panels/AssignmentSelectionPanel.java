@@ -505,11 +505,6 @@ final class AssignmentSelectionPanel extends JPanel {
             }
 
             CompositeSolution solution = solutions.get(solutionIndex);
-            if (solution.getRosterCards().isEmpty()) {
-                showMessageDialog(MsgNoShipsToDeploy);
-                return;
-            }
-
             DeploymentOutcome outcome = actions.deploySolution(solution);
             String message = DeploymentMessageFormatter.format(outcome);
             showMessageDialog(message);

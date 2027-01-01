@@ -2033,6 +2033,59 @@ class ArchitectureTest {
     }
 
     /**
+     * Locks {@code CompositeSolution} and {@code AssignmentSolution} as
+     * {@code public final} domain types with non-public constructors, no retired
+     * {@code hasCompleteRosterCardSelection} method, and no UI, Swing, or AWT
+     * imports.
+     *
+     * @throws IOException if production sources cannot be scanned
+     */
+    @Test
+    void solutionTypesRemainFinalWithNonPublicConstructorsAndNoRetiredCompletenessCheck()
+            throws IOException {
+        Class<?> assignmentSolution = com.kor.admiralty.beans.AssignmentSolution.class;
+        Class<?> compositeSolution = com.kor.admiralty.beans.CompositeSolution.class;
+        Path beansRoot = Path.of("src", "com", "kor", "admiralty", "beans");
+
+        for (Class<?> solutionType : List.of(assignmentSolution, compositeSolution)) {
+            int modifiers = solutionType.getModifiers();
+            List<String> exposedConstructors = Arrays.stream(solutionType.getDeclaredConstructors())
+                    .filter(constructor -> !constructor.isSynthetic())
+                    .filter(constructor -> Modifier.isPublic(constructor.getModifiers())
+                            || Modifier.isProtected(constructor.getModifiers()))
+                    .map(constructor -> constructor.toGenericString())
+                    .sorted()
+                    .toList();
+            List<String> retiredCompletenessMethods = Arrays.stream(solutionType.getDeclaredMethods())
+                    .filter(method -> !method.isSynthetic())
+                    .map(method -> method.getName())
+                    .filter("hasCompleteRosterCardSelection"::equals)
+                    .toList();
+            assertAll(
+                    () -> assertTrue(Modifier.isPublic(modifiers),
+                            () -> solutionType.getSimpleName() + " must remain public"),
+                    () -> assertTrue(Modifier.isFinal(modifiers),
+                            () -> solutionType.getSimpleName() + " must remain final"),
+                    () -> assertEquals(List.of(), exposedConstructors,
+                            () -> solutionType.getSimpleName()
+                                    + " must not expose public or protected constructors"),
+                    () -> assertEquals(List.of(), retiredCompletenessMethods,
+                            () -> solutionType.getSimpleName()
+                                    + " must not declare retired hasCompleteRosterCardSelection"));
+        }
+
+        for (String fileName : List.of(
+                "AssignmentSolution.java",
+                "CompositeSolution.java")) {
+            Path source = beansRoot.resolve(fileName);
+            assertAll(
+                    () -> assertNoImport(source, "com.kor.admiralty.ui"),
+                    () -> assertNoImport(source, "javax.swing"),
+                    () -> assertNoImport(source, "java.awt"));
+        }
+    }
+
+    /**
      * Lexical regions relevant to excluding non-code text from simple source
      * dependency discovery.
      */

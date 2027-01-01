@@ -313,8 +313,9 @@ class AdmiralDeploymentTest {
     }
 
     /**
-     * Verifies a repeated exact identity is a typed conflict rather than two
-     * deployments of one card.
+     * Verifies a repeated exact identity—within one Assignment Solution or across
+     * child Assignment Solutions—is a typed conflict rather than two deployments
+     * of one card.
      */
     @Test
     void rejectsDuplicateCardIdentityWithoutMutation() {
@@ -322,19 +323,29 @@ class AdmiralDeploymentTest {
         Admiral admiral = new Admiral(GameData.builder().ships(List.of(ship)).build());
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
         RosterCard card = cardFor(admiral.getRoster(), ship);
-        CompositeSolution solution = solution(admiral.getPlanningRevision(), List.of(card, card));
+        CompositeSolution sameAssignmentDuplicate = solution(admiral.getPlanningRevision(), List.of(card, card));
+        CompositeSolution crossAssignmentDuplicate = new CompositeSolution(
+                new AssignmentSolution(0, admiral.getPlanningRevision(), 0, 0, 0, 0, 0d,
+                        new RosterCard[]{card, null, null}),
+                new AssignmentSolution(0, admiral.getPlanningRevision(), 0, 0, 0, 0, 0d,
+                        new RosterCard[]{card, null, null}));
         RosterView before = admiral.getRoster();
 
         long planningRevisionBefore = admiral.getPlanningRevision();
         List<RosterChange> rejectedChanges = new ArrayList<RosterChange>();
         admiral.addRosterChangeListener(rejectedChanges::add);
 
-        DeploymentRejection.DuplicateCard rejection = assertInstanceOf(
+        DeploymentRejection.DuplicateCard sameAssignmentRejection = assertInstanceOf(
                 DeploymentRejection.DuplicateCard.class,
-                admiral.deploySolution(solution));
+                admiral.deploySolution(sameAssignmentDuplicate));
+        DeploymentRejection.DuplicateCard crossAssignmentRejection = assertInstanceOf(
+                DeploymentRejection.DuplicateCard.class,
+                admiral.deploySolution(crossAssignmentDuplicate));
 
-        assertSame(card, rejection.card());
-        assertSame(ship, rejection.card().getShip());
+        assertSame(card, sameAssignmentRejection.card());
+        assertSame(ship, sameAssignmentRejection.card().getShip());
+        assertSame(card, crossAssignmentRejection.card());
+        assertSame(ship, crossAssignmentRejection.card().getShip());
         assertEquals(planningRevisionBefore, admiral.getPlanningRevision());
         assertSame(before, admiral.getRoster());
         assertEquals(RosterState.ACTIVE, admiral.getRoster().getReusableState(ship));
@@ -375,8 +386,7 @@ class AdmiralDeploymentTest {
     }
 
     /**
-     * Verifies null, empty, incomplete, and foreign-identity inputs fail loudly
-     * before mutation.
+     * Verifies null and foreign-identity inputs fail loudly before mutation.
      */
     @Test
     void callerMisuseFailsLoudlyBeforeMutation() {
@@ -387,52 +397,21 @@ class AdmiralDeploymentTest {
         local.addReusableShips(List.of(ship), RosterState.ACTIVE);
         foreign.addReusableShips(List.of(ship), RosterState.ACTIVE);
         RosterView before = local.getRoster();
+        long planningRevisionBefore = local.getPlanningRevision();
+        List<RosterChange> rejectedChanges = new ArrayList<RosterChange>();
+        local.addRosterChangeListener(rejectedChanges::add);
         CompositeSolution foreignSolution = solution(
                 local.getPlanningRevision(),
                 foreign.getRoster().getActiveCards());
-        CompositeSolution identityBearingSolution = solution(
-                local.getPlanningRevision(),
-                local.getRoster().getActiveCards());
-        CompositeSolution partiallyIdentityBearingSolution = new CompositeSolution(
-                identityBearingSolution.getSolution(0),
-                new AssignmentSolution(0, local.getPlanningRevision(), 0, 0, 0,
-                        0, 0d, new RosterCard[3]));
 
         assertThrows(NullPointerException.class, () -> local.deploySolution(null));
-        assertThrows(IllegalArgumentException.class, () -> local.deploySolution(new CompositeSolution()));
         assertThrows(IllegalArgumentException.class, () -> local.deploySolution(foreignSolution));
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> local.deploySolution(partiallyIdentityBearingSolution));
 
+        assertEquals(planningRevisionBefore, local.getPlanningRevision());
         assertSame(before, local.getRoster());
         assertEquals(RosterState.ACTIVE, local.getRoster().getReusableState(ship));
         assertEquals(Map.of(), local.getUsageCounts());
-    }
-
-    /**
-     * Verifies a constructible selection covering more than the three available
-     * Assignment slots cannot move any selected cards.
-     */
-    @Test
-    void rejectsMoreThanThreeAssignmentSolutionsBeforeMutation() {
-        List<Ship> ships = List.of(ship("Extra One"), ship("Extra Two"),
-                ship("Extra Three"), ship("Extra Four"));
-        Admiral admiral = new Admiral(GameData.builder().ships(ships).build());
-        admiral.addReusableShips(ships, RosterState.ACTIVE);
-        List<RosterCard> cards = admiral.getRoster().getActiveCards();
-        AssignmentSolution[] children = new AssignmentSolution[cards.size()];
-        for (int index = 0; index < cards.size(); index++) {
-            children[index] = new AssignmentSolution(0, admiral.getPlanningRevision(),
-                    0, 0, 0, 0, 0d, new RosterCard[]{cards.get(index), null, null});
-        }
-        CompositeSolution solution = new CompositeSolution(children);
-        RosterView before = admiral.getRoster();
-
-        assertThrows(IllegalArgumentException.class, () -> admiral.deploySolution(solution));
-        assertSame(before, admiral.getRoster());
-        assertEquals(4, admiral.getRoster().getActiveCards().size());
-        assertEquals(Map.of(), admiral.getUsageCounts());
+        assertEquals(List.of(), rejectedChanges);
     }
 
     /**
@@ -466,9 +445,16 @@ class AdmiralDeploymentTest {
     /** Verifies mixed planning revisions are rejected during construction. */
     @Test
     void compositeConstructionRejectsMixedPlanningRevisions() {
-        RosterCard[] noCards = new RosterCard[3];
-        AssignmentSolution first = new AssignmentSolution(0, 1L, 0, 0, 0, 0, 0d, noCards);
-        AssignmentSolution second = new AssignmentSolution(0, 2L, 0, 0, 0, 0, 0d, noCards);
+        Ship alpha = ship("Mixed Revision Alpha");
+        Ship beta = ship("Mixed Revision Beta");
+        Admiral admiral = new Admiral(GameData.builder().ships(List.of(alpha, beta)).build());
+        admiral.addReusableShips(List.of(alpha, beta), RosterState.ACTIVE);
+        RosterCard alphaCard = cardFor(admiral.getRoster(), alpha);
+        RosterCard betaCard = cardFor(admiral.getRoster(), beta);
+        AssignmentSolution first = new AssignmentSolution(
+                0, 1L, 0, 0, 0, 0, 0d, new RosterCard[]{alphaCard, null, null});
+        AssignmentSolution second = new AssignmentSolution(
+                0, 2L, 0, 0, 0, 0, 0d, new RosterCard[]{betaCard, null, null});
 
         assertThrows(IllegalArgumentException.class, () -> new CompositeSolution(first, second));
     }

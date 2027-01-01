@@ -358,8 +358,20 @@ public class Admiral {
         return name;
     }
 
+    /**
+     * Updates this Admiral's display name without advancing the planning revision.
+     * Empty strings remain supported for live workspace editing; setting an equal
+     * name is a silent no-op.
+     *
+     * @param name non-null display name
+     * @throws NullPointerException if {@code name} is null
+     */
     public void setName(String name) {
+        Objects.requireNonNull(name, "name");
         String oldName = this.name;
+        if (oldName.equals(name)) {
+            return;
+        }
         this.name = name;
         change.firePropertyChange(PROP_NAME, oldName, this.name);
     }
@@ -368,8 +380,19 @@ public class Admiral {
         return faction;
     }
 
+    /**
+     * Updates this Admiral's player faction without advancing the planning
+     * revision. Setting the current faction is a silent no-op.
+     *
+     * @param faction non-null player faction
+     * @throws NullPointerException if {@code faction} is null
+     */
     public void setFaction(PlayerFaction faction) {
+        Objects.requireNonNull(faction, "faction");
         PlayerFaction oldFaction = this.faction;
+        if (oldFaction == faction) {
+            return;
+        }
         this.faction = faction;
         change.firePropertyChange(PROP_FACTION, oldFaction, this.faction);
     }
@@ -528,22 +551,14 @@ public class Admiral {
      *
      * @param solution Solution calculated through this Admiral
      * @return immutable deployment information or a typed rejection
-     * @throws IllegalArgumentException if the Solution is incomplete, empty, or
-     *                                  contains a foreign identity
-     * @throws NullPointerException     if {@code solution} or a caller-mutated
-     *                                  child Solution is null
+     * @throws IllegalArgumentException if the Solution contains a foreign identity
+     * @throws NullPointerException     if {@code solution} is null
      * @throws ArithmeticException      if a revision or usage counter would
      *                                  overflow
      */
     public DeploymentOutcome deploySolution(CompositeSolution solution) {
         Objects.requireNonNull(solution, "solution");
-        if (!solution.hasCompleteRosterCardSelection()) {
-            throw new IllegalArgumentException("Solution does not contain a complete Roster-card selection");
-        }
         List<RosterCard> selectedCards = solution.getRosterCards();
-        if (selectedCards.isEmpty()) {
-            throw new IllegalArgumentException("Solution must contain at least one selected Roster card");
-        }
         roster.requireOwnedCardIdentities(selectedCards);
         if (solution.getPlanningRevision() != planningRevision) {
             return new DeploymentRejection.StaleSolution(solution.getPlanningRevision(), planningRevision);

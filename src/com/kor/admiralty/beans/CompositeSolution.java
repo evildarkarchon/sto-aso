@@ -16,6 +16,8 @@
  *******************************************************************************/
 package com.kor.admiralty.beans;
 
+import com.kor.admiralty.Globals;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -28,31 +30,43 @@ public final class CompositeSolution {
     private final long planningRevision;
 
     /**
-     * Combines Assignment Solutions calculated for the same Admiral planning
-     * revision.
+     * Combines one to {@link Globals#MAX_ASSIGNMENTS} Assignment Solutions
+     * calculated for the same Admiral planning revision. The child array is copied
+     * before validation so later caller edits cannot alter it or bypass structural
+     * invariants.
      *
-     * @param solutions ordered Assignment Solutions; deployment validates their count
-     * @throws IllegalArgumentException if the Solutions were calculated for
+     * @param solutions ordered non-null Assignment Solutions sharing one planning
+     *                  revision
+     * @throws IllegalArgumentException if {@code solutions.length} is outside
+     *                                  {@code 1 .. Globals.MAX_ASSIGNMENTS} or the
+     *                                  child Solutions were calculated for
      *                                  different planning revisions
      * @throws NullPointerException     if {@code solutions} or one of its elements
      *                                  is null
      */
-    public CompositeSolution(AssignmentSolution... solutions) {
-        Objects.requireNonNull(solutions, "solutions");
-        this.solutions = solutions.clone();
-        planningRevision = this.solutions.length == 0 ? 0L
-                : Objects.requireNonNull(
-                this.solutions[0],
+    CompositeSolution(AssignmentSolution... solutions) {
+        AssignmentSolution[] copiedSolutions = Objects.requireNonNull(solutions, "solutions").clone();
+        if (copiedSolutions.length < 1 || copiedSolutions.length > Globals.MAX_ASSIGNMENTS) {
+            throw new IllegalArgumentException(
+                    "CompositeSolution requires between 1 and "
+                            + Globals.MAX_ASSIGNMENTS
+                            + " Assignment Solutions: "
+                            + copiedSolutions.length);
+        }
+        long expectedRevision = Objects.requireNonNull(
+                copiedSolutions[0],
                 "solutions contains null").getPlanningRevision();
         double totalScore = 0d;
-        for (AssignmentSolution solution : this.solutions) {
+        for (AssignmentSolution solution : copiedSolutions) {
             Objects.requireNonNull(solution, "solutions contains null");
-            if (solution.getPlanningRevision() != planningRevision) {
+            if (solution.getPlanningRevision() != expectedRevision) {
                 throw new IllegalArgumentException("Composite Solutions must share one planning revision");
             }
             totalScore += solution.getScore();
         }
-        score = totalScore;
+        this.solutions = copiedSolutions;
+        this.planningRevision = expectedRevision;
+        this.score = totalScore;
     }
 
     public double getScore() {
@@ -101,29 +115,6 @@ public final class CompositeSolution {
      */
     public long getPlanningRevision() {
         return planningRevision;
-    }
-
-    /**
-     * Verifies one to three child Solutions each have exact Roster identities for
-     * all selected slots.
-     *
-     * @return {@code true} when deployment can validate the full composite
-     * selection
-     */
-    boolean hasCompleteRosterCardSelection() {
-        // The public constructor can represent malformed choices, so deployment
-        // checks the Assignment count before any Roster mutation.
-        if (solutions.length < 1 || solutions.length > 3) {
-            return false;
-        }
-        for (AssignmentSolution solution : solutions) {
-            AssignmentSolution child = Objects.requireNonNull(solution, "solutions contains null");
-            if (child.getPlanningRevision() != planningRevision
-                    || !child.hasCompleteRosterCardSelection()) {
-                return false;
-            }
-        }
-        return true;
     }
 
     public int size() {
