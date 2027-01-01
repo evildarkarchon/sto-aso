@@ -17,8 +17,8 @@
 package com.kor.admiralty.beans;
 
 /**
- * Marker for either a committed Solution deployment or an expected deployment
- * rejection.
+ * Sealed outcome for either a committed Solution deployment or an expected
+ * deployment rejection.
  */
-public interface DeploymentOutcome {
+public sealed interface DeploymentOutcome permits Deployment, DeploymentRejection {
 }

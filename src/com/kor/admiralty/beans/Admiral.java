@@ -546,7 +546,7 @@ public class Admiral {
         }
         roster.requireOwnedCardIdentities(selectedCards);
         if (solution.getPlanningRevision() != planningRevision) {
-            return DeploymentRejection.stale(solution.getPlanningRevision(), planningRevision);
+            return new DeploymentRejection.StaleSolution(solution.getPlanningRevision(), planningRevision);
         }
         Roster.DeploymentPlan deploymentPlan = roster.prepareDeployment(selectedCards);
         DeploymentRejection rejection = deploymentPlan.getRejection();

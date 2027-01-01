@@ -38,13 +38,17 @@ public final class Deployment implements DeploymentOutcome {
      *
      * @param cards        deployed cards in Assignment and slot order
      * @param rosterChange committed before/after Roster snapshots
-     * @throws NullPointerException if an argument or card is null
+     * @throws IllegalArgumentException if {@code cards} is empty
+     * @throws NullPointerException     if an argument or card is null
      */
     Deployment(List<RosterCard> cards, RosterChange rosterChange) {
         Objects.requireNonNull(cards, "cards");
         List<RosterCard> copiedCards = new ArrayList<RosterCard>(cards.size());
         for (RosterCard card : cards) {
             copiedCards.add(Objects.requireNonNull(card, "cards contains null"));
+        }
+        if (copiedCards.isEmpty()) {
+            throw new IllegalArgumentException("Deployment must contain at least one Roster card");
         }
         this.cards = Collections.unmodifiableList(copiedCards);
         reusableCards = cardsOfKind(copiedCards, RosterCardKind.REUSABLE);

@@ -1915,6 +1915,124 @@ class ArchitectureTest {
     }
 
     /**
+     * Locks the sealed {@code DeploymentOutcome} hierarchy, its four validated
+     * {@code DeploymentRejection} record variants, package-private
+     * {@code Deployment} construction, permanent removal of
+     * {@code DeploymentRejectionReason}, and UI/Swing/AWT import boundaries.
+     *
+     * @throws IOException if production sources cannot be scanned
+     */
+    @Test
+    void deploymentOutcomeRemainsSealedWithValidatedRejectionRecordsAndPackagePrivateDeployment()
+            throws IOException {
+        Class<?> outcome = com.kor.admiralty.beans.DeploymentOutcome.class;
+        Class<?> rejection = com.kor.admiralty.beans.DeploymentRejection.class;
+        Class<?> deployment = com.kor.admiralty.beans.Deployment.class;
+        Class<?> stale = com.kor.admiralty.beans.DeploymentRejection.StaleSolution.class;
+        Class<?> unavailable = com.kor.admiralty.beans.DeploymentRejection.UnavailableCard.class;
+        Class<?> duplicate = com.kor.admiralty.beans.DeploymentRejection.DuplicateCard.class;
+        Class<?> insufficient = com.kor.admiralty.beans.DeploymentRejection.InsufficientOneTimeQuantity.class;
+
+        Set<Class<?>> expectedOutcomePermits = Set.of(deployment, rejection);
+        Set<Class<?>> expectedRejectionPermits = Set.of(stale, unavailable, duplicate, insufficient);
+        List<String> declaredRejectionMethods = Arrays.stream(rejection.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> exposedDeploymentConstructors = Arrays.stream(deployment.getDeclaredConstructors())
+                .filter(constructor -> !constructor.isSynthetic())
+                .filter(constructor -> Modifier.isPublic(constructor.getModifiers())
+                        || Modifier.isProtected(constructor.getModifiers()))
+                .map(constructor -> constructor.toGenericString())
+                .sorted()
+                .toList();
+        List<String> unavailableShipForwarders = Arrays.stream(unavailable.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .map(method -> method.getName())
+                .filter("ship"::equals)
+                .toList();
+        List<String> duplicateShipForwarders = Arrays.stream(duplicate.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .map(method -> method.getName())
+                .filter("ship"::equals)
+                .toList();
+
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        Path beansRoot = sourceRoot.resolve("beans");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
+        long retiredReasonFiles = productionSources.stream()
+                .filter(path -> path.getFileName().toString().equals("DeploymentRejectionReason.java"))
+                .count();
+        long retiredReasonDeclarations = countSourcesDeclaringType(
+                productionSources, "DeploymentRejectionReason");
+
+        assertAll(
+                () -> assertTrue(Modifier.isPublic(outcome.getModifiers()),
+                        "DeploymentOutcome must remain public"),
+                () -> assertTrue(outcome.isInterface(),
+                        "DeploymentOutcome must remain an interface"),
+                () -> assertTrue(outcome.isSealed(),
+                        "DeploymentOutcome must remain sealed"),
+                () -> assertEquals(expectedOutcomePermits, Set.of(outcome.getPermittedSubclasses()),
+                        "DeploymentOutcome must permit only Deployment and DeploymentRejection"),
+                () -> assertTrue(Modifier.isPublic(rejection.getModifiers()),
+                        "DeploymentRejection must remain public"),
+                () -> assertTrue(rejection.isInterface(),
+                        "DeploymentRejection must remain an interface"),
+                () -> assertTrue(rejection.isSealed(),
+                        "DeploymentRejection must remain sealed"),
+                () -> assertTrue(outcome.isAssignableFrom(rejection),
+                        "DeploymentRejection must extend DeploymentOutcome"),
+                () -> assertEquals(expectedRejectionPermits, Set.of(rejection.getPermittedSubclasses()),
+                        "DeploymentRejection must permit only the four rejection records"),
+                () -> assertEquals(List.of(), declaredRejectionMethods,
+                        "DeploymentRejection must not declare legacy sentinel getters or static factories"),
+                () -> assertEquals(List.of(), unavailableShipForwarders,
+                        "UnavailableCard must not declare a ship() forwarding method"),
+                () -> assertEquals(List.of(), duplicateShipForwarders,
+                        "DuplicateCard must not declare a ship() forwarding method"),
+                () -> assertTrue(Modifier.isPublic(deployment.getModifiers()),
+                        "Deployment must remain public"),
+                () -> assertTrue(Modifier.isFinal(deployment.getModifiers()),
+                        "Deployment must remain final"),
+                () -> assertTrue(outcome.isAssignableFrom(deployment),
+                        "Deployment must implement DeploymentOutcome"),
+                () -> assertEquals(List.of(), exposedDeploymentConstructors,
+                        "Deployment must not expose public or protected constructors"),
+                () -> assertFalse(Files.exists(beansRoot.resolve("DeploymentRejectionReason.java")),
+                        "Retired DeploymentRejectionReason source must remain deleted"),
+                () -> assertEquals(0L, retiredReasonFiles,
+                        "Retired DeploymentRejectionReason file must not return anywhere"),
+                () -> assertEquals(0L, retiredReasonDeclarations,
+                        "Retired DeploymentRejectionReason type must not return"));
+
+        for (Class<?> variant : List.of(stale, unavailable, duplicate, insufficient)) {
+            int modifiers = variant.getModifiers();
+            assertAll(
+                    () -> assertTrue(Modifier.isPublic(modifiers),
+                            () -> variant.getSimpleName() + " must remain public"),
+                    () -> assertTrue(Modifier.isFinal(modifiers),
+                            () -> variant.getSimpleName() + " must remain final"),
+                    () -> assertTrue(variant.isRecord(),
+                            () -> variant.getSimpleName() + " must remain a record"),
+                    () -> assertTrue(rejection.isAssignableFrom(variant),
+                            () -> variant.getSimpleName() + " must implement DeploymentRejection"));
+        }
+
+        for (String fileName : List.of(
+                "DeploymentOutcome.java",
+                "DeploymentRejection.java",
+                "Deployment.java")) {
+            Path source = beansRoot.resolve(fileName);
+            assertAll(
+                    () -> assertNoImport(source, "com.kor.admiralty.ui"),
+                    () -> assertNoImport(source, "javax.swing"),
+                    () -> assertNoImport(source, "java.awt"));
+        }
+    }
+
+    /**
      * Lexical regions relevant to excluding non-code text from simple source
      * dependency discovery.
      */
