@@ -29,13 +29,8 @@ import javax.xml.bind.annotation.XmlRootElement;
 import javax.xml.bind.annotation.XmlType;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.OutputStream;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.CopyOption;
-import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.*;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -50,7 +45,7 @@ public final class AdmiralsStore {
     private static final Logger LOGGER = Logger.getLogger(AdmiralsStore.class.getName());
 
     private final JAXBContext jaxbContext;
-    private final FileMover fileMover;
+    private final AtomicFileReplacement.FileMover fileMover;
 
     /**
      * Builds the JAXB machinery eagerly so configuration failures surface during
@@ -71,7 +66,7 @@ public final class AdmiralsStore {
      * @throws AdmiralsStoreException if the Admirals persistence machinery cannot
      *                                be initialized
      */
-    AdmiralsStore(FileMover fileMover) throws AdmiralsStoreException {
+    AdmiralsStore(AtomicFileReplacement.FileMover fileMover) throws AdmiralsStoreException {
         this.fileMover = Objects.requireNonNull(fileMover, "fileMover");
         try {
             this.jaxbContext = JAXBContext.newInstance(PersistedAdmirals.class);
@@ -278,124 +273,14 @@ public final class AdmiralsStore {
     public void save(Path directory, Admirals admirals) throws AdmiralsStoreException {
         Objects.requireNonNull(admirals, "admirals");
         Path target = admiralsFile(directory);
-        Path stagingFile = null;
-        Throwable failure = null;
         try {
             Marshaller marshaller = jaxbContext.createMarshaller();
             marshaller.setProperty(Marshaller.JAXB_FORMATTED_OUTPUT, true);
-            stagingFile = Files.createTempFile(directory, ".admirals-", ".xml.tmp");
-            try (OutputStream output = Files.newOutputStream(stagingFile)) {
-                marshaller.marshal(persist(admirals), output);
-            }
-            try {
-                fileMover.move(
-                        stagingFile,
-                        target,
-                        StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException | FileAlreadyExistsException unsupported) {
-                installWithRollback(directory, stagingFile, target);
-            }
+            PersistedAdmirals persisted = persist(admirals);
+            AtomicFileReplacement.replace(target, output -> marshaller.marshal(persisted, output), fileMover);
         } catch (JAXBException | IOException cause) {
-            AdmiralsStoreException storeFailure = new AdmiralsStoreException(
-                    "Unable to write Admirals XML to " + target, cause);
-            failure = storeFailure;
-            throw storeFailure;
-        } catch (RuntimeException | Error cause) {
-            failure = cause;
-            throw cause;
-        } finally {
-            if (stagingFile != null) {
-                try {
-                    Files.deleteIfExists(stagingFile);
-                } catch (IOException cleanupFailure) {
-                    if (failure != null) {
-                        failure.addSuppressed(cleanupFailure);
-                    } else {
-                        LOGGER.log(Level.WARNING,
-                                "Cannot remove staging Admirals XML file: " + stagingFile,
-                                cleanupFailure);
-                    }
-                }
-            }
+            throw new AdmiralsStoreException("Unable to write Admirals XML to " + target, cause);
         }
-    }
-
-    /**
-     * Installs the completed staging file non-atomically while retaining a
-     * restorable prior Admirals XML file. If restoration itself fails, the prior
-     * bytes remain at the sibling backup path.
-     *
-     * @param directory   directory holding the live Admirals XML file
-     * @param stagingFile completed staged replacement file
-     * @param target      live Admirals XML path
-     * @throws IOException if installing the replacement fails
-     */
-    private void installWithRollback(Path directory, Path stagingFile, Path target) throws IOException {
-        if (Files.notExists(target)) {
-            fileMover.move(stagingFile, target, StandardCopyOption.REPLACE_EXISTING);
-            return;
-        }
-
-        Path backup = Files.createTempFile(directory, ".admirals-", ".xml.bak");
-        try {
-            // Finish the backup before allowing a non-atomic provider to touch the live file.
-            Files.copy(target, backup,
-                    StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
-        } catch (IOException backupFailure) {
-            try {
-                Files.deleteIfExists(backup);
-            } catch (IOException cleanupFailure) {
-                backupFailure.addSuppressed(cleanupFailure);
-            }
-            throw backupFailure;
-        }
-
-        try {
-            fileMover.move(stagingFile, target, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException installationFailure) {
-            try {
-                Files.copy(backup, target,
-                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
-            } catch (IOException restorationFailure) {
-                // Retain the sibling backup when even restoring known-good bytes is unavailable.
-                installationFailure.addSuppressed(restorationFailure);
-                throw installationFailure;
-            }
-            try {
-                Files.deleteIfExists(backup);
-            } catch (IOException cleanupFailure) {
-                // A redundant backup is safer than obscuring the original installation failure.
-                installationFailure.addSuppressed(cleanupFailure);
-            }
-            throw installationFailure;
-        }
-
-        try {
-            Files.deleteIfExists(backup);
-        } catch (IOException cleanupFailure) {
-            // The newly installed file is valid; leftover rollback evidence is nonfatal.
-            LOGGER.log(Level.WARNING,
-                    "Cannot remove prior Admirals XML backup: " + backup,
-                    cleanupFailure);
-        }
-    }
-
-    /**
-     * Moves a staged Admirals XML file using filesystem-provider semantics.
-     */
-    @FunctionalInterface
-    interface FileMover {
-        /**
-         * Moves the staged file to the target location with the requested copy
-         * options.
-         *
-         * @param source  staged file path
-         * @param target  destination path
-         * @param options provider move options
-         * @throws IOException if the move fails
-         */
-        void move(Path source, Path target, CopyOption... options) throws IOException;
     }
 
     /**
