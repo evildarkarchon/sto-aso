@@ -36,11 +36,11 @@ import java.util.Map;
 import java.security.MessageDigest;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
-import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
+import static com.kor.admiralty.ui.artwork.ShipArtworkTestFixture.directoryEntryNames;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises corrupt-state recovery through opening, immediate lookup and restart. */
@@ -69,7 +69,8 @@ class ShipArtworkRecoveryTest {
         }
         assertRecoveryBytes(corrupt);
         assertArrayEquals(legacy, Files.readAllBytes(directory.resolve("icons.zip")));
-        assertTrue(directoryEntryNames().stream().noneMatch(name -> name.endsWith(".tmp") || name.endsWith(".bak")));
+        assertTrue(directoryEntryNames(directory).stream()
+                .noneMatch(name -> name.endsWith(".tmp") || name.endsWith(".bak")));
         try (ShipArtwork reopened = open(callback -> fail("Rebuilt artwork must remain fresh"), Files::move)) {
             assertEquals(Color.MAGENTA.getRGB(), pixel(reopened.forShip(ship, ShipArtwork.Presentation.SPECIFIC)));
         }
@@ -107,7 +108,7 @@ class ShipArtworkRecoveryTest {
                     SwingUtilities.invokeAndWait(() -> assertEquals(Color.MAGENTA.getRGB(), pixel(specific)));
                 }
                 assertArrayEquals(corrupt, Files.readAllBytes(archive));
-                assertEquals(List.of("icons.zip", "ship-artwork-v2.zip"), directoryEntryNames());
+                assertEquals(List.of("icons.zip", "ship-artwork-v2.zip"), directoryEntryNames(directory));
                 assertArrayEquals(legacy, Files.readAllBytes(directory.resolve("icons.zip")));
             }
             assertEquals(2, diagnostics.stream().filter(record -> record.getThrown() == denied).count());
@@ -235,13 +236,6 @@ class ShipArtworkRecoveryTest {
         return new ShipArtwork(directory, GameData.builder().ships(List.of(ship)).build(), List.of(),
                 name -> getClass().getResourceAsStream("/com/kor/admiralty/ui/resources/" + name),
                 (name, completed) -> acquisition.accept(completed), () -> now, mover);
-    }
-
-    /** Lists direct children sorted so tests can assert no sibling temp or backup files remain. */
-    private List<String> directoryEntryNames() throws IOException {
-        try (Stream<Path> entries = Files.list(directory)) {
-            return entries.map(path -> path.getFileName().toString()).sorted().toList();
-        }
     }
 
     /** Confirms the sole recovery file retains the exact unreadable archive. */

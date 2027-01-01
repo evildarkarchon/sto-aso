@@ -35,11 +35,12 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
-import java.util.stream.Stream;
+import java.util.function.ToIntBiFunction;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
 
+import static com.kor.admiralty.ui.artwork.ShipArtworkTestFixture.directoryEntryNames;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -64,7 +65,7 @@ class ShipArtworkToolTest {
         byte[] versionedBytes = Files.readAllBytes(versioned);
         FileTime legacyModified = Files.getLastModifiedTime(legacy);
         FileTime versionedModified = Files.getLastModifiedTime(versioned);
-        Set<String> before = filenames();
+        List<String> before = directoryEntryNames(directory);
 
         Invocation human = invoke("inspect", "--data-directory", directory.toString());
         Invocation json = invoke("inspect", "--data-directory", directory.toString(), "--json");
@@ -81,7 +82,7 @@ class ShipArtworkToolTest {
         assertArrayEquals(versionedBytes, Files.readAllBytes(versioned));
         assertEquals(legacyModified, Files.getLastModifiedTime(legacy));
         assertEquals(versionedModified, Files.getLastModifiedTime(versioned));
-        assertEquals(before, filenames());
+        assertEquals(before, directoryEntryNames(directory));
     }
 
     /** Legacy-only inspection reports a candidate without claiming to have migrated it. */
@@ -113,7 +114,8 @@ class ShipArtworkToolTest {
         assertArrayEquals(original, Files.readAllBytes(legacy));
         Path versioned = directory.resolve(ShipArtworkArchive.FILENAME);
         assertTrue(Files.exists(versioned));
-        assertTrue(filenames().stream().noneMatch(name -> name.endsWith(".tmp") || name.endsWith(".bak")));
+        assertTrue(directoryEntryNames(directory).stream()
+                .noneMatch(name -> name.endsWith(".tmp") || name.endsWith(".bak")));
         ShipArtworkArchive.State state = new ShipArtworkArchive(directory, Files::move).load();
         assertEquals(1, state.legacy().size());
         assertTrue(state.artwork().isEmpty());
@@ -126,14 +128,14 @@ class ShipArtworkToolTest {
         Path versioned = writeValidVersionedArchive();
         byte[] original = Files.readAllBytes(versioned);
         FileTime modified = Files.getLastModifiedTime(versioned);
-        Set<String> before = filenames();
+        List<String> before = directoryEntryNames(directory);
 
         Invocation result = invoke("verify", "--data-directory", directory.toString());
 
         assertEquals(0, result.exitCode());
         assertArrayEquals(original, Files.readAllBytes(versioned));
         assertEquals(modified, Files.getLastModifiedTime(versioned));
-        assertEquals(before, filenames());
+        assertEquals(before, directoryEntryNames(directory));
     }
 
     /** Invalid v2 bytes are reported as findings while the evidence stays in place. */
@@ -143,14 +145,14 @@ class ShipArtworkToolTest {
         Path versioned = directory.resolve(ShipArtworkArchive.FILENAME);
         byte[] malformed = {1, 2, 3, 4};
         Files.write(versioned, malformed);
-        Set<String> before = filenames();
+        List<String> before = directoryEntryNames(directory);
 
         Invocation result = invoke("verify", "--data-directory", directory.toString());
 
         assertEquals(3, result.exitCode());
         assertFalse(result.output().isBlank());
         assertArrayEquals(malformed, Files.readAllBytes(versioned));
-        assertEquals(before, filenames());
+        assertEquals(before, directoryEntryNames(directory));
     }
 
     /** A filesystem read failure is operational, distinct from malformed archive contents. */
@@ -236,7 +238,7 @@ class ShipArtworkToolTest {
         copyGameData();
         Path legacy = copyLegacy("recognizable.zip");
         byte[] original = Files.readAllBytes(legacy);
-        Set<String> before = filenames();
+        List<String> before = directoryEntryNames(directory);
 
         Invocation result = invokeWithFileMover(
                 (source, target, options) -> {
@@ -248,7 +250,7 @@ class ShipArtworkToolTest {
         assertTrue(result.output().contains("\"status\":\"operational-failure\""));
         assertArrayEquals(original, Files.readAllBytes(legacy));
         assertFalse(Files.exists(directory.resolve(ShipArtworkArchive.FILENAME)));
-        assertEquals(before, filenames());
+        assertEquals(before, directoryEntryNames(directory));
     }
 
     /** Cleanup without explicit confirmation refuses deletion in both output formats. */
@@ -464,47 +466,34 @@ class ShipArtworkToolTest {
 
     /** Runs the command's testable entry point while collecting both output streams. */
     private static Invocation invoke(String... arguments) {
-        return invokeWithProbe(null, arguments);
+        return capture((out, err) -> ShipArtworkTool.run(arguments, out, err));
     }
 
     /** Injects an attribute failure at the exact target check when requested by a test. */
     private static Invocation invokeWithProbe(ShipArtworkTool.DirectoryProbe probe, String... arguments) {
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        ByteArrayOutputStream error = new ByteArrayOutputStream();
-        try (PrintStream out = new PrintStream(output, true, java.nio.charset.StandardCharsets.UTF_8);
-             PrintStream err = new PrintStream(error, true, java.nio.charset.StandardCharsets.UTF_8)) {
-            int exitCode = probe == null ? ShipArtworkTool.run(arguments, out, err)
-                    : ShipArtworkTool.run(arguments, out, err, probe);
-            return new Invocation(exitCode, output.toString(java.nio.charset.StandardCharsets.UTF_8),
-                    error.toString(java.nio.charset.StandardCharsets.UTF_8));
-        }
+        return capture((out, err) -> ShipArtworkTool.run(arguments, out, err, probe));
     }
 
     /** Runs a command with a scripted online lifetime while keeping its CLI report intact. */
     private static Invocation invokeWithOpener(ShipArtworkTool.OnlineArtworkOpener opener, String... arguments) {
-        ByteArrayOutputStream output = new ByteArrayOutputStream();
-        ByteArrayOutputStream error = new ByteArrayOutputStream();
-        try (PrintStream out = new PrintStream(output, true, StandardCharsets.UTF_8);
-             PrintStream err = new PrintStream(error, true, StandardCharsets.UTF_8)) {
-            int exitCode = ShipArtworkTool.run(arguments, out, err,
-                    path -> Files.readAttributes(path, java.nio.file.attribute.BasicFileAttributes.class)
-                            .isDirectory(), opener);
-            return new Invocation(exitCode, output.toString(StandardCharsets.UTF_8),
-                    error.toString(StandardCharsets.UTF_8));
-        }
+        return capture((out, err) -> ShipArtworkTool.run(
+                arguments, out, err, ShipArtworkTool.DEFAULT_DIRECTORY_PROBE, opener));
     }
 
     /** Runs a command with a scripted archive move boundary while keeping its CLI report intact. */
     private static Invocation invokeWithFileMover(AtomicFileReplacement.FileMover fileMover, String... arguments) {
+        return capture((out, err) -> ShipArtworkTool.run(
+                arguments, out, err, ShipArtworkTool.DEFAULT_DIRECTORY_PROBE,
+                ShipArtworkTool.DEFAULT_ONLINE_OPENER, fileMover));
+    }
+
+    /** Captures stdout and stderr produced by one ShipArtworkTool.run invocation. */
+    private static Invocation capture(ToIntBiFunction<PrintStream, PrintStream> command) {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         ByteArrayOutputStream error = new ByteArrayOutputStream();
         try (PrintStream out = new PrintStream(output, true, StandardCharsets.UTF_8);
              PrintStream err = new PrintStream(error, true, StandardCharsets.UTF_8)) {
-            int exitCode = ShipArtworkTool.run(arguments, out, err,
-                    path -> Files.readAttributes(path, java.nio.file.attribute.BasicFileAttributes.class)
-                            .isDirectory(),
-                    (target, gameData) -> ShipArtwork.open(target, gameData, List.of()),
-                    fileMover);
+            int exitCode = command.applyAsInt(out, err);
             return new Invocation(exitCode, output.toString(StandardCharsets.UTF_8),
                     error.toString(StandardCharsets.UTF_8));
         }
@@ -598,13 +587,6 @@ class ShipArtworkToolTest {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         ImageIO.write(image, "png", output);
         return output.toByteArray();
-    }
-
-    /** Lists direct children so a read-only command cannot leave replacement or recovery files. */
-    private Set<String> filenames() throws IOException {
-        try (Stream<Path> children = Files.list(directory)) {
-            return children.map(path -> path.getFileName().toString()).collect(java.util.stream.Collectors.toSet());
-        }
     }
 
     /** Captured CLI result, including the exit category and both output streams. */

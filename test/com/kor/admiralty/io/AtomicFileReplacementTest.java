@@ -98,6 +98,15 @@ class AtomicFileReplacementTest {
     }
 
     /**
+     * Action executed while capturing log records from
+     * AtomicFileReplacement's logger.
+     */
+    @FunctionalInterface
+    private interface IoAction {
+        void run() throws IOException;
+    }
+
+    /**
      * Custom checked exception verifying generic checked-exception propagation
      * through ContentWriter without wrapping.
      */
@@ -105,6 +114,166 @@ class AtomicFileReplacementTest {
         private CustomWriterException(String message) {
             super(message);
         }
+    }
+
+    /**
+     * Runs {@code action} while capturing records logged to
+     * {@link AtomicFileReplacement}'s logger and detaching the handler afterward.
+     */
+    private static List<LogRecord> captureLogRecords(IoAction action) throws IOException {
+        List<LogRecord> records = new ArrayList<>();
+        Logger logger = Logger.getLogger(AtomicFileReplacement.class.getName());
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                records.add(record);
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        logger.addHandler(handler);
+        try {
+            action.run();
+        } finally {
+            logger.removeHandler(handler);
+        }
+        return records;
+    }
+
+    /**
+     * Verifies at least one captured log record was emitted at WARNING with a
+     * thrown cause of {@code expectedCause}.
+     */
+    private static void assertLoggedWarning(
+            List<LogRecord> records,
+            Class<? extends Throwable> expectedCause,
+            String message) {
+        assertTrue(
+                records.stream().anyMatch(record -> record.getLevel() == Level.WARNING
+                        && expectedCause.isInstance(record.getThrown())),
+                message);
+    }
+
+    /**
+     * Locates the sole sibling staging file created for {@code target} in its
+     * parent directory.
+     */
+    private static Path findSingleStagingFile(Path target) throws IOException {
+        Path parent = target.getParent();
+        String prefix = "." + target.getFileName() + "-";
+        List<String> matches = directoryEntryNames(parent).stream()
+                .filter(name -> name.startsWith(prefix) && name.endsWith(".tmp"))
+                .toList();
+        assertEquals(1, matches.size(), "Expected one sibling staging file for " + target.getFileName());
+        return parent.resolve(matches.getFirst());
+    }
+
+    /**
+     * Throws a scripted IOException, RuntimeException, or Error from a FileMover
+     * seam without wrapping.
+     */
+    private static void throwMoveFailure(Throwable failure) throws IOException {
+        switch (failure) {
+            case IOException io -> throw io;
+            case RuntimeException runtime -> throw runtime;
+            case Error error -> throw error;
+            default -> throw new IllegalArgumentException("Unsupported FileMover failure: " + failure);
+        }
+    }
+
+    /**
+     * Writes partial bytes, closes the staging stream so the path can be replaced
+     * on Windows, obstructs the sibling staging path with a non-empty directory,
+     * and throws {@code primary}, verifying the cleanup DirectoryNotEmptyException
+     * attaches as suppressed without masking {@code primary} or altering live bytes.
+     */
+    private <E extends Exception> void assertWriterStagingCleanupSuppressed(
+            String fileName,
+            Class<E> failureType,
+            E primary) throws IOException {
+        Path target = Files.writeString(tempDir.resolve(fileName), "original", StandardCharsets.UTF_8);
+        AtomicReference<Path> obstructedStaging = new AtomicReference<>();
+
+        E thrown = assertThrows(
+                failureType,
+                () -> AtomicFileReplacement.<E>replace(target, output -> {
+                    output.write("partial".getBytes(StandardCharsets.UTF_8));
+                    output.close();
+                    Path stagingFile = findSingleStagingFile(target);
+                    replaceWithNonEmptyDirectory(stagingFile);
+                    obstructedStaging.set(stagingFile);
+                    throw primary;
+                }));
+
+        assertSame(primary, thrown);
+        assertEquals(1, thrown.getSuppressed().length);
+        assertInstanceOf(DirectoryNotEmptyException.class, thrown.getSuppressed()[0]);
+        assertEquals("original", Files.readString(target, StandardCharsets.UTF_8));
+        assertTrue(Files.isDirectory(obstructedStaging.get()));
+    }
+
+    /**
+     * Obstructs the staging file during FileMover execution, throws
+     * {@code primary}, and verifies {@code primary} propagates unmasked with a
+     * suppressed DirectoryNotEmptyException while preserving the live file.
+     */
+    private <T extends Throwable> void assertMoveStagingCleanupSuppressed(
+            String fileName,
+            Class<T> failureType,
+            T primary) throws IOException {
+        Path target = Files.writeString(tempDir.resolve(fileName), "original", StandardCharsets.UTF_8);
+
+        T thrown = assertThrows(
+                failureType,
+                () -> AtomicFileReplacement.replace(
+                        target,
+                        output -> output.write("new".getBytes(StandardCharsets.UTF_8)),
+                        (source, destination, options) -> {
+                            replaceWithNonEmptyDirectory(source);
+                            throwMoveFailure(primary);
+                        }));
+
+        assertSame(primary, thrown);
+        assertEquals(1, thrown.getSuppressed().length);
+        assertInstanceOf(DirectoryNotEmptyException.class, thrown.getSuppressed()[0]);
+        assertEquals("original", Files.readString(target, StandardCharsets.UTF_8));
+    }
+
+    /**
+     * Triggers non-atomic fallback via {@code atomicTrigger}, corrupts the live
+     * target before throwing {@code moveFailure}, and verifies prior bytes are
+     * restored with all temporary and backup files removed.
+     */
+    private <T extends Throwable> void assertFallbackMoveFailureRestoresPriorBytes(
+            String fileName,
+            AtomicFileReplacement.FileMover atomicTrigger,
+            Class<T> failureType,
+            T moveFailure) throws IOException {
+        Path target = Files.writeString(tempDir.resolve(fileName), "known-good", StandardCharsets.UTF_8);
+
+        T thrown = assertThrows(
+                failureType,
+                () -> AtomicFileReplacement.replace(
+                        target,
+                        output -> output.write("replacement".getBytes(StandardCharsets.UTF_8)),
+                        (source, destination, options) -> {
+                            if (hasOption(options, StandardCopyOption.ATOMIC_MOVE)) {
+                                atomicTrigger.move(source, destination, options);
+                            }
+                            Files.writeString(destination, "corrupted-partial", StandardCharsets.UTF_8);
+                            throwMoveFailure(moveFailure);
+                        }));
+
+        assertSame(moveFailure, thrown);
+        assertEquals(0, thrown.getSuppressed().length);
+        assertEquals("known-good", Files.readString(target, StandardCharsets.UTF_8));
+        assertEquals(List.of(fileName), directoryEntryNames(tempDir));
     }
 
     /**
@@ -357,59 +526,39 @@ class AtomicFileReplacementTest {
     }
 
     /**
+     * Verifies staging cleanup IOException during mid-stream ContentWriter
+     * failures (IOException, custom checked E, and RuntimeException) attaches as
+     * a suppressed exception without masking the writer's primary exception or
+     * altering existing target bytes.
+     */
+    @Test
+    void writerStagingCleanupFailureAttachesAsSuppressedWithoutMaskingPrimaryException() throws IOException {
+        assertWriterStagingCleanupSuppressed(
+                "writer-suppress-io.dat", IOException.class, new IOException("mid-stream write failure"));
+        assertWriterStagingCleanupSuppressed(
+                "writer-suppress-checked.dat",
+                CustomWriterException.class,
+                new CustomWriterException("mid-stream checked failure"));
+        assertWriterStagingCleanupSuppressed(
+                "writer-suppress-runtime.dat",
+                IllegalStateException.class,
+                new IllegalStateException("mid-stream runtime failure"));
+    }
+
+    /**
      * Verifies staging cleanup IOException is attached as a suppressed exception
      * rather than masking a propagating IOException, RuntimeException, or Error.
      */
     @Test
     void stagingCleanupFailureAttachesAsSuppressedWithoutMaskingPrimaryThrowable() throws IOException {
-        Path ioTarget = Files.writeString(tempDir.resolve("suppress-io.dat"), "original", StandardCharsets.UTF_8);
-        IOException primaryIo = new IOException("primary move failure");
-        IOException thrownIo = assertThrows(
-                IOException.class,
-                () -> AtomicFileReplacement.replace(
-                        ioTarget,
-                        output -> output.write("new".getBytes(StandardCharsets.UTF_8)),
-                        (source, destination, options) -> {
-                            replaceWithNonEmptyDirectory(source);
-                            throw primaryIo;
-                        }));
-        assertSame(primaryIo, thrownIo);
-        assertEquals(1, thrownIo.getSuppressed().length);
-        assertInstanceOf(DirectoryNotEmptyException.class, thrownIo.getSuppressed()[0]);
-        assertEquals("original", Files.readString(ioTarget, StandardCharsets.UTF_8));
-
-        Path runtimeTarget = Files.writeString(
-                tempDir.resolve("suppress-runtime.dat"), "original", StandardCharsets.UTF_8);
-        RuntimeException primaryRuntime = new IllegalStateException("primary runtime failure");
-        RuntimeException thrownRuntime = assertThrows(
-                RuntimeException.class,
-                () -> AtomicFileReplacement.replace(
-                        runtimeTarget,
-                        output -> output.write("new".getBytes(StandardCharsets.UTF_8)),
-                        (source, destination, options) -> {
-                            replaceWithNonEmptyDirectory(source);
-                            throw primaryRuntime;
-                        }));
-        assertSame(primaryRuntime, thrownRuntime);
-        assertEquals(1, thrownRuntime.getSuppressed().length);
-        assertInstanceOf(DirectoryNotEmptyException.class, thrownRuntime.getSuppressed()[0]);
-        assertEquals("original", Files.readString(runtimeTarget, StandardCharsets.UTF_8));
-
-        Path errorTarget = Files.writeString(tempDir.resolve("suppress-error.dat"), "original", StandardCharsets.UTF_8);
-        AssertionError primaryError = new AssertionError("primary fatal error");
-        AssertionError thrownError = assertThrows(
-                AssertionError.class,
-                () -> AtomicFileReplacement.replace(
-                        errorTarget,
-                        output -> output.write("new".getBytes(StandardCharsets.UTF_8)),
-                        (source, destination, options) -> {
-                            replaceWithNonEmptyDirectory(source);
-                            throw primaryError;
-                        }));
-        assertSame(primaryError, thrownError);
-        assertEquals(1, thrownError.getSuppressed().length);
-        assertInstanceOf(DirectoryNotEmptyException.class, thrownError.getSuppressed()[0]);
-        assertEquals("original", Files.readString(errorTarget, StandardCharsets.UTF_8));
+        assertMoveStagingCleanupSuppressed(
+                "suppress-io.dat", IOException.class, new IOException("primary move failure"));
+        assertMoveStagingCleanupSuppressed(
+                "suppress-runtime.dat",
+                IllegalStateException.class,
+                new IllegalStateException("primary runtime failure"));
+        assertMoveStagingCleanupSuppressed(
+                "suppress-error.dat", AssertionError.class, new AssertionError("primary fatal error"));
     }
 
     /**
@@ -420,39 +569,19 @@ class AtomicFileReplacementTest {
     void postSuccessStagingCleanupFailureLogsWarningAndSucceeds() throws IOException {
         Path target = tempDir.resolve("warn-staging.dat");
         byte[] expected = "installed-bytes".getBytes(StandardCharsets.UTF_8);
-        List<LogRecord> records = new ArrayList<>();
-        Logger logger = Logger.getLogger(AtomicFileReplacement.class.getName());
-        Handler handler = new Handler() {
-            @Override
-            public void publish(LogRecord record) {
-                records.add(record);
-            }
 
-            @Override
-            public void flush() {
-            }
-
-            @Override
-            public void close() {
-            }
-        };
-        logger.addHandler(handler);
-        try {
-            AtomicFileReplacement.replace(
-                    target,
-                    output -> output.write(expected),
-                    (source, destination, options) -> {
-                        Files.write(destination, Files.readAllBytes(source));
-                        replaceWithNonEmptyDirectory(source);
-                    });
-        } finally {
-            logger.removeHandler(handler);
-        }
+        List<LogRecord> records = captureLogRecords(() -> AtomicFileReplacement.replace(
+                target,
+                output -> output.write(expected),
+                (source, destination, options) -> {
+                    Files.write(destination, Files.readAllBytes(source));
+                    replaceWithNonEmptyDirectory(source);
+                }));
 
         assertArrayEquals(expected, Files.readAllBytes(target));
-        assertTrue(
-                records.stream().anyMatch(record -> record.getLevel() == Level.WARNING
-                        && record.getThrown() instanceof DirectoryNotEmptyException),
+        assertLoggedWarning(
+                records,
+                DirectoryNotEmptyException.class,
                 "Expected a WARNING log carrying the staging cleanup IOException");
     }
 
@@ -646,27 +775,14 @@ class AtomicFileReplacementTest {
      */
     @Test
     void fallbackMoveIoExceptionRestoresPriorBytesAndCleansUp() throws IOException {
-        Path target = Files.writeString(tempDir.resolve("rollback-io.dat"), "known-good", StandardCharsets.UTF_8);
-        IOException moveFailure = new IOException("non-atomic move failed");
-
-        IOException thrown = assertThrows(
+        assertFallbackMoveFailureRestoresPriorBytes(
+                "rollback-io.dat",
+                (source, destination, options) -> {
+                    throw new AtomicMoveNotSupportedException(
+                            source.toString(), destination.toString(), "unsupported");
+                },
                 IOException.class,
-                () -> AtomicFileReplacement.replace(
-                        target,
-                        output -> output.write("replacement".getBytes(StandardCharsets.UTF_8)),
-                        (source, destination, options) -> {
-                            if (hasOption(options, StandardCopyOption.ATOMIC_MOVE)) {
-                                throw new AtomicMoveNotSupportedException(
-                                        source.toString(), destination.toString(), "unsupported");
-                            }
-                            Files.writeString(destination, "corrupted-partial", StandardCharsets.UTF_8);
-                            throw moveFailure;
-                        }));
-
-        assertSame(moveFailure, thrown);
-        assertEquals(0, thrown.getSuppressed().length);
-        assertEquals("known-good", Files.readString(target, StandardCharsets.UTF_8));
-        assertEquals(List.of("rollback-io.dat"), directoryEntryNames(tempDir));
+                new IOException("non-atomic move failed"));
     }
 
     /**
@@ -675,26 +791,13 @@ class AtomicFileReplacementTest {
      */
     @Test
     void fallbackMoveRuntimeExceptionRestoresPriorBytesAndCleansUp() throws IOException {
-        Path target = Files.writeString(tempDir.resolve("rollback-runtime.dat"), "known-good", StandardCharsets.UTF_8);
-        IllegalStateException moveFailure = new IllegalStateException("provider runtime failure");
-
-        IllegalStateException thrown = assertThrows(
+        assertFallbackMoveFailureRestoresPriorBytes(
+                "rollback-runtime.dat",
+                (source, destination, options) -> {
+                    throw new FileAlreadyExistsException(destination.toString());
+                },
                 IllegalStateException.class,
-                () -> AtomicFileReplacement.replace(
-                        target,
-                        output -> output.write("replacement".getBytes(StandardCharsets.UTF_8)),
-                        (source, destination, options) -> {
-                            if (hasOption(options, StandardCopyOption.ATOMIC_MOVE)) {
-                                throw new FileAlreadyExistsException(destination.toString());
-                            }
-                            Files.writeString(destination, "corrupted-partial", StandardCharsets.UTF_8);
-                            throw moveFailure;
-                        }));
-
-        assertSame(moveFailure, thrown);
-        assertEquals(0, thrown.getSuppressed().length);
-        assertEquals("known-good", Files.readString(target, StandardCharsets.UTF_8));
-        assertEquals(List.of("rollback-runtime.dat"), directoryEntryNames(tempDir));
+                new IllegalStateException("provider runtime failure"));
     }
 
     /**
@@ -703,27 +806,14 @@ class AtomicFileReplacementTest {
      */
     @Test
     void fallbackMoveErrorRestoresPriorBytesAndCleansUp() throws IOException {
-        Path target = Files.writeString(tempDir.resolve("rollback-error.dat"), "known-good", StandardCharsets.UTF_8);
-        AssertionError moveFailure = new AssertionError("provider fatal error");
-
-        AssertionError thrown = assertThrows(
+        assertFallbackMoveFailureRestoresPriorBytes(
+                "rollback-error.dat",
+                (source, destination, options) -> {
+                    throw new AtomicMoveNotSupportedException(
+                            source.toString(), destination.toString(), "unsupported");
+                },
                 AssertionError.class,
-                () -> AtomicFileReplacement.replace(
-                        target,
-                        output -> output.write("replacement".getBytes(StandardCharsets.UTF_8)),
-                        (source, destination, options) -> {
-                            if (hasOption(options, StandardCopyOption.ATOMIC_MOVE)) {
-                                throw new AtomicMoveNotSupportedException(
-                                        source.toString(), destination.toString(), "unsupported");
-                            }
-                            Files.writeString(destination, "corrupted-partial", StandardCharsets.UTF_8);
-                            throw moveFailure;
-                        }));
-
-        assertSame(moveFailure, thrown);
-        assertEquals(0, thrown.getSuppressed().length);
-        assertEquals("known-good", Files.readString(target, StandardCharsets.UTF_8));
-        assertEquals(List.of("rollback-error.dat"), directoryEntryNames(tempDir));
+                new AssertionError("provider fatal error"));
     }
 
     /**
@@ -772,48 +862,28 @@ class AtomicFileReplacementTest {
     void postSuccessBackupDeleteFailureLogsWarningAndSucceeds() throws IOException {
         Path target = Files.writeString(tempDir.resolve("warn-backup.dat"), "old-bytes", StandardCharsets.UTF_8);
         byte[] expected = "new-installed-bytes".getBytes(StandardCharsets.UTF_8);
-        List<LogRecord> records = new ArrayList<>();
-        Logger logger = Logger.getLogger(AtomicFileReplacement.class.getName());
-        Handler handler = new Handler() {
-            @Override
-            public void publish(LogRecord record) {
-                records.add(record);
-            }
 
-            @Override
-            public void flush() {
-            }
-
-            @Override
-            public void close() {
-            }
-        };
-        logger.addHandler(handler);
-        try {
-            AtomicFileReplacement.replace(
-                    target,
-                    output -> output.write(expected),
-                    (source, destination, options) -> {
-                        if (hasOption(options, StandardCopyOption.ATOMIC_MOVE)) {
-                            throw new AtomicMoveNotSupportedException(
-                                    source.toString(), destination.toString(), "unsupported");
-                        }
-                        List<String> backups = directoryEntryNames(tempDir).stream()
-                                .filter(name -> name.endsWith(".bak"))
-                                .toList();
-                        assertEquals(1, backups.size());
-                        replaceWithNonEmptyDirectory(tempDir.resolve(backups.getFirst()));
-                        Files.move(source, destination, options);
-                    });
-        } finally {
-            logger.removeHandler(handler);
-        }
+        List<LogRecord> records = captureLogRecords(() -> AtomicFileReplacement.replace(
+                target,
+                output -> output.write(expected),
+                (source, destination, options) -> {
+                    if (hasOption(options, StandardCopyOption.ATOMIC_MOVE)) {
+                        throw new AtomicMoveNotSupportedException(
+                                source.toString(), destination.toString(), "unsupported");
+                    }
+                    List<String> backups = directoryEntryNames(tempDir).stream()
+                            .filter(name -> name.endsWith(".bak"))
+                            .toList();
+                    assertEquals(1, backups.size());
+                    replaceWithNonEmptyDirectory(tempDir.resolve(backups.getFirst()));
+                    Files.move(source, destination, options);
+                }));
 
         assertArrayEquals(expected, Files.readAllBytes(target));
         assertFalse(directoryEntryNames(tempDir).stream().anyMatch(name -> name.endsWith(".tmp")));
-        assertTrue(
-                records.stream().anyMatch(record -> record.getLevel() == Level.WARNING
-                        && record.getThrown() instanceof DirectoryNotEmptyException),
+        assertLoggedWarning(
+                records,
+                DirectoryNotEmptyException.class,
                 "Expected a WARNING log carrying the backup cleanup IOException");
     }
 

@@ -9,12 +9,15 @@ import com.kor.admiralty.io.GameData;
 
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 /** Opens real Ship Artwork for presentation tests without a remote transport. */
 public final class ShipArtworkTestFixture {
@@ -105,5 +108,19 @@ public final class ShipArtworkTestFixture {
         return new ShipArtwork(directory, gameData, List.of(),
                 name -> ShipArtworkTestFixture.class.getResourceAsStream(
                         "/com/kor/admiralty/ui/resources/" + name), acquisition);
+    }
+
+    /**
+     * Lists direct child entry names in sorted order so artwork tests can verify
+     * no sibling temporary or backup files remain.
+     *
+     * @param directory directory to inspect
+     * @return sorted direct child filenames
+     * @throws IOException if the directory cannot be listed
+     */
+    static List<String> directoryEntryNames(Path directory) throws IOException {
+        try (Stream<Path> entries = Files.list(directory)) {
+            return entries.map(path -> path.getFileName().toString()).sorted().toList();
+        }
     }
 }

@@ -40,9 +40,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Stream;
 import java.util.zip.ZipFile;
 
+import static com.kor.admiralty.ui.artwork.ShipArtworkTestFixture.directoryEntryNames;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -192,9 +192,9 @@ class ShipArtworkPersistenceTest {
 
     /** A direct installation failure leaves the previously installed archive reusable and cleans up staging. */
     @Test
-    void replacementWriteFailurePreservesPreviousArchive() throws Exception {
+    void replacementInstallFailurePreservesPreviousArchive() throws Exception {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
-        Ship ship = ship("Write Failure Cruiser");
+        Ship ship = ship("Replacement Install Failure Cruiser");
         persist(ship, now, Color.MAGENTA);
         byte[] previous = Files.readAllBytes(directory.resolve("ship-artwork-v2.zip"));
 
@@ -288,13 +288,6 @@ class ShipArtworkPersistenceTest {
         assertEquals(1, backups.size(), "Intact sibling backup must remain as recovery evidence");
         assertTrue(backups.getFirst().startsWith(".ship-artwork-v2.zip-"));
         assertArrayEquals(previous, Files.readAllBytes(directory.resolve(backups.getFirst())));
-    }
-
-    /** Lists direct child entry names sorted so tests can verify no sibling temp or backup files remain. */
-    private static List<String> directoryEntryNames(Path dir) throws IOException {
-        try (Stream<Path> entries = Files.list(dir)) {
-            return entries.map(path -> path.getFileName().toString()).sorted().toList();
-        }
     }
 
     /** Opens one lifetime with deterministic acquisition and time. */

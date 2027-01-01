@@ -33,6 +33,10 @@ public final class ShipArtworkTool {
     private static final int INVALID_ARGUMENTS = 2;
     private static final int FINDINGS = 3;
     private static final int OPERATIONAL_FAILURE = 4;
+    static final DirectoryProbe DEFAULT_DIRECTORY_PROBE =
+            path -> Files.readAttributes(path, BasicFileAttributes.class).isDirectory();
+    static final OnlineArtworkOpener DEFAULT_ONLINE_OPENER =
+            (directory, gameData) -> ShipArtwork.open(directory, gameData, List.of());
 
     private ShipArtworkTool() { }
 
@@ -49,8 +53,7 @@ public final class ShipArtworkTool {
      * Invalid arguments return 2, findings return 3, and operational failures return 4.
      */
     static int run(String[] args, PrintStream out, PrintStream err) {
-        return run(args, out, err,
-                path -> Files.readAttributes(path, BasicFileAttributes.class).isDirectory());
+        return run(args, out, err, DEFAULT_DIRECTORY_PROBE);
     }
 
     /**
@@ -58,8 +61,7 @@ public final class ShipArtworkTool {
      * @return the command's exit category without exiting the JVM
      */
     static int run(String[] args, PrintStream out, PrintStream err, DirectoryProbe directoryProbe) {
-        return run(args, out, err, directoryProbe,
-                (directory, gameData) -> ShipArtwork.open(directory, gameData, List.of()));
+        return run(args, out, err, directoryProbe, DEFAULT_ONLINE_OPENER);
     }
 
     /**

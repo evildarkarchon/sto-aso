@@ -690,15 +690,23 @@ class AdmiralsStoreTest {
     }
 
     /**
+     * Verifies constructing AdmiralsStore with a null FileMover fails fast with
+     * NullPointerException.
+     */
+    @Test
+    void constructorRejectsNullFileMover() {
+        assertThrows(NullPointerException.class, () -> new AdmiralsStore((AtomicFileReplacement.FileMover) null));
+    }
+
+    /**
      * Verifies saving to a missing directory fails fast without creating the
-     * directory tree and rejects a null FileMover upfront.
+     * directory tree.
      *
      * @throws IOException            if directory entries cannot be inspected
      * @throws AdmiralsStoreException if the store cannot be initialized
      */
     @Test
     void saveFailsFastOnMissingDirectoryWithoutCreatingIt() throws IOException, AdmiralsStoreException {
-        assertThrows(NullPointerException.class, () -> new AdmiralsStore((AtomicFileReplacement.FileMover) null));
         AdmiralsStore store = new AdmiralsStore();
         Admirals admirals = new Admirals(GameData.builder().build());
         Path missingDirectory = tempDir.resolve("missing-admirals-dir");
