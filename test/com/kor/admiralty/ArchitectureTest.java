@@ -568,10 +568,10 @@ class ArchitectureTest {
         boolean foundSessionParam = sessionRefreshParam.find();
         String sessionParam = foundSessionParam ? sessionRefreshParam.group(1) : "";
 
-        var sessionSupplierParam = Pattern.compile(
-                "\\bvoid\\s+scheduleGameDataRefresh\\s*\\(\\s*Supplier\\s*<\\s*GameDataRefreshOutcome\\s*>\\s+(\\w+)\\s*\\)")
-                .matcher(sessionCode);
-        boolean foundSupplierParam = sessionSupplierParam.find();
+        boolean foundSupplierOverload = Pattern.compile(
+                        "\\bvoid\\s+scheduleGameDataRefresh\\s*\\(\\s*Supplier\\s*<\\s*GameDataRefreshOutcome\\s*>\\s+\\w+\\s*\\)")
+                .matcher(sessionCode)
+                .find();
 
         List<java.lang.reflect.Method> scheduleOverloads = Arrays.stream(AppSession.class.getDeclaredMethods())
                 .filter(method -> !method.isSynthetic() && "scheduleGameDataRefresh".equals(method.getName()))
@@ -579,11 +579,6 @@ class ArchitectureTest {
         Set<List<Class<?>>> scheduleParameterLists = scheduleOverloads.stream()
                 .map(method -> List.of(method.getParameterTypes()))
                 .collect(Collectors.toSet());
-        List<String> declaredPublicSessionMethods = Arrays.stream(AppSession.class.getDeclaredMethods())
-                .filter(method -> !method.isSynthetic() && Modifier.isPublic(method.getModifiers()))
-                .map(java.lang.reflect.Method::getName)
-                .sorted()
-                .toList();
 
         assertAll(
                 () -> assertTrue(
@@ -610,7 +605,7 @@ class ArchitectureTest {
                         "AppBootstrap must pass the exact consulted GameDataRefresh to refreshScheduler"),
                 () -> assertTrue(foundSessionParam,
                         "AppSession must declare scheduleGameDataRefresh(GameDataRefresh)"),
-                () -> assertTrue(foundSupplierParam,
+                () -> assertTrue(foundSupplierOverload,
                         "AppSession must declare scheduleGameDataRefresh(Supplier<GameDataRefreshOutcome>)"),
                 () -> assertTrue(
                         foundSessionParam && Pattern.compile(
@@ -647,10 +642,6 @@ class ArchitectureTest {
                                     && !Modifier.isPrivate(modifiers);
                         }),
                         "Both AppSession.scheduleGameDataRefresh overloads must remain package-private"),
-                () -> assertEquals(
-                        List.of("admirals", "close", "dataDirectory", "gameData", "saveAndClose", "shipArtwork"),
-                        declaredPublicSessionMethods,
-                        "AppSession public method surface must remain unchanged"),
                 () -> assertNoImport(sessionSource, "com.kor.admiralty.ui.workers"),
                 () -> assertNoImport(sessionSource, "javax.swing"),
                 () -> assertNoImport(sessionSource, "java.awt"),
@@ -696,8 +687,9 @@ class ArchitectureTest {
     }
 
     /**
-     * Keeps AppSession final, constructed only inside its owning package, and
-     * free of public static mutable state.
+     * Keeps AppSession final, constructed only inside its owning package,
+     * limited to its supported public method surface, and free of public static
+     * mutable state.
      */
     @Test
     void appSessionRemainsFinalWithoutPublicConstructorsOrPublicStaticMutableFields() {
@@ -705,6 +697,11 @@ class ArchitectureTest {
         List<String> publicConstructors = Arrays.stream(session.getDeclaredConstructors())
                 .filter(constructor -> Modifier.isPublic(constructor.getModifiers()))
                 .map(constructor -> constructor.toGenericString())
+                .sorted()
+                .toList();
+        List<String> declaredPublicSessionMethods = Arrays.stream(session.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic() && Modifier.isPublic(method.getModifiers()))
+                .map(java.lang.reflect.Method::getName)
                 .sorted()
                 .toList();
         List<String> publicStaticMutableFields = Arrays.stream(session.getDeclaredFields())
@@ -728,6 +725,10 @@ class ArchitectureTest {
                         "AppSession must remain final"),
                 () -> assertEquals(List.of(), publicConstructors,
                         "AppSession must not expose public constructors"),
+                () -> assertEquals(
+                        List.of("admirals", "close", "dataDirectory", "gameData", "saveAndClose", "shipArtwork"),
+                        declaredPublicSessionMethods,
+                        "AppSession public method surface must remain unchanged"),
                 () -> assertEquals(List.of(), publicStaticMutableFields,
                         "AppSession must not expose public static mutable fields"),
                 () -> assertEquals(List.of(), mutableStaticFields,

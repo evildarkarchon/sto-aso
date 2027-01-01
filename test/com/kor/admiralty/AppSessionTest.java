@@ -49,6 +49,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -210,13 +212,9 @@ class AppSessionTest {
     @Test
     void repeatedSaveAndCloseAndTrailingCloseAreNoOps() throws Exception {
         Path dataDirectory = prepareGameDataDirectory("save-idempotent");
-        GameData gameData = GameData.load(dataDirectory);
-        AdmiralsStore store = new AdmiralsStore();
-        Admirals admirals = new Admirals(gameData);
-        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
         RecordingExecutorService executor = new RecordingExecutorService(null);
 
-        AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork, () -> executor);
+        AppSession session = openSession(dataDirectory, () -> executor);
         session.scheduleGameDataRefresh(new GameDataRefresh(dataDirectory));
 
         session.saveAndClose();
@@ -374,13 +372,9 @@ class AppSessionTest {
     @Test
     void refreshExecutorIsLazyAndClosedSessionRejectsScheduling() throws Exception {
         Path dataDirectory = prepareGameDataDirectory("lazy-executor");
-        GameData gameData = GameData.load(dataDirectory);
-        AdmiralsStore store = new AdmiralsStore();
-        Admirals admirals = new Admirals(gameData);
-        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
         AtomicInteger factoryCalls = new AtomicInteger();
 
-        AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork, () -> {
+        AppSession session = openSession(dataDirectory, () -> {
             factoryCalls.incrementAndGet();
             return new RecordingExecutorService(null);
         });
@@ -403,14 +397,9 @@ class AppSessionTest {
      */
     @Test
     void scheduleGameDataRefreshRejectsNullBeforeClosedStateCheck() throws Exception {
-        Path dataDirectory = prepareGameDataDirectory("null-validation");
-        GameData gameData = GameData.load(dataDirectory);
-        AdmiralsStore store = new AdmiralsStore();
-        Admirals admirals = new Admirals(gameData);
-        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
         AtomicInteger factoryCalls = new AtomicInteger();
 
-        AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork, () -> {
+        AppSession session = openSession("null-validation", () -> {
             factoryCalls.incrementAndGet();
             return new RecordingExecutorService(null);
         });
@@ -449,13 +438,9 @@ class AppSessionTest {
     @Test
     void schedulingDispatchesViaExecuteAndCloseShutsDownExecutor() throws Exception {
         Path dataDirectory = prepareGameDataDirectory("execute-dispatch");
-        GameData gameData = GameData.load(dataDirectory);
-        AdmiralsStore store = new AdmiralsStore();
-        Admirals admirals = new Admirals(gameData);
-        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
         RecordingExecutorService executor = new RecordingExecutorService(null);
 
-        AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork, () -> executor);
+        AppSession session = openSession(dataDirectory, () -> executor);
         session.scheduleGameDataRefresh(new GameDataRefresh(dataDirectory));
 
         assertAll(
@@ -478,12 +463,6 @@ class AppSessionTest {
      */
     @Test
     void defaultRefreshExecutorIsDaemonInterruptsInFlightAndDropsQueuedRefreshOnClose() throws Exception {
-        Path dataDirectory = prepareGameDataDirectory("daemon-shutdown");
-        GameData gameData = GameData.load(dataDirectory);
-        AdmiralsStore store = new AdmiralsStore();
-        Admirals admirals = new Admirals(gameData);
-        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
-
         ExecutorService realDaemonExecutor = AppSession.createRefreshExecutor();
         CountDownLatch blockerStarted = new CountDownLatch(1);
         CountDownLatch blockerInterrupted = new CountDownLatch(1);
@@ -508,9 +487,14 @@ class AppSessionTest {
         });
         assertTrue(blockerStarted.await(5, TimeUnit.SECONDS));
 
-        ExecutorService spyingDelegate = new DelegatingExecutorService(realDaemonExecutor, queuedTask::set);
+        ExecutorService spyingDelegate = new DelegatingExecutorService(
+                realDaemonExecutor,
+                (delegate, command) -> {
+                    queuedTask.set(command);
+                    delegate.execute(command);
+                });
 
-        AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork, () -> spyingDelegate);
+        AppSession session = openSession("daemon-shutdown", () -> spyingDelegate);
         session.scheduleGameDataRefresh(() -> {
             queuedRefreshInvoked.set(true);
             return null;
@@ -692,35 +676,15 @@ class AppSessionTest {
      */
     @Test
     void runtimeExceptionDuringRefreshLogsSevereWithoutPropagating() throws Exception {
-        Path dataDirectory = prepareGameDataDirectory("runtime-failure");
-        GameData gameData = GameData.load(dataDirectory);
-        AdmiralsStore store = new AdmiralsStore();
-        Admirals admirals = new Admirals(gameData);
-        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
-        RecordingExecutorService executor = new RecordingExecutorService(null);
         IllegalArgumentException programmingFailure = new IllegalArgumentException("broken invariant");
-        AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork, () -> executor);
 
-        RecordingHandler handler = new RecordingHandler(1);
-        SESSION_LOGGER.addHandler(handler);
-        try {
-            session.scheduleGameDataRefresh(() -> {
-                throw programmingFailure;
-            });
-            Runnable dispatched = executor.executedTasks.getFirst();
-
-            assertDoesNotThrow(dispatched::run);
-            assertTrue(handler.await());
-        } finally {
-            session.close();
-            SESSION_LOGGER.removeHandler(handler);
-        }
-
-        LogRecord record = handler.records().getFirst();
-        assertAll(
-                () -> assertEquals(Level.SEVERE, record.getLevel()),
-                () -> assertEquals("GameData Refresh execution failure.", record.getMessage()),
-                () -> assertSame(programmingFailure, record.getThrown()));
+        assertSevereRefreshFailure(
+                "runtime-failure",
+                () -> {
+                    throw programmingFailure;
+                },
+                dispatched -> assertDoesNotThrow(dispatched::run),
+                cause -> assertSame(programmingFailure, cause));
     }
 
     /**
@@ -731,32 +695,11 @@ class AppSessionTest {
      */
     @Test
     void nullOutcomeDuringRefreshLogsSevereWithoutPropagating() throws Exception {
-        Path dataDirectory = prepareGameDataDirectory("null-outcome");
-        GameData gameData = GameData.load(dataDirectory);
-        AdmiralsStore store = new AdmiralsStore();
-        Admirals admirals = new Admirals(gameData);
-        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
-        RecordingExecutorService executor = new RecordingExecutorService(null);
-        AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork, () -> executor);
-
-        RecordingHandler handler = new RecordingHandler(1);
-        SESSION_LOGGER.addHandler(handler);
-        try {
-            session.scheduleGameDataRefresh(() -> null);
-            Runnable dispatched = executor.executedTasks.getFirst();
-
-            assertDoesNotThrow(dispatched::run);
-            assertTrue(handler.await());
-        } finally {
-            session.close();
-            SESSION_LOGGER.removeHandler(handler);
-        }
-
-        LogRecord record = handler.records().getFirst();
-        assertAll(
-                () -> assertEquals(Level.SEVERE, record.getLevel()),
-                () -> assertEquals("GameData Refresh execution failure.", record.getMessage()),
-                () -> assertInstanceOf(NullPointerException.class, record.getThrown()));
+        assertSevereRefreshFailure(
+                "null-outcome",
+                () -> null,
+                dispatched -> assertDoesNotThrow(dispatched::run),
+                cause -> assertInstanceOf(NullPointerException.class, cause));
     }
 
     /**
@@ -767,36 +710,15 @@ class AppSessionTest {
      */
     @Test
     void errorDuringRefreshLogsSevereAndRethrows() throws Exception {
-        Path dataDirectory = prepareGameDataDirectory("fatal-error");
-        GameData gameData = GameData.load(dataDirectory);
-        AdmiralsStore store = new AdmiralsStore();
-        Admirals admirals = new Admirals(gameData);
-        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
-        RecordingExecutorService executor = new RecordingExecutorService(null);
         Error fatalError = new Error("fatal refresh error");
-        AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork, () -> executor);
 
-        RecordingHandler handler = new RecordingHandler(1);
-        SESSION_LOGGER.addHandler(handler);
-        try {
-            session.scheduleGameDataRefresh(() -> {
-                throw fatalError;
-            });
-            Runnable dispatched = executor.executedTasks.getFirst();
-
-            Error thrown = assertThrows(Error.class, dispatched::run);
-            assertSame(fatalError, thrown);
-            assertTrue(handler.await());
-        } finally {
-            session.close();
-            SESSION_LOGGER.removeHandler(handler);
-        }
-
-        LogRecord record = handler.records().getFirst();
-        assertAll(
-                () -> assertEquals(Level.SEVERE, record.getLevel()),
-                () -> assertEquals("GameData Refresh execution failure.", record.getMessage()),
-                () -> assertSame(fatalError, record.getThrown()));
+        assertSevereRefreshFailure(
+                "fatal-error",
+                () -> {
+                    throw fatalError;
+                },
+                dispatched -> assertSame(fatalError, assertThrows(Error.class, dispatched::run)),
+                cause -> assertSame(fatalError, cause));
     }
 
     /**
@@ -822,17 +744,12 @@ class AppSessionTest {
     @Test
     void interruptedInFlightGameDataRefreshLogsFailureWithoutEdtWait() throws Exception {
         Path dataDirectory = prepareGameDataDirectory("inflight-interrupt");
-        GameData gameData = GameData.load(dataDirectory);
-        AdmiralsStore store = new AdmiralsStore();
-        Admirals admirals = new Admirals(gameData);
-        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
         ExecutorService realDaemonExecutor = AppSession.createRefreshExecutor();
         CountDownLatch taskInFlight = new CountDownLatch(1);
         CountDownLatch waitForClose = new CountDownLatch(1);
         AtomicBoolean interruptedByClose = new AtomicBoolean(false);
         ExecutorService interruptingDelegate = new DelegatingExecutorService(
                 realDaemonExecutor,
-                command -> { },
                 (delegate, command) -> delegate.execute(() -> {
                     taskInFlight.countDown();
                     try {
@@ -844,8 +761,7 @@ class AppSessionTest {
                     }
                 }));
 
-        AppSession session = new AppSession(
-                dataDirectory, gameData, admirals, store, artwork, () -> interruptingDelegate);
+        AppSession session = openSession(dataDirectory, () -> interruptingDelegate);
         RecordingHandler handler = new RecordingHandler(1);
         SESSION_LOGGER.addHandler(handler);
         try {
@@ -884,12 +800,7 @@ class AppSessionTest {
      * @throws Exception if fixture setup, save, or synchronization fails
      */
     private void assertPostCloseRefreshLogsOutcome(String directoryName, boolean saveOnClose) throws Exception {
-        Path dataDirectory = prepareGameDataDirectory(directoryName);
-        GameData gameData = GameData.load(dataDirectory);
-        AdmiralsStore store = new AdmiralsStore();
-        Admirals admirals = new Admirals(gameData);
-        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
-        AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork);
+        AppSession session = openSession(directoryName);
 
         CountDownLatch refreshInFlight = new CountDownLatch(1);
         CountDownLatch sessionClosed = new CountDownLatch(1);
@@ -903,6 +814,8 @@ class AppSessionTest {
         try {
             session.scheduleGameDataRefresh(() -> {
                 refreshInFlight.countDown();
+                // Simulate an uninterruptible post-interrupt commit phase during shutdownNow()
+                // so the refresh completes after close()/saveAndClose() while preserving interrupt status.
                 boolean interrupted = false;
                 long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
                 while (true) {
@@ -969,6 +882,44 @@ class AppSessionTest {
     }
 
     /**
+     * Schedules one failing refresh on a recording executor, runs the caller's
+     * dispatch assertion against the captured runnable, and verifies the single
+     * {@link Level#SEVERE} log record and its attached cause.
+     *
+     * @param directoryName     temporary fixture directory name
+     * @param refreshOperation  refresh operation expected to fail
+     * @param dispatchAssertion assertion exercising the dispatched {@link Runnable}
+     * @param causeAssertion    assertion verifying the cause attached to the log record
+     * @throws Exception if fixture setup or log capture unexpectedly fails
+     */
+    private void assertSevereRefreshFailure(
+            String directoryName,
+            Supplier<GameDataRefreshOutcome> refreshOperation,
+            Consumer<Runnable> dispatchAssertion,
+            Consumer<Throwable> causeAssertion) throws Exception {
+        RecordingExecutorService executor = new RecordingExecutorService(null);
+        AppSession session = openSession(directoryName, () -> executor);
+
+        RecordingHandler handler = new RecordingHandler(1);
+        SESSION_LOGGER.addHandler(handler);
+        try {
+            session.scheduleGameDataRefresh(refreshOperation);
+            Runnable dispatched = executor.executedTasks.getFirst();
+            dispatchAssertion.accept(dispatched);
+            assertTrue(handler.await());
+        } finally {
+            session.close();
+            SESSION_LOGGER.removeHandler(handler);
+        }
+
+        LogRecord record = handler.records().getFirst();
+        assertAll(
+                () -> assertEquals(Level.SEVERE, record.getLevel()),
+                () -> assertEquals("GameData Refresh execution failure.", record.getMessage()),
+                () -> causeAssertion.accept(record.getThrown()));
+    }
+
+    /**
      * Schedules one refresh supplier through AppSession's default daemon executor
      * and captures the expected number of log records published to AppSession's
      * logger.
@@ -983,12 +934,7 @@ class AppSessionTest {
             String directoryName,
             Supplier<GameDataRefreshOutcome> refreshOperation,
             int expectedRecords) throws Exception {
-        Path dataDirectory = prepareGameDataDirectory(directoryName);
-        GameData gameData = GameData.load(dataDirectory);
-        AdmiralsStore store = new AdmiralsStore();
-        Admirals admirals = new Admirals(gameData);
-        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
-        AppSession session = new AppSession(dataDirectory, gameData, admirals, store, artwork);
+        AppSession session = openSession(directoryName);
 
         RecordingHandler handler = new RecordingHandler(expectedRecords);
         SESSION_LOGGER.addHandler(handler);
@@ -1000,6 +946,62 @@ class AppSessionTest {
             session.close();
             SESSION_LOGGER.removeHandler(handler);
         }
+    }
+
+    /**
+     * Opens a session backed by a fresh GameData fixture directory and
+     * AppSession's default daemon refresh executor.
+     *
+     * @param directoryName temporary fixture directory name
+     * @return opened session
+     * @throws Exception if fixture setup fails
+     */
+    private AppSession openSession(String directoryName) throws Exception {
+        Path dataDirectory = prepareGameDataDirectory(directoryName);
+        GameData gameData = GameData.load(dataDirectory);
+        return new AppSession(
+                dataDirectory,
+                gameData,
+                new Admirals(gameData),
+                new AdmiralsStore(),
+                ShipArtwork.open(dataDirectory, gameData, List.of()));
+    }
+
+    /**
+     * Opens a session backed by a fresh GameData fixture directory and a custom
+     * refresh executor factory.
+     *
+     * @param directoryName          temporary fixture directory name
+     * @param refreshExecutorFactory factory lazily supplying the refresh executor
+     * @return opened session
+     * @throws Exception if fixture setup fails
+     */
+    private AppSession openSession(
+            String directoryName,
+            Supplier<ExecutorService> refreshExecutorFactory) throws Exception {
+        return openSession(prepareGameDataDirectory(directoryName), refreshExecutorFactory);
+    }
+
+    /**
+     * Opens a session backed by an existing GameData fixture directory and a
+     * custom refresh executor factory.
+     *
+     * @param dataDirectory          populated fixture directory
+     * @param refreshExecutorFactory factory lazily supplying the refresh executor
+     * @return opened session
+     * @throws Exception if fixture setup fails
+     */
+    private static AppSession openSession(
+            Path dataDirectory,
+            Supplier<ExecutorService> refreshExecutorFactory) throws Exception {
+        GameData gameData = GameData.load(dataDirectory);
+        return new AppSession(
+                dataDirectory,
+                gameData,
+                new Admirals(gameData),
+                new AdmiralsStore(),
+                ShipArtwork.open(dataDirectory, gameData, List.of()),
+                refreshExecutorFactory);
     }
 
     /**
@@ -1087,27 +1089,17 @@ class AppSessionTest {
     private static final class DelegatingExecutorService extends AbstractExecutorService {
 
         private final ExecutorService delegate;
-        private final java.util.function.Consumer<Runnable> onExecute;
-        private final java.util.function.BiConsumer<ExecutorService, Runnable> dispatcher;
+        private final BiConsumer<ExecutorService, Runnable> dispatcher;
 
         private DelegatingExecutorService(
                 ExecutorService delegate,
-                java.util.function.Consumer<Runnable> onExecute) {
-            this(delegate, onExecute, ExecutorService::execute);
-        }
-
-        private DelegatingExecutorService(
-                ExecutorService delegate,
-                java.util.function.Consumer<Runnable> onExecute,
-                java.util.function.BiConsumer<ExecutorService, Runnable> dispatcher) {
+                BiConsumer<ExecutorService, Runnable> dispatcher) {
             this.delegate = delegate;
-            this.onExecute = onExecute;
             this.dispatcher = dispatcher;
         }
 
         @Override
         public void execute(Runnable command) {
-            onExecute.accept(command);
             dispatcher.accept(delegate, command);
         }
 
