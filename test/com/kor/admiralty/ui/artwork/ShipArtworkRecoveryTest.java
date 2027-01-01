@@ -11,6 +11,7 @@ import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
 import com.kor.admiralty.enums.ShipFaction;
 import com.kor.admiralty.enums.Tier;
+import com.kor.admiralty.io.AtomicFileReplacement;
 import com.kor.admiralty.io.GameData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -35,6 +36,7 @@ import java.util.Map;
 import java.security.MessageDigest;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -67,6 +69,7 @@ class ShipArtworkRecoveryTest {
         }
         assertRecoveryBytes(corrupt);
         assertArrayEquals(legacy, Files.readAllBytes(directory.resolve("icons.zip")));
+        assertTrue(directoryEntryNames().stream().noneMatch(name -> name.endsWith(".tmp") || name.endsWith(".bak")));
         try (ShipArtwork reopened = open(callback -> fail("Rebuilt artwork must remain fresh"), Files::move)) {
             assertEquals(Color.MAGENTA.getRGB(), pixel(reopened.forShip(ship, ShipArtwork.Presentation.SPECIFIC)));
         }
@@ -81,9 +84,9 @@ class ShipArtworkRecoveryTest {
         byte[] legacy = {5, 6, 7};
         Files.write(directory.resolve("icons.zip"), legacy);
         IOException denied = new IOException("scripted quarantine denial");
-        ShipArtworkArchive.FileMover mover = (source, target, options) -> {
+        AtomicFileReplacement.FileMover mover = (source, target, options) -> {
             if (source.equals(archive)) throw denied;
-            return Files.move(source, target, options);
+            Files.move(source, target, options);
         };
         List<java.util.logging.LogRecord> diagnostics = new ArrayList<>();
         var logger = java.util.logging.Logger.getLogger(ShipArtwork.class.getName());
@@ -104,7 +107,7 @@ class ShipArtworkRecoveryTest {
                     SwingUtilities.invokeAndWait(() -> assertEquals(Color.MAGENTA.getRGB(), pixel(specific)));
                 }
                 assertArrayEquals(corrupt, Files.readAllBytes(archive));
-                assertFalse(Files.exists(directory.resolve("ship-artwork-v2.zip.new")));
+                assertEquals(List.of("icons.zip", "ship-artwork-v2.zip"), directoryEntryNames());
                 assertArrayEquals(legacy, Files.readAllBytes(directory.resolve("icons.zip")));
             }
             assertEquals(2, diagnostics.stream().filter(record -> record.getThrown() == denied).count());
@@ -228,10 +231,17 @@ class ShipArtworkRecoveryTest {
     }
 
     /** Opens production behavior with deterministic acquisition and a narrow filesystem fault seam. */
-    private ShipArtwork open(Consumer<Consumer<BufferedImage>> acquisition, ShipArtworkArchive.FileMover mover) {
+    private ShipArtwork open(Consumer<Consumer<BufferedImage>> acquisition, AtomicFileReplacement.FileMover mover) {
         return new ShipArtwork(directory, GameData.builder().ships(List.of(ship)).build(), List.of(),
                 name -> getClass().getResourceAsStream("/com/kor/admiralty/ui/resources/" + name),
                 (name, completed) -> acquisition.accept(completed), () -> now, mover);
+    }
+
+    /** Lists direct children sorted so tests can assert no sibling temp or backup files remain. */
+    private List<String> directoryEntryNames() throws IOException {
+        try (Stream<Path> entries = Files.list(directory)) {
+            return entries.map(path -> path.getFileName().toString()).sorted().toList();
+        }
     }
 
     /** Confirms the sole recovery file retains the exact unreadable archive. */

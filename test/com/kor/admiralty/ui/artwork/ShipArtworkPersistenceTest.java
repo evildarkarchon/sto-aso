@@ -11,6 +11,7 @@ import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
 import com.kor.admiralty.enums.ShipFaction;
 import com.kor.admiralty.enums.Tier;
+import com.kor.admiralty.io.AtomicFileReplacement;
 import com.kor.admiralty.io.GameData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -39,6 +40,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import java.util.zip.ZipFile;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -68,6 +70,7 @@ class ShipArtworkPersistenceTest {
 
         assertArrayEquals(legacyBytes, Files.readAllBytes(legacy));
         assertTrue(Files.exists(directory.resolve("ship-artwork-v2.zip")));
+        assertEquals(List.of("icons.zip", "ship-artwork-v2.zip"), directoryEntryNames(directory));
 
         Ship reopenedShip = ship("Persisted Cruiser");
         List<String> reopenedRequests = new ArrayList<>();
@@ -144,12 +147,12 @@ class ShipArtworkPersistenceTest {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
         Ship ship = ship("Fallback Cruiser");
         List<List<CopyOption>> attempts = new ArrayList<>();
-        ShipArtworkArchive.FileMover mover = (source, target, options) -> {
+        AtomicFileReplacement.FileMover mover = (source, target, options) -> {
             attempts.add(List.of(options));
             if (Arrays.asList(options).contains(StandardCopyOption.ATOMIC_MOVE)) {
                 throw new AtomicMoveNotSupportedException(source.toString(), target.toString(), "scripted provider");
             }
-            return Files.move(source, target, options);
+            Files.move(source, target, options);
         };
         GameData data = GameData.builder().ships(List.of(ship)).build();
         try (ShipArtwork artwork = new ShipArtwork(directory, data, List.of(),
@@ -161,6 +164,7 @@ class ShipArtworkPersistenceTest {
         assertEquals(2, attempts.size());
         assertTrue(attempts.getFirst().contains(StandardCopyOption.ATOMIC_MOVE));
         assertEquals(List.of(StandardCopyOption.REPLACE_EXISTING), attempts.getLast());
+        assertEquals(List.of("ship-artwork-v2.zip"), directoryEntryNames(directory));
         assertPersistedPixel(ship, now, Color.MAGENTA.getRGB());
     }
 
@@ -171,32 +175,35 @@ class ShipArtworkPersistenceTest {
         Ship ship = ship("Existing Archive Cruiser");
         persist(ship, now, Color.MAGENTA);
         AtomicBoolean rejected = new AtomicBoolean();
-        ShipArtworkArchive.FileMover mover = (source, target, options) -> {
+        AtomicFileReplacement.FileMover mover = (source, target, options) -> {
             if (Files.exists(target) && Arrays.asList(options).contains(StandardCopyOption.ATOMIC_MOVE)) {
                 rejected.set(true);
                 throw new FileAlreadyExistsException(target.toString());
             }
-            return Files.move(source, target, options);
+            Files.move(source, target, options);
         };
 
         refreshWith(ship, now, Color.GREEN, mover);
 
         assertTrue(rejected.get(), "The provider must reject atomic overwrite in this scenario");
+        assertEquals(List.of("ship-artwork-v2.zip"), directoryEntryNames(directory));
         assertPersistedPixel(ship, now, Color.GREEN.getRGB());
     }
 
-    /** A real replacement-write failure leaves the previously installed archive reusable. */
+    /** A direct installation failure leaves the previously installed archive reusable and cleans up staging. */
     @Test
     void replacementWriteFailurePreservesPreviousArchive() throws Exception {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
         Ship ship = ship("Write Failure Cruiser");
         persist(ship, now, Color.MAGENTA);
         byte[] previous = Files.readAllBytes(directory.resolve("ship-artwork-v2.zip"));
-        Files.createDirectory(directory.resolve("ship-artwork-v2.zip.new"));
 
-        refreshWith(ship, now, Color.GREEN, Files::move);
+        refreshWith(ship, now, Color.GREEN, (source, target, options) -> {
+            throw new IOException("scripted installation failure");
+        });
 
         assertArrayEquals(previous, Files.readAllBytes(directory.resolve("ship-artwork-v2.zip")));
+        assertEquals(List.of("ship-artwork-v2.zip"), directoryEntryNames(directory));
         assertPersistedPixel(ship, now, Color.MAGENTA.getRGB());
     }
 
@@ -219,7 +226,75 @@ class ShipArtworkPersistenceTest {
         });
 
         assertArrayEquals(previous, Files.readAllBytes(directory.resolve("ship-artwork-v2.zip")));
+        assertEquals(List.of("ship-artwork-v2.zip"), directoryEntryNames(directory));
         assertPersistedPixel(ship, now, Color.MAGENTA.getRGB());
+    }
+
+    /** A stale fixed-name directory does not obstruct unique sibling replacement staging. */
+    @Test
+    void staleFixedReplacementDirectoryDoesNotBlockSaving() throws Exception {
+        AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
+        Ship ship = ship("Unobstructed Cruiser");
+        persist(ship, now, Color.MAGENTA);
+        Files.createDirectory(directory.resolve("ship-artwork-v2.zip.new"));
+
+        refreshWith(ship, now, Color.GREEN, Files::move);
+
+        assertEquals(List.of("ship-artwork-v2.zip", "ship-artwork-v2.zip.new"), directoryEntryNames(directory));
+        assertPersistedPixel(ship, now, Color.GREEN.getRGB());
+    }
+
+    /** Opening against a non-existent data directory creates it when persisting the v2 archive. */
+    @Test
+    void savingCreatesMissingDataDirectory() throws Exception {
+        Path nestedDirectory = directory.resolve("fresh").resolve("artwork-data");
+        AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
+        Ship ship = ship("Fresh Directory Cruiser");
+        GameData data = GameData.builder().ships(List.of(ship)).build();
+
+        try (ShipArtwork artwork = new ShipArtwork(nestedDirectory, data, List.of(),
+                name -> getClass().getResourceAsStream("/com/kor/admiralty/ui/resources/" + name),
+                (name, completed) -> completed.accept(source(Color.MAGENTA)), now::get)) {
+            artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
+        }
+
+        assertEquals(List.of("ship-artwork-v2.zip"), directoryEntryNames(nestedDirectory));
+    }
+
+    /** When rollback restoration also fails, staging is removed and the intact backup stays for recovery. */
+    @Test
+    void failedBackupRestorationRetainsRecoveryBackupAndRemovesStagingFile() throws Exception {
+        AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
+        Ship ship = ship("Failed Rollback Cruiser");
+        persist(ship, now, Color.MAGENTA);
+        byte[] previous = Files.readAllBytes(directory.resolve("ship-artwork-v2.zip"));
+
+        refreshWith(ship, now, Color.GREEN, (source, target, options) -> {
+            if (Arrays.asList(options).contains(StandardCopyOption.ATOMIC_MOVE)) {
+                throw new AtomicMoveNotSupportedException(
+                        source.toString(), target.toString(), "scripted provider");
+            }
+            // Obstruct destination with a non-empty directory so rollback copy fails reliably across OSes.
+            Files.delete(target);
+            Files.createDirectory(target);
+            Files.writeString(target.resolve("blocker.txt"), "non-empty", StandardCharsets.UTF_8);
+            throw new IOException("scripted installation failure preventing rollback");
+        });
+
+        List<String> entries = directoryEntryNames(directory);
+        assertTrue(entries.stream().noneMatch(name -> name.endsWith(".tmp")),
+                "Staging file must be cleaned up even when rollback restoration fails");
+        List<String> backups = entries.stream().filter(name -> name.endsWith(".bak")).toList();
+        assertEquals(1, backups.size(), "Intact sibling backup must remain as recovery evidence");
+        assertTrue(backups.getFirst().startsWith(".ship-artwork-v2.zip-"));
+        assertArrayEquals(previous, Files.readAllBytes(directory.resolve(backups.getFirst())));
+    }
+
+    /** Lists direct child entry names sorted so tests can verify no sibling temp or backup files remain. */
+    private static List<String> directoryEntryNames(Path dir) throws IOException {
+        try (Stream<Path> entries = Files.list(dir)) {
+            return entries.map(path -> path.getFileName().toString()).sorted().toList();
+        }
     }
 
     /** Opens one lifetime with deterministic acquisition and time. */
@@ -243,7 +318,7 @@ class ShipArtworkPersistenceTest {
 
     /** Refreshes loaded artwork and closes through a selected installation boundary. */
     private void refreshWith(Ship ship, AtomicReference<Instant> now, Color color,
-                             ShipArtworkArchive.FileMover mover) {
+                             AtomicFileReplacement.FileMover mover) {
         GameData data = GameData.builder().ships(List.of(ship)).build();
         try (ShipArtwork artwork = new ShipArtwork(directory, data, List.of(),
                 name -> getClass().getResourceAsStream("/com/kor/admiralty/ui/resources/" + name),

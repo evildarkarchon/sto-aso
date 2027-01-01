@@ -5,6 +5,7 @@
 package com.kor.admiralty.ui.artwork;
 
 import com.kor.admiralty.beans.Ship;
+import com.kor.admiralty.io.AtomicFileReplacement;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.io.GameDataLoadException;
 
@@ -17,9 +18,11 @@ import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.attribute.BasicFileAttributes;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -65,12 +68,22 @@ public final class ShipArtworkTool {
      */
     static int run(String[] args, PrintStream out, PrintStream err, DirectoryProbe directoryProbe,
                    OnlineArtworkOpener onlineOpener) {
+        return run(args, out, err, directoryProbe, onlineOpener, Files::move);
+    }
+
+    /**
+     * Supplies the archive installation move seam for deterministic offline migration fault tests.
+     * @return the command's exit category without exiting the JVM
+     */
+    static int run(String[] args, PrintStream out, PrintStream err, DirectoryProbe directoryProbe,
+                   OnlineArtworkOpener onlineOpener, AtomicFileReplacement.FileMover fileMover) {
+        Objects.requireNonNull(fileMover, "fileMover");
         boolean json = args != null && List.of(args).contains("--json");
         Report report;
         try {
             Options options = parse(args, directoryProbe);
             json = options.json();
-            report = execute(options, onlineOpener);
+            report = execute(options, onlineOpener, fileMover);
         } catch (IllegalArgumentException failure) {
             report = new Report("invalid", null);
             report.error = failure.getMessage() + ". " + USAGE;
@@ -141,7 +154,8 @@ public final class ShipArtworkTool {
     }
 
     /** Dispatches after target validation, without resolving any application default directory. */
-    private static Report execute(Options options, OnlineArtworkOpener onlineOpener) {
+    private static Report execute(Options options, OnlineArtworkOpener onlineOpener,
+                                  AtomicFileReplacement.FileMover fileMover) {
         Report report = new Report(options.operation(), options.directory());
         if (options.operation().equals("cleanup")) {
             report.cleanupStatus = "refused";
@@ -172,7 +186,7 @@ public final class ShipArtworkTool {
                 switch (options.operation()) {
                     case "inspect" -> inspect(options.directory(), state, report);
                     case "migrate" -> migrate(options.directory(), archive, state, report,
-                            options.onlineRefresh(), onlineOpener);
+                            options.onlineRefresh(), onlineOpener, fileMover);
                     case "verify" -> {
                         if (!present) report.findings.add(new Finding("MISSING_V2", "No v2 archive exists"));
                     }
@@ -249,13 +263,15 @@ public final class ShipArtworkTool {
      */
     private static void migrate(Path directory, ShipArtworkArchive archive,
                                 ShipArtworkArchive.State prior, Report report,
-                                boolean onlineRefresh, OnlineArtworkOpener onlineOpener)
+                                boolean onlineRefresh, OnlineArtworkOpener onlineOpener,
+                                AtomicFileReplacement.FileMover fileMover)
             throws GameDataLoadException, IOException {
         if (report.archiveStatus.equals("invalid")) return;
         GameData gameData = GameData.load(directory);
         ShipArtwork artwork = onlineRefresh ? onlineOpener.open(directory, gameData)
                 : new ShipArtwork(directory, gameData, List.of(),
-                        ShipArtworkTool::resource, ShipArtworkTool::refuseAcquisition);
+                        ShipArtworkTool::resource, ShipArtworkTool::refuseAcquisition,
+                        Instant::now, fileMover);
         try (artwork) {
             report.legacy = artwork.migrationOutcome();
             if (onlineRefresh) {
@@ -292,7 +308,7 @@ public final class ShipArtworkTool {
                 }
             }
             if (report.onlineRefresh != null) {
-                for (Map.Entry<String, java.time.Instant> success : report.onlineRefresh.succeededAt().entrySet()) {
+                for (Map.Entry<String, Instant> success : report.onlineRefresh.succeededAt().entrySet()) {
                     if (!success.getValue().equals(installed.freshness().get(success.getKey()))) {
                         throw new IOException("Refreshed artwork was not installed: " + success.getKey());
                     }

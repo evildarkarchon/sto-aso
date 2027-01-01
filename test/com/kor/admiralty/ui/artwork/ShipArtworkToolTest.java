@@ -5,6 +5,7 @@
 package com.kor.admiralty.ui.artwork;
 
 import com.kor.admiralty.beans.Ship;
+import com.kor.admiralty.io.AtomicFileReplacement;
 import com.kor.admiralty.io.GameData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -112,6 +113,7 @@ class ShipArtworkToolTest {
         assertArrayEquals(original, Files.readAllBytes(legacy));
         Path versioned = directory.resolve(ShipArtworkArchive.FILENAME);
         assertTrue(Files.exists(versioned));
+        assertTrue(filenames().stream().noneMatch(name -> name.endsWith(".tmp") || name.endsWith(".bak")));
         ShipArtworkArchive.State state = new ShipArtworkArchive(directory, Files::move).load();
         assertEquals(1, state.legacy().size());
         assertTrue(state.artwork().isEmpty());
@@ -234,14 +236,19 @@ class ShipArtworkToolTest {
         copyGameData();
         Path legacy = copyLegacy("recognizable.zip");
         byte[] original = Files.readAllBytes(legacy);
-        Files.createDirectory(directory.resolve(ShipArtworkArchive.REPLACEMENT_FILENAME));
+        Set<String> before = filenames();
 
-        Invocation result = invoke("migrate", "--data-directory", directory.toString(), "--json");
+        Invocation result = invokeWithFileMover(
+                (source, target, options) -> {
+                    throw new IOException("scripted migration installation failure");
+                },
+                "migrate", "--data-directory", directory.toString(), "--json");
 
         assertEquals(4, result.exitCode());
         assertTrue(result.output().contains("\"status\":\"operational-failure\""));
         assertArrayEquals(original, Files.readAllBytes(legacy));
         assertFalse(Files.exists(directory.resolve(ShipArtworkArchive.FILENAME)));
+        assertEquals(before, filenames());
     }
 
     /** Cleanup without explicit confirmation refuses deletion in both output formats. */
@@ -482,6 +489,22 @@ class ShipArtworkToolTest {
             int exitCode = ShipArtworkTool.run(arguments, out, err,
                     path -> Files.readAttributes(path, java.nio.file.attribute.BasicFileAttributes.class)
                             .isDirectory(), opener);
+            return new Invocation(exitCode, output.toString(StandardCharsets.UTF_8),
+                    error.toString(StandardCharsets.UTF_8));
+        }
+    }
+
+    /** Runs a command with a scripted archive move boundary while keeping its CLI report intact. */
+    private static Invocation invokeWithFileMover(AtomicFileReplacement.FileMover fileMover, String... arguments) {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        ByteArrayOutputStream error = new ByteArrayOutputStream();
+        try (PrintStream out = new PrintStream(output, true, StandardCharsets.UTF_8);
+             PrintStream err = new PrintStream(error, true, StandardCharsets.UTF_8)) {
+            int exitCode = ShipArtworkTool.run(arguments, out, err,
+                    path -> Files.readAttributes(path, java.nio.file.attribute.BasicFileAttributes.class)
+                            .isDirectory(),
+                    (target, gameData) -> ShipArtwork.open(target, gameData, List.of()),
+                    fileMover);
             return new Invocation(exitCode, output.toString(StandardCharsets.UTF_8),
                     error.toString(StandardCharsets.UTF_8));
         }

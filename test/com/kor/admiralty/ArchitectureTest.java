@@ -1419,6 +1419,40 @@ class ArchitectureTest {
     }
 
     /**
+     * Ensures ShipArtworkArchive delegates single-file replacement and rollback
+     * to AtomicFileReplacement rather than retaining a nested FileMover,
+     * duplicated installWithRollback method, or fixed sibling filenames.
+     *
+     * @throws ClassNotFoundException if ShipArtworkArchive cannot be loaded
+     */
+    @Test
+    void shipArtworkArchiveDelegatesSingleFileReplacementWithoutLocalDuplication()
+            throws ClassNotFoundException {
+        Class<?> archive = Class.forName("com.kor.admiralty.ui.artwork.ShipArtworkArchive");
+        List<String> retiredNestedFileMovers = Arrays.stream(archive.getDeclaredClasses())
+                .filter(nested -> !nested.isSynthetic())
+                .map(Class::getSimpleName)
+                .filter("FileMover"::equals)
+                .toList();
+        List<String> retiredInstallMethods = declaredMethodsNamed(archive, "installWithRollback");
+        Set<String> retiredFilenameConstants = Set.of("REPLACEMENT_FILENAME", "BACKUP_FILENAME");
+        List<String> declaredRetiredFilenameFields = Arrays.stream(archive.getDeclaredFields())
+                .filter(field -> !field.isSynthetic())
+                .map(field -> field.getName())
+                .filter(retiredFilenameConstants::contains)
+                .sorted()
+                .toList();
+
+        assertAll(
+                () -> assertEquals(List.of(), retiredNestedFileMovers,
+                        "ShipArtworkArchive must not declare a nested FileMover type"),
+                () -> assertEquals(List.of(), retiredInstallMethods,
+                        "ShipArtworkArchive must not declare an installWithRollback method"),
+                () -> assertEquals(List.of(), declaredRetiredFilenameFields,
+                        "ShipArtworkArchive must not declare REPLACEMENT_FILENAME or BACKUP_FILENAME"));
+    }
+
+    /**
      * Keeps AdmiralsStore hidden behind AppSession's package-private
      * AdmiralsSaver seam so UI and external callers cannot reach XML
      * persistence through AppSession.
