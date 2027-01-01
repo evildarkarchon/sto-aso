@@ -2,8 +2,10 @@
 
 Confirmed in the architecture review and grilling session on 2026-09-04,
 updated on 2026-09-18 to record the completed follow-up interface contraction,
-and updated on 2026-12-04 to reflect the converged immutable `Assignment` seam
-(see `docs/design/admiral-assignment-seam-decisions.md`).
+updated on 2026-12-04 to reflect the converged immutable `Assignment` seam
+(see `docs/design/admiral-assignment-seam-decisions.md`), and updated on
+2027-01-01 to record the Round 2 deepening of `AssignmentPanel` and
+internalization of `ComboBoxAutoCompletion` (Issues #81, #82, and #83).
 
 Domain terms follow `GLOSSARY.md`. Architecture terms follow `/codebase-design`:
 module, interface, implementation, depth, seam, adapter, leverage, and locality.
@@ -46,8 +48,8 @@ retain locality in the root.
   Numeric validation remains unchanged.
 
 This completes the existing root-owned editing flow. It does not reopen
-ADR-0001 or the GameData, GameData Refresh, or Ship Filter seam decisions.
-No new domain term, glossary edit, or ADR is required.
+ADRs 0001–0003 or the GameData, GameData Refresh, or Ship Filter seam
+decisions. No new domain term, `GLOSSARY.md` edit, or ADR is required.
 
 ## Surviving seam and synchronous edits — Q5
 
@@ -76,6 +78,71 @@ deferred handling in this migration.
 Projection must emit no edit callbacks. Preserve the existing projection guard
 and its suppression of synchronous control events, including the reasoning
 comment explaining that suppression.
+
+## Round 2 deepening — controls, reconciliation, summary rendering, and autocomplete
+
+Round 2 deepens `AssignmentPanel`'s implementation while keeping its locked
+four-operation public interface (`AssignmentPanel(GameData, ShipArtwork)`,
+`hasAssignment()`, `setAssignment(Assignment, Consumer<Assignment>)`,
+`setAssignmentSolution(AssignmentSolution)`), GridBag numeric field positions,
+index-`0` placeholders, `selectAllOnFocus` behavior, `sliTargetCritChance`
+configuration, package-private `NumericControls` seam, and frozen-on-unbind
+`setAssignment(null, ...)` semantics unchanged:
+
+- **Single numeric control factory and `"value"`-scoped listeners**:
+  All seven numeric `JFormattedTextField` controls are constructed and wired
+  through one private factory that initializes each field with numeric
+  `setValue(0)` (so `getValue()` is non-null from construction, including
+  pre-bind `NumericControls.values()`), registers listeners strictly via
+  `addPropertyChangeListener("value", ...)`, and ignores `null` or
+  non-`Number` values. Unrelated Swing property transitions (`enabled`,
+  `editValid`, `font`, etc.) never emit Assignment intents.
+- **Silent combo-box reconciliation during non-null projection**:
+  Inside `projectAssignment` while `projectingAssignment == true` (emitting
+  zero intent callbacks), `cbxAssignment` and `cbxEvent` reconcile against the
+  projected `Assignment`:
+  - `Assignment.empty()` resets both combo boxes to their placeholder options
+    (`"~~ Select Assignment ~~"` and `"~~ Select Event ~~"`).
+  - For non-empty projections, `cbxAssignment` retains its selected
+    **Assignment Template** only when it matches `(requiredEng, requiredTac,
+    requiredSci, duration)`, and `cbxEvent` retains its selected **Event**
+    only when it matches `(eventEng, eventTac, eventSci, eventCritRate)`.
+    Mismatched or non-option selections reset to their placeholder.
+  - Projection never infers or auto-selects an **Assignment Template** or
+    **Event** from raw numbers because bundled **GameData** contains multiple
+    entries with identical statistics. Matching duplicate-stat user choices
+    and target critical-chance slider edits preserve the exact selected option.
+  - Redundant `setSelectedItem` calls are skipped when the placeholder is
+    already selected, and `setAssignment(null, ...)` continues to leave both
+    combo boxes frozen.
+- **Unified summary HTML formatter and unslotted `CRIT` fix**:
+  Constructor label initialization and both branches (`solution == null` and
+  `solution != null`) of `setAssignmentSolution` render ENG, TAC, SCI, and
+  CRIT through one private HTML formatter comparing `slotted >= required`
+  uniformly (`green` when met, `black` when unmet). Unslotted `CRIT` compares
+  `assignment.eventCritRate()` against `assignment.critRate()`, fixing the
+  legacy `0 >= critRate` bug so satisfied **Event** critical ratings render
+  green before planning.
+- **Final `Beans.isDesignTime()` removal and field locality**:
+  The last remaining `java.beans.Beans` import, `Beans.isDesignTime()` branch,
+  and empty `initDesignTime()` hook in production sources are deleted, and
+  constructor-only layout/dependency fields are demoted to constructor locals.
+- **Internalized `ComboBoxAutoCompletion` and retired `ui.util.AutoCompletion`**:
+  Public `com.kor.admiralty.ui.util.AutoCompletion` is deleted (while
+  `com.kor.admiralty.ui.util.TextFileFilter` remains in `ui.util` for Roster
+  file import/export) and replaced by package-private
+  `final class ComboBoxAutoCompletion<E> extends PlainDocument` in
+  `com.kor.admiralty.ui`. Its package-private `enable(JComboBox<E>)` entry
+  point enforces the Swing event-dispatch thread, rejects `null`, makes the
+  combo box editable, and is idempotent across repeated calls and editor swaps
+  via a `JComboBox` client property. It removes tutorial `main()` /
+  `createAndShowGUI()`, the Java 1.5 `hidePopupOnFocusLoss` workaround, and
+  non-private mutable state, while hardening `Locale.ROOT` prefix matching,
+  LookAndFeel error feedback, `null`/empty-model and `null`/empty-string
+  insertions, sticky Backspace state before programmatic resets, re-entrant
+  owner reconciliation during typing (re-reading `comboBox.getSelectedItem()`
+  after `model.setSelectedItem`), clamped caret bounds, `"editor"`/`"model"`
+  listener scoping, and `null`/non-`JTextComponent` editor swaps.
 
 ## Reversible unbinding and root disposal — Q4
 
@@ -177,23 +244,49 @@ interactions. They must demonstrate:
 5. Invalid binding preserves the previous view and callback owner.
 6. Construction and the two surviving projection operations reject off-thread
    calls before changing editor state.
+7. Non-value, `null`, and non-`Number` numeric property changes emit zero
+   intents, and pre-bind `NumericControls.values()` returns all zeros without
+   throwing.
+8. Non-null projection reconciles **Assignment Template** and **Event** combo
+   boxes silently (clearing on `Assignment.empty()`, resetting only mismatched
+   combos on manual divergence, owner normalization, or rebinding, retaining
+   exact duplicate-stat choices and slider edits, never auto-guessing,
+   clearing cleanly after Backspace, reconciling re-entrant owner
+   normalization during keyboard autocomplete, and keeping combos frozen on
+   unbind).
+9. Unslotted `CRIT` renders green whenever `eventCritRate >= assignment.critRate()`
+   and black otherwise.
 
 Retain workspace tests for manual edits and reference choices, correct Admiral
-ownership, Solution invalidation, deployment, and disposal. They verify the
-complete edit-to-model-to-Solution flow; focused editor tests verify the
-binding and event contract without requiring that entire flow.
+ownership, active-vs-inactive Clear **Assignments** combo-box reset with a
+single `PROP_ASSIGNMENTS` event, Solution invalidation, deployment, and
+disposal. Keep targeted package-private unit tests on `ComboBoxAutoCompletion`
+strictly for synthetic edge cases (empty models, `null` items/insertions,
+editor/model swaps, caret bounds, `Locale.ROOT` folding, idempotency, and
+off-EDT/null guards) that cannot be driven through `AssignmentPanel`'s
+populated placeholder combo boxes.
 
 Replace the obsolete `getAssignment() == null` inspection with focused
 architecture assertions: originally forbidding `AssignmentPanel` from binding a
-mutable `Assignment`, and updated on 2026-12-04 (once `Assignment` itself became
-an immutable record and `AssignmentView` was retired) to enforce that
-`Assignment` is an immutable record, `AssignmentView` remains absent, and
-`AssignmentPanel` remains final, non-listening, and limited to its declared
-four-operation seam (`GameData`/`ShipArtwork` constructor, `hasAssignment`,
-`setAssignment`, `setAssignmentSolution`). Behavioral coverage must continue
-proving that edits reach the correct Admiral through the root. The architecture
-assertions must not prescribe private helper names or Swing layout, or prohibit
-the root's legitimate model ownership.
+mutable `Assignment`, updated on 2026-12-04 (once `Assignment` itself became
+an immutable record and `AssignmentView` was retired), and extended on
+2027-01-01 to enforce that:
+
+- `Assignment` remains an immutable record and `AssignmentView` remains absent;
+- `AssignmentPanel` remains final, non-listening, free of `ui.util` imports,
+  and limited to its declared four-operation seam (`GameData`/`ShipArtwork`
+  constructor, `hasAssignment`, `setAssignment`, `setAssignmentSolution`);
+- retired `com.kor.admiralty.ui.util.AutoCompletion` remains deleted while
+  `TextFileFilter` remains in `ui.util`, and `ComboBoxAutoCompletion` stays
+  package-private and `final` in `com.kor.admiralty.ui` with only its
+  package-private `enable(...)` and inherited `PlainDocument` public overrides;
+- `java.beans.Beans`, `Beans.isDesignTime()`, and `isDesignTime()` remain
+  absent across all production Java sources under `com.kor.admiralty`.
+
+Behavioral coverage must continue proving that edits reach the correct Admiral
+through the root. The architecture assertions must not prescribe private
+helper names or Swing layout, or prohibit the root's legitimate model
+ownership.
 
 ## Delivery and completion evidence — Q10 and Q11
 

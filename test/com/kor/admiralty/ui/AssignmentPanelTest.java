@@ -28,8 +28,16 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
 import javax.swing.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.text.JTextComponent;
 import java.awt.Component;
 import java.awt.Container;
+import java.awt.Font;
+import java.awt.event.ActionListener;
+import java.awt.event.KeyEvent;
+import java.beans.PropertyChangeEvent;
+import java.beans.PropertyChangeListener;
 import java.lang.ref.WeakReference;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -39,6 +47,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
+import static com.kor.admiralty.ui.ComboBoxTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -471,7 +480,7 @@ class AssignmentPanelTest {
 
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
-            List<JComboBox<?>> combos = comboBoxes(editor);
+            List<JComboBox> combos = components(editor, JComboBox.class);
             assertEquals(2, combos.size());
             JComboBox<?> assignmentCombo = combos.get(0);
             JComboBox<?> eventCombo = combos.get(1);
@@ -514,18 +523,745 @@ class AssignmentPanelTest {
         });
     }
 
-    /** Collects all combo boxes in visual traversal order inside the editor. */
-    private static List<JComboBox<?>> comboBoxes(Container container) {
-        List<JComboBox<?>> combos = new ArrayList<>();
+    /**
+     * Verifies integrated keyboard prefix completion through AssignmentPanel's real combo boxes
+     * reports canonical Assignment Template and Event intents, while Delete and non-matching
+     * input preserve the current selection without emitting spurious intents.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void keyboardPrefixCompletionReportsCanonicalIntentsAndRejectsDeleteOrUnmatchedInput() throws Exception {
+        AssignmentTemplate chart = new AssignmentTemplate(
+                "Chart the B'Tran Cluster", Rarity.Uncommon, 45, 40, 65, 2, 30);
+        AssignmentTemplate patrol = new AssignmentTemplate(
+                "Patrol Distant Colonies", Rarity.Rare, 50, 50, 50, 0, 45);
+        Event ionStorm = new Event("Ion Storm", -10, 15, -5, 5, EventReward.DilithiumS);
+        Event pirates = new Event("Pirate Raiding Party", 0, 10, 0, 5, EventReward.EcS);
+        GameData gameData = GameData.builder()
+                .assignmentTemplates(List.of(chart, patrol))
+                .events(List.of(ionStorm, pirates))
+                .build();
+
+        withRecordingLookAndFeel(feedback -> {
+            AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
+            List<JComboBox> combos = components(editor, JComboBox.class);
+            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> eventCombo = combos.get(1);
+            JTextComponent assignmentField = editorComponent(assignmentCombo);
+            JTextComponent eventField = editorComponent(eventCombo);
+
+            List<Assignment> edits = new ArrayList<>();
+            Consumer<Assignment> owner = new Consumer<>() {
+                @Override
+                public void accept(Assignment intended) {
+                    edits.add(intended);
+                    editor.setAssignment(intended, this);
+                }
+            };
+            editor.setAssignment(INITIAL, owner);
+
+            assignmentField.selectAll();
+            assignmentField.replaceSelection("ch");
+            assertAll(
+                    () -> assertEquals(chart.name(), assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals(chart.name(), assignmentField.getText()),
+                    () -> assertEquals(2, assignmentField.getSelectionStart()),
+                    () -> assertEquals(chart.name().length(), assignmentField.getSelectionEnd()),
+                    () -> assertEquals(new Assignment(45, 40, 65, 4, 5, 6, 7, 20, 150), edits.getLast()),
+                    () -> assertTrue(feedback.isEmpty()));
+
+            eventField.selectAll();
+            eventField.replaceSelection("ION");
+            assertAll(
+                    () -> assertEquals(ionStorm.name(), eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals(ionStorm.name(), eventField.getText()),
+                    () -> assertEquals(3, eventField.getSelectionStart()),
+                    () -> assertEquals(ionStorm.name().length(), eventField.getSelectionEnd()),
+                    () -> assertEquals(new Assignment(45, 40, 65, -10, 15, -5, 5, 20, 150), edits.getLast()),
+                    () -> assertTrue(feedback.isEmpty()));
+
+            edits.clear();
+            feedback.clear();
+            KeyEvent deleteEvent = keyPressed(assignmentField, KeyEvent.VK_DELETE);
+            dispatch(assignmentField, deleteEvent);
+            assertAll(
+                    () -> assertTrue(deleteEvent.isConsumed()),
+                    () -> assertEquals(chart.name(), assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals(chart.name(), assignmentField.getText()),
+                    () -> assertEquals(List.of(assignmentCombo), feedback),
+                    () -> assertTrue(edits.isEmpty()));
+
+            feedback.clear();
+            eventField.selectAll();
+            eventField.replaceSelection("z");
+            assertAll(
+                    () -> assertEquals(ionStorm.name(), eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals(ionStorm.name(), eventField.getText()),
+                    () -> assertEquals(List.of(eventCombo), feedback),
+                    () -> assertTrue(edits.isEmpty()));
+        });
+    }
+
+    /**
+     * Pressing Backspace in an Assignment Template or Event combo box must not leave sticky
+     * state that blocks a subsequent programmatic reset to the placeholder label.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void backspaceFollowedByProgrammaticPlaceholderSelectionResetsComboEditorTextCleanly() throws Exception {
+        AssignmentTemplate chart = new AssignmentTemplate(
+                "Chart the B'Tran Cluster", Rarity.Uncommon, 45, 40, 65, 2, 30);
+        Event ionStorm = new Event("Ion Storm", -10, 15, -5, 5, EventReward.DilithiumS);
+        GameData gameData = GameData.builder()
+                .assignmentTemplates(List.of(chart))
+                .events(List.of(ionStorm))
+                .build();
+
+        withRecordingLookAndFeel(feedback -> {
+            AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
+            List<JComboBox> combos = components(editor, JComboBox.class);
+            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> eventCombo = combos.get(1);
+            JTextComponent assignmentField = editorComponent(assignmentCombo);
+            JTextComponent eventField = editorComponent(eventCombo);
+
+            Consumer<Assignment> owner = new Consumer<>() {
+                @Override
+                public void accept(Assignment intended) {
+                    editor.setAssignment(intended, this);
+                }
+            };
+            editor.setAssignment(INITIAL, owner);
+
+            assignmentField.selectAll();
+            assignmentField.replaceSelection("ch");
+            dispatch(assignmentField, keyPressed(assignmentField, KeyEvent.VK_BACK_SPACE));
+            assertEquals(1, assignmentField.getSelectionStart());
+
+            List<String> assignmentSnapshots = recordDocumentSnapshots(assignmentField);
+            feedback.clear();
+            assignmentCombo.setSelectedIndex(0);
+            assertAll(
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentField.getText()),
+                    () -> assertEquals("", assignmentSnapshots.getFirst(),
+                            "Sticky Backspace must not block clearing the prior editor text"),
+                    () -> assertTrue(feedback.isEmpty()));
+
+            eventField.selectAll();
+            eventField.replaceSelection("io");
+            dispatch(eventField, keyPressed(eventField, KeyEvent.VK_BACK_SPACE));
+            assertEquals(1, eventField.getSelectionStart());
+
+            List<String> eventSnapshots = recordDocumentSnapshots(eventField);
+            feedback.clear();
+            eventCombo.setSelectedIndex(0);
+            assertAll(
+                    () -> assertEquals("~~ Select Event ~~", eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Event ~~", eventField.getText()),
+                    () -> assertEquals("", eventSnapshots.getFirst(),
+                            "Sticky Backspace must not block clearing the prior editor text"),
+                    () -> assertTrue(feedback.isEmpty()));
+        });
+    }
+
+    /** Records editor text snapshots as document mutations occur during a programmatic reset. */
+    private static List<String> recordDocumentSnapshots(JTextComponent field) {
+        List<String> snapshots = new ArrayList<>();
+        field.getDocument().addDocumentListener(new DocumentListener() {
+            @Override
+            public void insertUpdate(DocumentEvent e) {
+                snapshots.add(field.getText());
+            }
+
+            @Override
+            public void removeUpdate(DocumentEvent e) {
+                snapshots.add(field.getText());
+            }
+
+            @Override
+            public void changedUpdate(DocumentEvent e) {
+                // PlainDocument does not emit attribute-only updates.
+            }
+        });
+        return snapshots;
+    }
+
+    /** Collects all components of one type inside a container in visual traversal order. */
+    private static <T extends Component> List<T> components(Container container, Class<T> componentType) {
+        List<T> found = new ArrayList<>();
         for (Component component : container.getComponents()) {
-            if (component instanceof JComboBox<?> combo) {
-                combos.add(combo);
+            if (componentType.isInstance(component)) {
+                found.add(componentType.cast(component));
             }
             if (component instanceof Container child) {
-                combos.addAll(comboBoxes(child));
+                found.addAll(components(child, componentType));
             }
         }
-        return combos;
+        return found;
+    }
+
+    /**
+     * A freshly constructed unbound editor initializes every numeric control with
+     * a real numeric zero so inspecting {@link AssignmentPanel.NumericControls#values()}
+     * before binding never throws a {@link NullPointerException}.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void unboundEditorNumericControlsInitializeToZero() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            AssignmentPanel editor = editor();
+            assertEquals(
+                    new AssignmentPanel.NumericControlValues(0, 0, 0, 0, 0, 0, 0),
+                    editor.numericControls().values());
+        });
+    }
+
+    /**
+     * Unrelated Swing property changes and null or non-numeric {@code "value"}
+     * transitions on all seven numeric controls emit no Assignment intents, while
+     * numeric {@code "value"} edits continue to report complete intended state.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void nonValueAndNullNumericFieldPropertyChangesEmitNoIntents() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            AssignmentPanel editor = editor();
+            List<Assignment> edits = new ArrayList<>();
+            editor.setAssignment(INITIAL, edits::add);
+
+            List<JFormattedTextField> fields = components(editor, JFormattedTextField.class);
+            assertEquals(7, fields.size());
+            for (JFormattedTextField field : fields) {
+                field.setEnabled(false);
+                field.setEnabled(true);
+                field.setEditable(false);
+                field.setEditable(true);
+                field.setFont(field.getFont().deriveFont(Font.ITALIC));
+                field.setText("not-a-number");
+                field.setValue(null);
+                for (PropertyChangeListener listener : field.getPropertyChangeListeners("value")) {
+                    listener.propertyChange(new PropertyChangeEvent(field, "value", 0, "non-numeric"));
+                    listener.propertyChange(new PropertyChangeEvent(field, null, 0, 99));
+                }
+            }
+            assertTrue(edits.isEmpty(),
+                    "Non-value, null-name, null-value, and non-Number property changes must emit zero intents");
+
+            editor.numericControls().setAssignmentEng(81);
+            assertEquals(List.of(new Assignment(81, 22, 33, 4, 5, 6, 7, 20, 95)), edits);
+        });
+    }
+
+    /**
+     * Projecting {@link Assignment#empty()} silently resets both combo boxes to their
+     * placeholders and skips redundant placeholder updates when already reset.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void projectingEmptyAssignmentResetsBothComboBoxesSilently() throws Exception {
+        AssignmentTemplate chart = new AssignmentTemplate(
+                "Chart the B'Tran Cluster", Rarity.Uncommon, 45, 40, 65, 2, 30);
+        Event ionStorm = new Event("Ion Storm", -10, 15, -5, 5, EventReward.DilithiumS);
+        GameData gameData = GameData.builder()
+                .assignmentTemplates(List.of(chart))
+                .events(List.of(ionStorm))
+                .build();
+
+        SwingUtilities.invokeAndWait(() -> {
+            AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
+            List<JComboBox> combos = components(editor, JComboBox.class);
+            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> eventCombo = combos.get(1);
+            JTextComponent assignmentField = editorComponent(assignmentCombo);
+            JTextComponent eventField = editorComponent(eventCombo);
+
+            List<Assignment> edits = new ArrayList<>();
+            Consumer<Assignment> owner = new Consumer<>() {
+                @Override
+                public void accept(Assignment intended) {
+                    edits.add(intended);
+                    editor.setAssignment(intended, this);
+                }
+            };
+            editor.setAssignment(Assignment.empty(), owner);
+            assignmentCombo.setSelectedIndex(1);
+            eventCombo.setSelectedIndex(1);
+            edits.clear();
+
+            editor.setAssignment(Assignment.empty(), owner);
+            assertAll(
+                    () -> assertTrue(edits.isEmpty(), "Clearing via projection must emit zero intents"),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentField.getText()),
+                    () -> assertEquals("~~ Select Event ~~", eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Event ~~", eventField.getText()));
+
+            List<Object> redundantComboActions = new ArrayList<>();
+            ActionListener recorder = e -> redundantComboActions.add(e.getSource());
+            assignmentCombo.addActionListener(recorder);
+            eventCombo.addActionListener(recorder);
+
+            editor.setAssignment(Assignment.empty(), owner);
+            assertAll(
+                    () -> assertTrue(redundantComboActions.isEmpty(),
+                            "Re-projecting empty Assignment must skip redundant placeholder sets"),
+                    () -> assertTrue(edits.isEmpty()));
+        });
+    }
+
+    /**
+     * Manually diverging a required stat resets only the Assignment Template combo box,
+     * while diverging an Event modifier resets only the Event combo box, both silently.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void manualStatDivergenceResetsOnlyMismatchedComboBoxSilently() throws Exception {
+        AssignmentTemplate chart = new AssignmentTemplate(
+                "Chart the B'Tran Cluster", Rarity.Uncommon, 45, 40, 65, 2, 30);
+        Event ionStorm = new Event("Ion Storm", -10, 15, -5, 5, EventReward.DilithiumS);
+        GameData gameData = GameData.builder()
+                .assignmentTemplates(List.of(chart))
+                .events(List.of(ionStorm))
+                .build();
+
+        SwingUtilities.invokeAndWait(() -> {
+            AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
+            List<JComboBox> combos = components(editor, JComboBox.class);
+            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> eventCombo = combos.get(1);
+            JTextComponent assignmentField = editorComponent(assignmentCombo);
+            JTextComponent eventField = editorComponent(eventCombo);
+
+            List<Assignment> edits = new ArrayList<>();
+            Consumer<Assignment> owner = new Consumer<>() {
+                @Override
+                public void accept(Assignment intended) {
+                    edits.add(intended);
+                    editor.setAssignment(intended, this);
+                }
+            };
+            editor.setAssignment(Assignment.empty(), owner);
+            assignmentCombo.setSelectedIndex(1);
+            eventCombo.setSelectedIndex(1);
+            edits.clear();
+
+            editor.numericControls().setAssignmentEng(99);
+            assertAll(
+                    () -> assertEquals(1, edits.size(), "Reconciling cbxAssignment must emit no extra intent"),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentField.getText()),
+                    () -> assertEquals(ionStorm.name(), eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals(ionStorm.name(), eventField.getText()));
+
+            assignmentCombo.setSelectedIndex(1);
+            edits.clear();
+
+            editor.numericControls().setEventCritRate(99);
+            assertAll(
+                    () -> assertEquals(1, edits.size(), "Reconciling cbxEvent must emit no extra intent"),
+                    () -> assertEquals(chart.name(), assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals(chart.name(), assignmentField.getText()),
+                    () -> assertEquals("~~ Select Event ~~", eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Event ~~", eventField.getText()));
+        });
+    }
+
+    /**
+     * Adjusting the target critical-chance slider preserves both the selected
+     * Assignment Template and Event.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void targetCritChanceSliderPreservesSelectedTemplateAndEvent() throws Exception {
+        AssignmentTemplate chart = new AssignmentTemplate(
+                "Chart the B'Tran Cluster", Rarity.Uncommon, 45, 40, 65, 2, 30);
+        Event ionStorm = new Event("Ion Storm", -10, 15, -5, 5, EventReward.DilithiumS);
+        GameData gameData = GameData.builder()
+                .assignmentTemplates(List.of(chart))
+                .events(List.of(ionStorm))
+                .build();
+
+        SwingUtilities.invokeAndWait(() -> {
+            AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
+            List<JComboBox> combos = components(editor, JComboBox.class);
+            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> eventCombo = combos.get(1);
+            JSlider slider = components(editor, JSlider.class).getFirst();
+
+            List<Assignment> edits = new ArrayList<>();
+            Consumer<Assignment> owner = new Consumer<>() {
+                @Override
+                public void accept(Assignment intended) {
+                    edits.add(intended);
+                    editor.setAssignment(intended, this);
+                }
+            };
+            editor.setAssignment(Assignment.empty(), owner);
+            assignmentCombo.setSelectedIndex(1);
+            eventCombo.setSelectedIndex(1);
+            edits.clear();
+
+            slider.setValue(40);
+            assertAll(
+                    () -> assertEquals(1, edits.size()),
+                    () -> assertEquals(40, edits.getFirst().targetCritChance()),
+                    () -> assertEquals(chart.name(), assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals(ionStorm.name(), eventCombo.getSelectedItem().toString()));
+        });
+    }
+
+    /**
+     * Duplicate-stat Assignment Templates and Events keep the exact user-selected option
+     * across reprojections, and projecting raw matching numbers never auto-selects an entry.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void duplicateStatTemplatesAndEventsRetainExactSelectionAndNeverAutoGuess() throws Exception {
+        AssignmentTemplate escortAlpha = new AssignmentTemplate(
+                "Escort Convoy Alpha", Rarity.Rare, 45, 45, 45, 4, 0);
+        AssignmentTemplate escortBeta = new AssignmentTemplate(
+                "Escort Convoy Beta", Rarity.Rare, 45, 45, 45, 4, 0);
+        Event bonusAlpha = new Event("Bonus Alpha", 0, 0, 0, 5, EventReward.EcS);
+        Event bonusBeta = new Event("Bonus Beta", 0, 0, 0, 5, EventReward.DilithiumS);
+        GameData gameData = GameData.builder()
+                .assignmentTemplates(List.of(escortAlpha, escortBeta))
+                .events(List.of(bonusAlpha, bonusBeta))
+                .build();
+
+        SwingUtilities.invokeAndWait(() -> {
+            AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
+            List<JComboBox> combos = components(editor, JComboBox.class);
+            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> eventCombo = combos.get(1);
+            JSlider slider = components(editor, JSlider.class).getFirst();
+
+            Consumer<Assignment> owner = new Consumer<>() {
+                @Override
+                public void accept(Assignment intended) {
+                    editor.setAssignment(intended, this);
+                }
+            };
+            Assignment matchingNumbers = new Assignment(45, 45, 45, 0, 0, 0, 5, 20, 240);
+            editor.setAssignment(matchingNumbers, owner);
+            assertAll(
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentCombo.getSelectedItem().toString(),
+                            "Projection must never auto-guess an Assignment Template"),
+                    () -> assertEquals("~~ Select Event ~~", eventCombo.getSelectedItem().toString(),
+                            "Projection must never auto-guess an Event"));
+
+            assignmentCombo.setSelectedIndex(2);
+            eventCombo.setSelectedIndex(2);
+            slider.setValue(30);
+            assertAll(
+                    () -> assertEquals(escortBeta.name(), assignmentCombo.getSelectedItem().toString(),
+                            "Exact user-selected duplicate-stat Template must be retained"),
+                    () -> assertEquals(bonusBeta.name(), eventCombo.getSelectedItem().toString(),
+                            "Exact user-selected duplicate-stat Event must be retained"));
+        });
+    }
+
+    /**
+     * Rebinding to an Assignment that disagrees on Template requirements (including duration)
+     * or Event modifiers resets only the mismatched combo box silently, while unbinding via
+     * {@code setAssignment(null, ...)} leaves both combo boxes frozen.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void rebindingToNonMatchingAssignmentResetsMismatchedCombosSilentlyWhileUnbindingKeepsCombosFrozen()
+            throws Exception {
+        AssignmentTemplate chart = new AssignmentTemplate(
+                "Chart the B'Tran Cluster", Rarity.Uncommon, 45, 40, 65, 2, 30);
+        Event ionStorm = new Event("Ion Storm", -10, 15, -5, 5, EventReward.DilithiumS);
+        GameData gameData = GameData.builder()
+                .assignmentTemplates(List.of(chart))
+                .events(List.of(ionStorm))
+                .build();
+
+        SwingUtilities.invokeAndWait(() -> {
+            AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
+            List<JComboBox> combos = components(editor, JComboBox.class);
+            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> eventCombo = combos.get(1);
+            JTextComponent assignmentField = editorComponent(assignmentCombo);
+            JTextComponent eventField = editorComponent(eventCombo);
+
+            List<Assignment> edits = new ArrayList<>();
+            Consumer<Assignment> owner = new Consumer<>() {
+                @Override
+                public void accept(Assignment intended) {
+                    edits.add(intended);
+                    editor.setAssignment(intended, this);
+                }
+            };
+            editor.setAssignment(Assignment.empty(), owner);
+            assignmentCombo.setSelectedIndex(1);
+            eventCombo.setSelectedIndex(1);
+            edits.clear();
+
+            // Same ENG/TAC/SCI and Event stats, but duration differs from 150 min -> Template mismatch only.
+            editor.setAssignment(new Assignment(45, 40, 65, -10, 15, -5, 5, 20, 180), owner);
+            assertAll(
+                    () -> assertTrue(edits.isEmpty()),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentField.getText()),
+                    () -> assertEquals(ionStorm.name(), eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals(ionStorm.name(), eventField.getText()));
+
+            assignmentCombo.setSelectedIndex(1);
+            edits.clear();
+
+            // Matches Template exactly, but Event critRate differs -> Event mismatch only.
+            editor.setAssignment(new Assignment(45, 40, 65, -10, 15, -5, 25, 20, 150), owner);
+            assertAll(
+                    () -> assertTrue(edits.isEmpty()),
+                    () -> assertEquals(chart.name(), assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals(chart.name(), assignmentField.getText()),
+                    () -> assertEquals("~~ Select Event ~~", eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Event ~~", eventField.getText()));
+
+            eventCombo.setSelectedIndex(1);
+            edits.clear();
+
+            editor.setAssignment(null, null);
+            assertAll(
+                    () -> assertFalse(editor.hasAssignment()),
+                    () -> assertTrue(edits.isEmpty()),
+                    () -> assertEquals(chart.name(), assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals(chart.name(), assignmentField.getText()),
+                    () -> assertEquals(ionStorm.name(), eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals(ionStorm.name(), eventField.getText()));
+        });
+    }
+
+    /**
+     * Pressing Backspace while typing in either combo box and then clearing via an empty
+     * Assignment projection resets both combo selections and editor text cleanly without
+     * look-and-feel error feedback or emitted intents.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void backspaceFollowedByEmptyAssignmentProjectionResetsComboBoxesCleanly() throws Exception {
+        AssignmentTemplate chart = new AssignmentTemplate(
+                "Chart the B'Tran Cluster", Rarity.Uncommon, 45, 40, 65, 2, 30);
+        Event ionStorm = new Event("Ion Storm", -10, 15, -5, 5, EventReward.DilithiumS);
+        GameData gameData = GameData.builder()
+                .assignmentTemplates(List.of(chart))
+                .events(List.of(ionStorm))
+                .build();
+
+        withRecordingLookAndFeel(feedback -> {
+            AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
+            List<JComboBox> combos = components(editor, JComboBox.class);
+            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> eventCombo = combos.get(1);
+            JTextComponent assignmentField = editorComponent(assignmentCombo);
+            JTextComponent eventField = editorComponent(eventCombo);
+
+            List<Assignment> edits = new ArrayList<>();
+            Consumer<Assignment> owner = new Consumer<>() {
+                @Override
+                public void accept(Assignment intended) {
+                    edits.add(intended);
+                    editor.setAssignment(intended, this);
+                }
+            };
+            editor.setAssignment(Assignment.empty(), owner);
+
+            assignmentField.selectAll();
+            assignmentField.replaceSelection("ch");
+            dispatch(assignmentField, keyPressed(assignmentField, KeyEvent.VK_BACK_SPACE));
+
+            eventField.selectAll();
+            eventField.replaceSelection("io");
+            dispatch(eventField, keyPressed(eventField, KeyEvent.VK_BACK_SPACE));
+
+            edits.clear();
+            feedback.clear();
+            editor.setAssignment(Assignment.empty(), owner);
+
+            assertAll(
+                    () -> assertTrue(edits.isEmpty()),
+                    () -> assertTrue(feedback.isEmpty(),
+                            "Clearing after Backspace must not emit error feedback"),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentField.getText()),
+                    () -> assertEquals("~~ Select Event ~~", eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Event ~~", eventField.getText()));
+        });
+    }
+
+    /**
+     * When a synchronous owner normalizes an autocomplete-selected Assignment Template or
+     * Event so its stats no longer match, both the combo-box selection and its editor text
+     * reconcile cleanly to the placeholder rather than retaining the stale typed match.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void reentrantOwnerNormalizationDuringAutocompleteReconcilesComboSelectionAndEditorText() throws Exception {
+        AssignmentTemplate chart = new AssignmentTemplate(
+                "Chart the B'Tran Cluster", Rarity.Uncommon, 45, 40, 65, 2, 30);
+        Event ionStorm = new Event("Ion Storm", -10, 15, -5, 5, EventReward.DilithiumS);
+        GameData gameData = GameData.builder()
+                .assignmentTemplates(List.of(chart))
+                .events(List.of(ionStorm))
+                .build();
+
+        SwingUtilities.invokeAndWait(() -> {
+            AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
+            List<JComboBox> combos = components(editor, JComboBox.class);
+            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> eventCombo = combos.get(1);
+            JTextComponent assignmentField = editorComponent(assignmentCombo);
+            JTextComponent eventField = editorComponent(eventCombo);
+
+            Consumer<Assignment> normalizingOwner = new Consumer<>() {
+                @Override
+                public void accept(Assignment intended) {
+                    Assignment normalized = intended;
+                    if (intended.requiredEng() == chart.eng()) {
+                        normalized = normalized.withRequiredEng(chart.eng() + 1);
+                    }
+                    if (intended.eventCritRate() == ionStorm.critRate()) {
+                        normalized = normalized.withEventCritRate(ionStorm.critRate() + 1);
+                    }
+                    editor.setAssignment(normalized, this);
+                }
+            };
+            editor.setAssignment(Assignment.empty(), normalizingOwner);
+
+            assignmentField.selectAll();
+            assignmentField.replaceSelection("ch");
+            assertAll(
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentField.getText()),
+                    () -> assertEquals(0, assignmentField.getSelectionStart()),
+                    () -> assertEquals("~~ Select Assignment ~~".length(), assignmentField.getSelectionEnd()),
+                    () -> assertEquals(chart.eng() + 1, editor.numericControls().values().assignmentEng()));
+
+            eventField.selectAll();
+            eventField.replaceSelection("io");
+            assertAll(
+                    () -> assertEquals("~~ Select Event ~~", eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Event ~~", eventField.getText()),
+                    () -> assertEquals(0, eventField.getSelectionStart()),
+                    () -> assertEquals("~~ Select Event ~~".length(), eventField.getSelectionEnd()),
+                    () -> assertEquals(ionStorm.critRate() + 1, editor.numericControls().values().eventCritRate()));
+        });
+    }
+
+    /**
+     * Projecting a non-empty Assignment when either combo box holds a non-option
+     * selection (neither an Assignment Template option nor an Event option, including
+     * raw strings or {@code null}) silently reconciles both combo boxes back to their
+     * placeholders.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void projectingNonEmptyAssignmentReconcilesNonOptionComboSelectionsToPlaceholdersSilently() throws Exception {
+        AssignmentTemplate chart = new AssignmentTemplate(
+                "Chart the B'Tran Cluster", Rarity.Uncommon, 45, 40, 65, 2, 30);
+        Event ionStorm = new Event("Ion Storm", -10, 15, -5, 5, EventReward.DilithiumS);
+        GameData gameData = GameData.builder()
+                .assignmentTemplates(List.of(chart))
+                .events(List.of(ionStorm))
+                .build();
+
+        SwingUtilities.invokeAndWait(() -> {
+            AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
+            List<JComboBox> combos = components(editor, JComboBox.class);
+            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> eventCombo = combos.get(1);
+            JTextComponent assignmentField = editorComponent(assignmentCombo);
+            JTextComponent eventField = editorComponent(eventCombo);
+
+            List<Assignment> edits = new ArrayList<>();
+            // Keep the non-option selections in place before projecting (avoid synchronous owner reprojection
+            // resetting them during setSelectedItem).
+            assignmentCombo.setSelectedItem("Custom Assignment");
+            eventCombo.setSelectedItem("Custom Event");
+            assertEquals("Custom Assignment", assignmentCombo.getSelectedItem());
+            assertEquals("Custom Event", eventCombo.getSelectedItem());
+
+            editor.setAssignment(INITIAL, edits::add);
+            assertAll(
+                    () -> assertTrue(edits.isEmpty(), "Reconciliation must emit zero intents"),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentField.getText()),
+                    () -> assertEquals("~~ Select Event ~~", eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Event ~~", eventField.getText()));
+
+            // Null selections on editable combo boxes must also reconcile silently to placeholders.
+            assignmentCombo.setSelectedItem(null);
+            eventCombo.setSelectedItem(null);
+            assertNull(assignmentCombo.getSelectedItem());
+            assertNull(eventCombo.getSelectedItem());
+            edits.clear();
+
+            editor.setAssignment(INITIAL.withEventCritRate(25), edits::add);
+            assertAll(
+                    () -> assertTrue(edits.isEmpty(), "Reconciliation must emit zero intents"),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentField.getText()),
+                    () -> assertEquals("~~ Select Event ~~", eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Event ~~", eventField.getText()));
+        });
+    }
+
+    /**
+     * Unslotted summary labels color {@code CRIT} green whenever the Event critical
+     * rating meets or exceeds the Assignment's target critical rating and black when
+     * below it, while unmet ENG, TAC, and SCI totals remain black.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void unslottedCritSummaryColorsGreenWhenEventCritMeetsOrExceedsTargetAndBlackWhenBelow() throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            AssignmentPanel editor = editor();
+            Consumer<Assignment> noEdits = ignored -> fail("Projection must not report an edit");
+
+            // Total stats = 10 + 85 + 10 = 105; at 20% targetCritChance, critRate() == 52.
+            Assignment exceedsTarget = new Assignment(10, 10, 10, 0, 75, 0, 100, 20, 1200);
+            assertEquals(52, exceedsTarget.critRate());
+            editor.setAssignment(exceedsTarget, noEdits);
+            List<Object> exceedsPresentation = presentation(editor);
+            assertAll(
+                    () -> assertTrue(exceedsPresentation.contains(
+                            "<html>ENG: <font color=\"black\"><b>0</b></font> / <b>10</b></html>")),
+                    () -> assertTrue(exceedsPresentation.contains(
+                            "<html>TAC: <font color=\"black\"><b>0</b></font> / <b>85</b></html>")),
+                    () -> assertTrue(exceedsPresentation.contains(
+                            "<html>SCI: <font color=\"black\"><b>0</b></font> / <b>10</b></html>")),
+                    () -> assertTrue(exceedsPresentation.contains(
+                            "<html>CRIT: <font color=\"green\"><b>100</b></font> / <b>52</b></html>")));
+
+            Assignment meetsTarget = exceedsTarget.withEventCritRate(52);
+            editor.setAssignment(meetsTarget, noEdits);
+            assertTrue(presentation(editor).contains(
+                    "<html>CRIT: <font color=\"green\"><b>52</b></font> / <b>52</b></html>"));
+
+            Assignment belowTarget = exceedsTarget.withEventCritRate(51);
+            editor.setAssignment(belowTarget, noEdits);
+            assertTrue(presentation(editor).contains(
+                    "<html>CRIT: <font color=\"black\"><b>51</b></font> / <b>52</b></html>"));
+
+            editor.setAssignment(Assignment.empty(), noEdits);
+            assertTrue(presentation(editor).contains(
+                    "<html>CRIT: <font color=\"green\"><b>0</b></font> / <b>0</b></html>"));
+        });
     }
 
     /**
