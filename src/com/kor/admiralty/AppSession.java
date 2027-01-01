@@ -21,14 +21,16 @@ import com.kor.admiralty.io.AdmiralsStore;
 import com.kor.admiralty.io.AdmiralsStoreException;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.io.GameDataRefresh;
+import com.kor.admiralty.io.GameDataRefreshOutcome;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
-import com.kor.admiralty.ui.workers.UpdateDataFiles;
 
 import java.nio.file.Path;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Supplier;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 /**
  * Owns one application launch's resolved data directory, loaded GameData,
@@ -36,6 +38,8 @@ import java.util.function.Supplier;
  * optional background GameData Refresh executor.
  */
 public final class AppSession implements AutoCloseable {
+
+    private static final Logger LOGGER = Logger.getLogger(AppSession.class.getName());
 
     private final Path dataDirectory;
     private final GameData gameData;
@@ -195,6 +199,19 @@ public final class AppSession implements AutoCloseable {
      */
     void scheduleGameDataRefresh(GameDataRefresh refresh) {
         Objects.requireNonNull(refresh, "refresh");
+        scheduleGameDataRefresh(refresh::refresh);
+    }
+
+    /**
+     * Schedules one synchronous GameData Refresh operation on a lazily created
+     * single-thread daemon executor.
+     *
+     * @param refreshOperation operation producing one immutable refresh outcome
+     * @throws NullPointerException  if {@code refreshOperation} is null
+     * @throws IllegalStateException if this session has been closed
+     */
+    void scheduleGameDataRefresh(Supplier<GameDataRefreshOutcome> refreshOperation) {
+        Objects.requireNonNull(refreshOperation, "refreshOperation");
         synchronized (lifecycleLock) {
             if (closed) {
                 throw new IllegalStateException("AppSession is closed");
@@ -204,7 +221,7 @@ public final class AppSession implements AutoCloseable {
                         refreshExecutorFactory.get(),
                         "refreshExecutor");
             }
-            refreshExecutor.submit(new UpdateDataFiles(refresh));
+            refreshExecutor.execute(() -> runGameDataRefresh(refreshOperation));
         }
     }
 
@@ -277,8 +294,7 @@ public final class AppSession implements AutoCloseable {
 
     /**
      * Shuts down any lazily created refresh executor via {@code shutdownNow()}
-     * (never {@code SwingWorker.cancel(true)}) and closes Ship Artwork, ensuring
-     * both steps run even if one throws.
+     * and closes Ship Artwork, ensuring both steps run even if one throws.
      *
      * @param primaryFailure failure already thrown by {@code saveAndClose()}, or
      *                       {@code null} if no prior failure occurred
@@ -317,6 +333,71 @@ public final class AppSession implements AutoCloseable {
             if (teardownFailure instanceof Error errorFailure) {
                 throw errorFailure;
             }
+        }
+    }
+
+    /**
+     * Runs one background GameData Refresh operation and logs its immutable
+     * outcome on the daemon executor thread. Programming failures
+     * ({@link RuntimeException} or a {@code null} outcome) are logged at
+     * {@link Level#SEVERE} without propagating; fatal {@link Error}s are logged
+     * at {@link Level#SEVERE} and rethrown.
+     *
+     * @param refreshOperation synchronous GameData Refresh operation
+     */
+    private static void runGameDataRefresh(Supplier<GameDataRefreshOutcome> refreshOperation) {
+        GameDataRefreshOutcome outcome;
+        try {
+            outcome = Objects.requireNonNull(refreshOperation.get(), "outcome");
+        } catch (RuntimeException cause) {
+            LOGGER.log(Level.SEVERE, "GameData Refresh execution failure.", cause);
+            return;
+        } catch (Error cause) {
+            LOGGER.log(Level.SEVERE, "GameData Refresh execution failure.", cause);
+            throw cause;
+        }
+        reportRefreshOutcome(outcome);
+    }
+
+    /**
+     * Logs one immutable GameData Refresh outcome and any separate non-fatal
+     * cleanup diagnostics in order.
+     *
+     * @param outcome completed GameData Refresh outcome
+     */
+    private static void reportRefreshOutcome(GameDataRefreshOutcome outcome) {
+        switch (outcome.status()) {
+            case CURRENT -> LOGGER.info("GameData Refresh found the installed GameData current.");
+            case REFRESHED -> LOGGER.info(
+                    "GameData Refresh replaced " + outcome.changedFiles()
+                            + "; restart ASO to apply the refreshed files.");
+            case FAILED -> reportRefreshFailure(outcome);
+        }
+
+        for (Throwable cleanupDiagnostic : outcome.cleanupDiagnostics()) {
+            LOGGER.log(
+                    Level.WARNING,
+                    "GameData Refresh cleanup warning; the primary outcome remains " + outcome.status() + ".",
+                    cleanupDiagnostic);
+        }
+    }
+
+    /**
+     * Logs stable operational failure evidence without inventing a successful or
+     * refreshed state.
+     *
+     * @param outcome failed outcome carrying its category and optional evidence
+     */
+    private static void reportRefreshFailure(GameDataRefreshOutcome outcome) {
+        String message = "GameData Refresh failed during " + outcome.failureCategory().orElseThrow().name() + ".";
+        if (outcome.recoveryDirectory().isPresent()) {
+            message += " Recovery files remain in " + outcome.recoveryDirectory().orElseThrow() + ".";
+        }
+
+        if (outcome.diagnosticCause().isPresent()) {
+            LOGGER.log(Level.WARNING, message, outcome.diagnosticCause().orElseThrow());
+        } else {
+            LOGGER.warning(message);
         }
     }
 

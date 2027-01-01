@@ -262,3 +262,55 @@ Test suite cutover:
 Implementation verification requires a green `.\gradlew.bat clean build` on the
 installed JDK 25 (including `verifyThinJar`, `verifyExplodedBootstrap`, and
 `verifyPackagedBootstrap`).
+
+## January 1, 2027 `UpdateDataFiles` retirement follow-up
+
+Confirmed for Candidate 01 of `docs/reviews/Architecture review for sto-aso 2.html`
+(issues #70 and #71), this follow-up supersedes the prior `UpdateDataFiles`
+retention and deferral notes in both:
+
+- `docs/design/application-session-seam-decisions.md` (`Teardown, persistence,
+  and GameData Refresh ownership — Q3, Q4, and Q10` and `Testing and
+  architecture guardrails — Q15`, guardrail 4), and
+- `docs/design/gamedata-refresh-seam-decisions.md` (`Application wiring` and
+  `Tests`).
+
+`ui.workers.UpdateDataFiles`, `UpdateDataFilesTest`, and the one-file
+`com.kor.admiralty.ui.workers` package are retired and deleted with no
+deprecated forwarding adapter. Background `GameData Refresh` execution and
+immutable `GameDataRefreshOutcome` logging now live directly inside
+`AppSession`:
+
+- `AppSession` retains its unchanged public surface (`public final`, no public
+  constructors, no mutable static fields, and no public refresh-scheduling
+  methods) while importing neither `com.kor.admiralty.ui.workers`,
+  `javax.swing`, nor `java.awt`.
+- Package-private `scheduleGameDataRefresh(GameDataRefresh)` validates a
+  non-null `GameDataRefresh` before checking closed state and delegates via
+  `refresh::refresh` to package-private
+  `scheduleGameDataRefresh(Supplier<GameDataRefreshOutcome>)` without
+  reconstructing `GameDataRefresh`.
+- `AppSession` dispatches refresh work on its lazily created single-thread
+  daemon executor (`aso-gamedata-refresh`) via `refreshExecutor.execute(...)`
+  rather than `submit(...)`, eliminating `SwingWorker`, double-`FutureTask`
+  wrapping, unnecessary Swing event-dispatch-thread hops, and the
+  `SwingWorker.cancel(true)` hazard.
+- `AppSession` logs `CURRENT`, `REFRESHED` (with `changedFiles()` and restart
+  guidance), `FAILED` (with `FailureCategory`, optional retained recovery
+  directory, and optional diagnostic cause), and each non-fatal cleanup
+  diagnostic directly on the daemon thread through `AppSession`'s own
+  `java.util.logging.Logger`, uniformly even when an in-flight refresh finishes
+  after `close()` or `saveAndClose()`.
+- Unexpected programming failures (`RuntimeException` or a `null` returned
+  outcome) are logged at `Level.SEVERE` (`"GameData Refresh execution failure."`
+  with cause) without propagating or opening a modal dialog; fatal `Error`
+  instances are logged at `Level.SEVERE` with cause and rethrown out of
+  `execute(...)`.
+- Behavioral outcome-logging, failure-handling, and interrupted in-flight
+  `GameDataRefresh` tests now live in `AppSessionTest` (retaining
+  `GameDataRefreshOutcomeTestFixture`), and `ArchitectureTest` permanently
+  rejects `UpdateDataFiles` and the retired `ui.workers` package while enforcing
+  `AppSession`'s Swing-free `execute(...)` delegation seam.
+
+This follow-up leaves `GLOSSARY.md` and ADRs 0001–0003 unchanged and does not
+create a new ADR.
