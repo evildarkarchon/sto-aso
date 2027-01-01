@@ -344,19 +344,19 @@ public final class AssignmentPanel extends JPanel {
         txtEventSci = createNumericField(pnlStats, intFormat, 2, 5, Assignment::withEventSci);
         txtEventCritRating = createNumericField(pnlStats, intFormat, 2, 6, Assignment::withEventCritRate);
 
-        JPanel panel_1 = new JPanel();
-        panel_1.setBorder(null);
-        GridBagConstraints gbc_panel_1 = new GridBagConstraints();
-        gbc_panel_1.insets = new Insets(0, 0, 5, 0);
-        gbc_panel_1.weighty = 100.0;
-        gbc_panel_1.gridwidth = 4;
-        gbc_panel_1.fill = GridBagConstraints.BOTH;
-        gbc_panel_1.gridx = 0;
-        gbc_panel_1.gridy = 7;
-        pnlStats.add(panel_1, gbc_panel_1);
+        JPanel scorePanel = new JPanel();
+        scorePanel.setBorder(null);
+        GridBagConstraints scorePanelConstraints = new GridBagConstraints();
+        scorePanelConstraints.insets = new Insets(0, 0, 5, 0);
+        scorePanelConstraints.weighty = 100.0;
+        scorePanelConstraints.gridwidth = 4;
+        scorePanelConstraints.fill = GridBagConstraints.BOTH;
+        scorePanelConstraints.gridx = 0;
+        scorePanelConstraints.gridy = 7;
+        pnlStats.add(scorePanel, scorePanelConstraints);
 
         lblScore = new JLabel("Score");
-        panel_1.add(lblScore);
+        scorePanel.add(lblScore);
 
         initRunTime(gameData);
     }
@@ -492,6 +492,13 @@ public final class AssignmentPanel extends JPanel {
             int eventCritRate) {
     }
 
+    /**
+     * Populates the Assignment Template and Event combo boxes from {@code gameData},
+     * wires combo-box and critical-chance slider intent listeners, configures debug
+     * score visibility, and clears the initial Solution presentation.
+     *
+     * @param gameData reference data supplying Assignment Templates and Events
+     */
     private void initRunTime(GameData gameData) {
         lblScore.setVisible(Globals.DEBUG);
 
@@ -667,14 +674,7 @@ public final class AssignmentPanel extends JPanel {
         if (selected == NO_ASSIGNMENT_OPTION) {
             return true;
         }
-        if (selected instanceof AssignmentOption option && option.template() != null) {
-            AssignmentTemplate template = option.template();
-            return template.eng() == projected.requiredEng()
-                    && template.tac() == projected.requiredTac()
-                    && template.sci() == projected.requiredSci()
-                    && template.duration() == projected.duration();
-        }
-        return false;
+        return selected instanceof AssignmentOption option && option.matches(projected);
     }
 
     /** Returns whether the selected Event still matches the projected Assignment. */
@@ -683,14 +683,7 @@ public final class AssignmentPanel extends JPanel {
         if (selected == NO_EVENT_OPTION) {
             return true;
         }
-        if (selected instanceof EventOption option && option.event() != null) {
-            Event event = option.event();
-            return event.eng() == projected.eventEng()
-                    && event.tac() == projected.eventTac()
-                    && event.sci() == projected.eventSci()
-                    && event.critRate() == projected.eventCritRate();
-        }
-        return false;
+        return selected instanceof EventOption option && option.matches(projected);
     }
 
     /** Resets a combo box to its placeholder only when it is not already selected. */
@@ -799,7 +792,9 @@ public final class AssignmentPanel extends JPanel {
         constraints.gridy = gridy;
         container.add(field, constraints);
         field.addPropertyChangeListener("value", evt -> {
-            if (!acceptsAssignmentIntent()) {
+            // Re-check property name because PropertyChangeSupport delivers null-named
+            // wildcard PropertyChangeEvents to named listeners as well.
+            if (!"value".equals(evt.getPropertyName()) || !acceptsAssignmentIntent()) {
                 return;
             }
             if (evt.getNewValue() instanceof Number number) {
@@ -823,6 +818,18 @@ public final class AssignmentPanel extends JPanel {
      */
     private record AssignmentOption(String label, AssignmentTemplate template) {
 
+        /**
+         * Returns whether this option wraps an Assignment Template whose required
+         * stats and duration match {@code projected}.
+         */
+        private boolean matches(Assignment projected) {
+            return template != null
+                    && template.eng() == projected.requiredEng()
+                    && template.tac() == projected.requiredTac()
+                    && template.sci() == projected.requiredSci()
+                    && template.duration() == projected.duration();
+        }
+
         @Override
         public String toString() {
             return label;
@@ -834,6 +841,18 @@ public final class AssignmentPanel extends JPanel {
      * immutable {@link Event}.
      */
     private record EventOption(String label, Event event) {
+
+        /**
+         * Returns whether this option wraps an Event whose modifiers and critical
+         * rating match {@code projected}.
+         */
+        private boolean matches(Assignment projected) {
+            return event != null
+                    && event.eng() == projected.eventEng()
+                    && event.tac() == projected.eventTac()
+                    && event.sci() == projected.eventSci()
+                    && event.critRate() == projected.eventCritRate();
+        }
 
         @Override
         public String toString() {

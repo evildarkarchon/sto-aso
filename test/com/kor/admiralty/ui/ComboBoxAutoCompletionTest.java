@@ -12,15 +12,14 @@ import org.junit.jupiter.api.Test;
 
 import javax.swing.*;
 import javax.swing.plaf.basic.BasicComboBoxEditor;
-import javax.swing.plaf.metal.MetalLookAndFeel;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.Document;
 import javax.swing.text.JTextComponent;
-import java.awt.AWTEvent;
 import java.awt.Component;
-import java.awt.KeyboardFocusManager;
 import java.awt.event.ActionListener;
 import java.awt.event.FocusEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
@@ -29,6 +28,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 
+import static com.kor.admiralty.ui.ComboBoxTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -378,6 +378,157 @@ class ComboBoxAutoCompletionTest {
                     () -> assertEquals("Delta", comboBox.getSelectedItem()),
                     () -> assertEquals("Delta", editor.getText()),
                     () -> assertTrue(feedback.isEmpty()));
+        });
+    }
+
+    /**
+     * Modified {@code VK_BACK_SPACE} events that do not invoke {@code delete-previous}
+     * ({@code Ctrl}, {@code Alt}, {@code Meta}) never corrupt editor text or leave
+     * {@code hitBackspace} sticky, while {@code Shift+Backspace} follows Swing's
+     * {@code delete-previous} binding cleanly.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void modifiedBackspaceDoesNotLeaveStickyStateAndShiftBackspaceRewindsCleanly() throws Exception {
+        withRecordingLookAndFeel(feedback -> {
+            JComboBox<String> comboBox = new JComboBox<>(new String[]{"Placeholder", "Charter", "Delta"});
+            ComboBoxAutoCompletion.enable(comboBox);
+            JTextComponent editor = editorComponent(comboBox);
+
+            // Shift+Backspace is bound to delete-previous in Swing's InputMap and rewinds like plain Backspace.
+            editor.replaceSelection("ch");
+            assertEquals("Charter", comboBox.getSelectedItem());
+            dispatch(editor, keyPressed(editor, KeyEvent.VK_BACK_SPACE, InputEvent.SHIFT_DOWN_MASK));
+            assertAll(
+                    () -> assertEquals("Charter", comboBox.getSelectedItem()),
+                    () -> assertEquals("Charter", editor.getText()),
+                    () -> assertEquals(1, editor.getSelectionStart()),
+                    () -> assertEquals("Charter".length(), editor.getSelectionEnd()),
+                    () -> assertTrue(feedback.isEmpty()));
+
+            comboBox.setSelectedItem("Placeholder");
+            assertAll(
+                    () -> assertEquals("Placeholder", editor.getText()),
+                    () -> assertTrue(feedback.isEmpty()));
+
+            int[] unhandledModifiers = {
+                    InputEvent.CTRL_DOWN_MASK,
+                    InputEvent.ALT_DOWN_MASK,
+                    InputEvent.META_DOWN_MASK
+            };
+            for (int modifier : unhandledModifiers) {
+                // Full-selection state (caret at 0, selection 0..len).
+                comboBox.setSelectedItem("Charter");
+                feedback.clear();
+                dispatch(editor, keyPressed(editor, KeyEvent.VK_BACK_SPACE, modifier));
+                assertAll(
+                        () -> assertEquals("Charter", comboBox.getSelectedItem()),
+                        () -> assertEquals("Charter", editor.getText()),
+                        () -> assertTrue(feedback.isEmpty()));
+
+                comboBox.setSelectedItem("Placeholder");
+                assertAll(
+                        () -> assertEquals("Placeholder", comboBox.getSelectedItem()),
+                        () -> assertEquals("Placeholder", editor.getText()),
+                        () -> assertTrue(feedback.isEmpty()));
+
+                // Mid-typing state (caret at 2, selection 2..len).
+                editor.selectAll();
+                editor.replaceSelection("ch");
+                feedback.clear();
+                dispatch(editor, keyPressed(editor, KeyEvent.VK_BACK_SPACE, modifier));
+                assertAll(
+                        () -> assertEquals("Charter", comboBox.getSelectedItem()),
+                        () -> assertEquals("Charter", editor.getText()),
+                        () -> assertTrue(feedback.isEmpty()));
+
+                comboBox.setSelectedItem("Placeholder");
+                assertAll(
+                        () -> assertEquals("Placeholder", comboBox.getSelectedItem()),
+                        () -> assertEquals("Placeholder", editor.getText()),
+                        () -> assertTrue(feedback.isEmpty()));
+            }
+        });
+    }
+
+    /**
+     * Consumed, disabled, and non-editable {@code VK_BACK_SPACE} events never arm sticky
+     * backspace state, and {@code keyReleased} clears backspace state even if a later
+     * listener consumes {@code KEY_PRESSED}.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void consumedDisabledAndNonEditableBackspaceDoNotLeaveStickyState() throws Exception {
+        withRecordingLookAndFeel(feedback -> {
+            JComboBox<String> comboBox = new JComboBox<>(new String[]{"Placeholder", "Charter", "Delta"});
+            ComboBoxAutoCompletion.enable(comboBox);
+            JTextComponent editor = editorComponent(comboBox);
+
+            // Already-consumed Backspace key event.
+            editor.selectAll();
+            editor.replaceSelection("ch");
+            feedback.clear();
+            KeyEvent consumed = keyPressed(editor, KeyEvent.VK_BACK_SPACE);
+            consumed.consume();
+            dispatch(editor, consumed);
+            comboBox.setSelectedItem("Placeholder");
+            assertAll(
+                    () -> assertEquals("Placeholder", editor.getText()),
+                    () -> assertTrue(feedback.isEmpty()));
+
+            // Disabled combo box receiving Backspace.
+            editor.selectAll();
+            editor.replaceSelection("ch");
+            feedback.clear();
+            comboBox.setEnabled(false);
+            dispatch(editor, keyPressed(editor, KeyEvent.VK_BACK_SPACE));
+            comboBox.setSelectedItem("Placeholder");
+            comboBox.setEnabled(true);
+            assertAll(
+                    () -> assertEquals("Placeholder", editor.getText()),
+                    () -> assertTrue(feedback.isEmpty()));
+
+            // Non-editable editor receiving Backspace: Swing's own DeletePrevCharAction may beep
+            // on the read-only editor, but ComboBoxAutoCompletion must not emit feedback or stick.
+            editor.selectAll();
+            editor.replaceSelection("ch");
+            feedback.clear();
+            editor.setEditable(false);
+            dispatch(editor, keyPressed(editor, KeyEvent.VK_BACK_SPACE));
+            assertFalse(feedback.contains(comboBox),
+                    "ComboBoxAutoCompletion must not emit error feedback on a non-editable editor");
+            feedback.clear();
+            editor.setEditable(true);
+            comboBox.setSelectedItem("Placeholder");
+            assertAll(
+                    () -> assertEquals("Placeholder", editor.getText()),
+                    () -> assertTrue(feedback.isEmpty()));
+
+            // Later KeyListener consumes VK_BACK_SPACE; keyReleased clears state before programmatic reset.
+            KeyAdapter consumingLaterListener = new KeyAdapter() {
+                @Override
+                public void keyPressed(KeyEvent e) {
+                    if (e.getKeyCode() == KeyEvent.VK_BACK_SPACE) {
+                        e.consume();
+                    }
+                }
+            };
+            editor.addKeyListener(consumingLaterListener);
+            try {
+                editor.selectAll();
+                editor.replaceSelection("ch");
+                feedback.clear();
+                dispatch(editor, keyPressed(editor, KeyEvent.VK_BACK_SPACE));
+                dispatch(editor, keyReleased(editor, KeyEvent.VK_BACK_SPACE));
+                comboBox.setSelectedItem("Placeholder");
+                assertAll(
+                        () -> assertEquals("Placeholder", editor.getText()),
+                        () -> assertTrue(feedback.isEmpty()));
+            } finally {
+                editor.removeKeyListener(consumingLaterListener);
+            }
         });
     }
 
@@ -740,50 +891,5 @@ class ComboBoxAutoCompletionTest {
         public void removeActionListener(ActionListener l) {
             // Not needed for non-text editor test.
         }
-    }
-
-    /** Delivers a synthetic key or focus event directly to a headless Swing component. */
-    private static void dispatch(Component target, AWTEvent event) {
-        KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(target, event);
-    }
-
-    /** Creates a KEY_PRESSED event targeting the supplied editor component. */
-    private static KeyEvent keyPressed(Component target, int keyCode) {
-        return new KeyEvent(target, KeyEvent.KEY_PRESSED, 0L, 0, keyCode, KeyEvent.CHAR_UNDEFINED);
-    }
-
-    /** Runs a Swing test action under a LookAndFeel that records error-feedback targets. */
-    private static void withRecordingLookAndFeel(ThrowingConsumer<List<Component>> action) throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-            LookAndFeel previous = UIManager.getLookAndFeel();
-            List<Component> feedbackTargets = new ArrayList<>();
-            try {
-                UIManager.setLookAndFeel(new MetalLookAndFeel() {
-                    @Override
-                    public void provideErrorFeedback(Component component) {
-                        feedbackTargets.add(component);
-                    }
-                });
-                action.accept(feedbackTargets);
-            } catch (Exception e) {
-                throw new AssertionError(e);
-            } finally {
-                try {
-                    UIManager.setLookAndFeel(previous);
-                } catch (UnsupportedLookAndFeelException e) {
-                    throw new AssertionError(e);
-                }
-            }
-        });
-    }
-
-    @FunctionalInterface
-    private interface ThrowingConsumer<T> {
-        void accept(T value) throws Exception;
-    }
-
-    /** Returns the JTextComponent backing a standard editable combo box. */
-    private static JTextComponent editorComponent(JComboBox<?> comboBox) {
-        return assertInstanceOf(JTextComponent.class, comboBox.getEditor().getEditorComponent());
     }
 }

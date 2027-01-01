@@ -30,12 +30,10 @@ import org.junit.jupiter.params.provider.MethodSource;
 import javax.swing.*;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
-import javax.swing.plaf.metal.MetalLookAndFeel;
 import javax.swing.text.JTextComponent;
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Font;
-import java.awt.KeyboardFocusManager;
 import java.awt.event.ActionListener;
 import java.awt.event.KeyEvent;
 import java.beans.PropertyChangeEvent;
@@ -49,6 +47,7 @@ import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
+import static com.kor.admiralty.ui.ComboBoxTestSupport.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -481,7 +480,7 @@ class AssignmentPanelTest {
 
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
-            List<JComboBox<?>> combos = comboBoxes(editor);
+            List<JComboBox> combos = components(editor, JComboBox.class);
             assertEquals(2, combos.size());
             JComboBox<?> assignmentCombo = combos.get(0);
             JComboBox<?> eventCombo = combos.get(1);
@@ -546,11 +545,11 @@ class AssignmentPanelTest {
 
         withRecordingLookAndFeel(feedback -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
-            List<JComboBox<?>> combos = comboBoxes(editor);
+            List<JComboBox> combos = components(editor, JComboBox.class);
             JComboBox<?> assignmentCombo = combos.get(0);
             JComboBox<?> eventCombo = combos.get(1);
-            JTextComponent assignmentField = comboEditorField(assignmentCombo);
-            JTextComponent eventField = comboEditorField(eventCombo);
+            JTextComponent assignmentField = editorComponent(assignmentCombo);
+            JTextComponent eventField = editorComponent(eventCombo);
 
             List<Assignment> edits = new ArrayList<>();
             Consumer<Assignment> owner = new Consumer<>() {
@@ -584,9 +583,8 @@ class AssignmentPanelTest {
 
             edits.clear();
             feedback.clear();
-            KeyEvent deleteEvent = new KeyEvent(
-                    assignmentField, KeyEvent.KEY_PRESSED, 0L, 0, KeyEvent.VK_DELETE, KeyEvent.CHAR_UNDEFINED);
-            KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(assignmentField, deleteEvent);
+            KeyEvent deleteEvent = keyPressed(assignmentField, KeyEvent.VK_DELETE);
+            dispatch(assignmentField, deleteEvent);
             assertAll(
                     () -> assertTrue(deleteEvent.isConsumed()),
                     () -> assertEquals(chart.name(), assignmentCombo.getSelectedItem().toString()),
@@ -623,11 +621,11 @@ class AssignmentPanelTest {
 
         withRecordingLookAndFeel(feedback -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
-            List<JComboBox<?>> combos = comboBoxes(editor);
+            List<JComboBox> combos = components(editor, JComboBox.class);
             JComboBox<?> assignmentCombo = combos.get(0);
             JComboBox<?> eventCombo = combos.get(1);
-            JTextComponent assignmentField = comboEditorField(assignmentCombo);
-            JTextComponent eventField = comboEditorField(eventCombo);
+            JTextComponent assignmentField = editorComponent(assignmentCombo);
+            JTextComponent eventField = editorComponent(eventCombo);
 
             Consumer<Assignment> owner = new Consumer<>() {
                 @Override
@@ -639,10 +637,7 @@ class AssignmentPanelTest {
 
             assignmentField.selectAll();
             assignmentField.replaceSelection("ch");
-            KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(
-                    assignmentField,
-                    new KeyEvent(assignmentField, KeyEvent.KEY_PRESSED, 0L, 0,
-                            KeyEvent.VK_BACK_SPACE, KeyEvent.CHAR_UNDEFINED));
+            dispatch(assignmentField, keyPressed(assignmentField, KeyEvent.VK_BACK_SPACE));
             assertEquals(1, assignmentField.getSelectionStart());
 
             List<String> assignmentSnapshots = recordDocumentSnapshots(assignmentField);
@@ -657,10 +652,7 @@ class AssignmentPanelTest {
 
             eventField.selectAll();
             eventField.replaceSelection("io");
-            KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(
-                    eventField,
-                    new KeyEvent(eventField, KeyEvent.KEY_PRESSED, 0L, 0,
-                            KeyEvent.VK_BACK_SPACE, KeyEvent.CHAR_UNDEFINED));
+            dispatch(eventField, keyPressed(eventField, KeyEvent.VK_BACK_SPACE));
             assertEquals(1, eventField.getSelectionStart());
 
             List<String> eventSnapshots = recordDocumentSnapshots(eventField);
@@ -697,48 +689,18 @@ class AssignmentPanelTest {
         return snapshots;
     }
 
-    /** Runs a Swing test action under a LookAndFeel that records error-feedback targets. */
-    private static void withRecordingLookAndFeel(Consumer<List<Component>> action) throws Exception {
-        SwingUtilities.invokeAndWait(() -> {
-            LookAndFeel previous = UIManager.getLookAndFeel();
-            List<Component> feedbackTargets = new ArrayList<>();
-            try {
-                UIManager.setLookAndFeel(new MetalLookAndFeel() {
-                    @Override
-                    public void provideErrorFeedback(Component component) {
-                        feedbackTargets.add(component);
-                    }
-                });
-                action.accept(feedbackTargets);
-            } catch (UnsupportedLookAndFeelException e) {
-                throw new AssertionError(e);
-            } finally {
-                try {
-                    UIManager.setLookAndFeel(previous);
-                } catch (UnsupportedLookAndFeelException e) {
-                    throw new AssertionError(e);
-                }
-            }
-        });
-    }
-
-    /** Returns the editable text component backing a combo box. */
-    private static JTextComponent comboEditorField(JComboBox<?> comboBox) {
-        return assertInstanceOf(JTextComponent.class, comboBox.getEditor().getEditorComponent());
-    }
-
-    /** Collects all combo boxes in visual traversal order inside the editor. */
-    private static List<JComboBox<?>> comboBoxes(Container container) {
-        List<JComboBox<?>> combos = new ArrayList<>();
+    /** Collects all components of one type inside a container in visual traversal order. */
+    private static <T extends Component> List<T> components(Container container, Class<T> componentType) {
+        List<T> found = new ArrayList<>();
         for (Component component : container.getComponents()) {
-            if (component instanceof JComboBox<?> combo) {
-                combos.add(combo);
+            if (componentType.isInstance(component)) {
+                found.add(componentType.cast(component));
             }
             if (component instanceof Container child) {
-                combos.addAll(comboBoxes(child));
+                found.addAll(components(child, componentType));
             }
         }
-        return combos;
+        return found;
     }
 
     /**
@@ -772,7 +734,7 @@ class AssignmentPanelTest {
             List<Assignment> edits = new ArrayList<>();
             editor.setAssignment(INITIAL, edits::add);
 
-            List<JFormattedTextField> fields = formattedFields(editor);
+            List<JFormattedTextField> fields = components(editor, JFormattedTextField.class);
             assertEquals(7, fields.size());
             for (JFormattedTextField field : fields) {
                 field.setEnabled(false);
@@ -784,28 +746,15 @@ class AssignmentPanelTest {
                 field.setValue(null);
                 for (PropertyChangeListener listener : field.getPropertyChangeListeners("value")) {
                     listener.propertyChange(new PropertyChangeEvent(field, "value", 0, "non-numeric"));
+                    listener.propertyChange(new PropertyChangeEvent(field, null, 0, 99));
                 }
             }
             assertTrue(edits.isEmpty(),
-                    "Non-value, null, and non-Number property changes must emit zero intents");
+                    "Non-value, null-name, null-value, and non-Number property changes must emit zero intents");
 
             editor.numericControls().setAssignmentEng(81);
             assertEquals(List.of(new Assignment(81, 22, 33, 4, 5, 6, 7, 20, 95)), edits);
         });
-    }
-
-    /** Collects all numeric formatted fields inside the editor in traversal order. */
-    private static List<JFormattedTextField> formattedFields(Container container) {
-        List<JFormattedTextField> fields = new ArrayList<>();
-        for (Component component : container.getComponents()) {
-            if (component instanceof JFormattedTextField field) {
-                fields.add(field);
-            }
-            if (component instanceof Container child) {
-                fields.addAll(formattedFields(child));
-            }
-        }
-        return fields;
     }
 
     /**
@@ -826,11 +775,11 @@ class AssignmentPanelTest {
 
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
-            List<JComboBox<?>> combos = comboBoxes(editor);
+            List<JComboBox> combos = components(editor, JComboBox.class);
             JComboBox<?> assignmentCombo = combos.get(0);
             JComboBox<?> eventCombo = combos.get(1);
-            JTextComponent assignmentField = comboEditorField(assignmentCombo);
-            JTextComponent eventField = comboEditorField(eventCombo);
+            JTextComponent assignmentField = editorComponent(assignmentCombo);
+            JTextComponent eventField = editorComponent(eventCombo);
 
             List<Assignment> edits = new ArrayList<>();
             Consumer<Assignment> owner = new Consumer<>() {
@@ -884,11 +833,11 @@ class AssignmentPanelTest {
 
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
-            List<JComboBox<?>> combos = comboBoxes(editor);
+            List<JComboBox> combos = components(editor, JComboBox.class);
             JComboBox<?> assignmentCombo = combos.get(0);
             JComboBox<?> eventCombo = combos.get(1);
-            JTextComponent assignmentField = comboEditorField(assignmentCombo);
-            JTextComponent eventField = comboEditorField(eventCombo);
+            JTextComponent assignmentField = editorComponent(assignmentCombo);
+            JTextComponent eventField = editorComponent(eventCombo);
 
             List<Assignment> edits = new ArrayList<>();
             Consumer<Assignment> owner = new Consumer<>() {
@@ -942,10 +891,10 @@ class AssignmentPanelTest {
 
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
-            List<JComboBox<?>> combos = comboBoxes(editor);
+            List<JComboBox> combos = components(editor, JComboBox.class);
             JComboBox<?> assignmentCombo = combos.get(0);
             JComboBox<?> eventCombo = combos.get(1);
-            JSlider slider = sliders(editor).getFirst();
+            JSlider slider = components(editor, JSlider.class).getFirst();
 
             List<Assignment> edits = new ArrayList<>();
             Consumer<Assignment> owner = new Consumer<>() {
@@ -990,10 +939,10 @@ class AssignmentPanelTest {
 
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
-            List<JComboBox<?>> combos = comboBoxes(editor);
+            List<JComboBox> combos = components(editor, JComboBox.class);
             JComboBox<?> assignmentCombo = combos.get(0);
             JComboBox<?> eventCombo = combos.get(1);
-            JSlider slider = sliders(editor).getFirst();
+            JSlider slider = components(editor, JSlider.class).getFirst();
 
             Consumer<Assignment> owner = new Consumer<>() {
                 @Override
@@ -1040,11 +989,11 @@ class AssignmentPanelTest {
 
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
-            List<JComboBox<?>> combos = comboBoxes(editor);
+            List<JComboBox> combos = components(editor, JComboBox.class);
             JComboBox<?> assignmentCombo = combos.get(0);
             JComboBox<?> eventCombo = combos.get(1);
-            JTextComponent assignmentField = comboEditorField(assignmentCombo);
-            JTextComponent eventField = comboEditorField(eventCombo);
+            JTextComponent assignmentField = editorComponent(assignmentCombo);
+            JTextComponent eventField = editorComponent(eventCombo);
 
             List<Assignment> edits = new ArrayList<>();
             Consumer<Assignment> owner = new Consumer<>() {
@@ -1113,11 +1062,11 @@ class AssignmentPanelTest {
 
         withRecordingLookAndFeel(feedback -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
-            List<JComboBox<?>> combos = comboBoxes(editor);
+            List<JComboBox> combos = components(editor, JComboBox.class);
             JComboBox<?> assignmentCombo = combos.get(0);
             JComboBox<?> eventCombo = combos.get(1);
-            JTextComponent assignmentField = comboEditorField(assignmentCombo);
-            JTextComponent eventField = comboEditorField(eventCombo);
+            JTextComponent assignmentField = editorComponent(assignmentCombo);
+            JTextComponent eventField = editorComponent(eventCombo);
 
             List<Assignment> edits = new ArrayList<>();
             Consumer<Assignment> owner = new Consumer<>() {
@@ -1131,17 +1080,11 @@ class AssignmentPanelTest {
 
             assignmentField.selectAll();
             assignmentField.replaceSelection("ch");
-            KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(
-                    assignmentField,
-                    new KeyEvent(assignmentField, KeyEvent.KEY_PRESSED, 0L, 0,
-                            KeyEvent.VK_BACK_SPACE, KeyEvent.CHAR_UNDEFINED));
+            dispatch(assignmentField, keyPressed(assignmentField, KeyEvent.VK_BACK_SPACE));
 
             eventField.selectAll();
             eventField.replaceSelection("io");
-            KeyboardFocusManager.getCurrentKeyboardFocusManager().redispatchEvent(
-                    eventField,
-                    new KeyEvent(eventField, KeyEvent.KEY_PRESSED, 0L, 0,
-                            KeyEvent.VK_BACK_SPACE, KeyEvent.CHAR_UNDEFINED));
+            dispatch(eventField, keyPressed(eventField, KeyEvent.VK_BACK_SPACE));
 
             edits.clear();
             feedback.clear();
@@ -1177,11 +1120,11 @@ class AssignmentPanelTest {
 
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
-            List<JComboBox<?>> combos = comboBoxes(editor);
+            List<JComboBox> combos = components(editor, JComboBox.class);
             JComboBox<?> assignmentCombo = combos.get(0);
             JComboBox<?> eventCombo = combos.get(1);
-            JTextComponent assignmentField = comboEditorField(assignmentCombo);
-            JTextComponent eventField = comboEditorField(eventCombo);
+            JTextComponent assignmentField = editorComponent(assignmentCombo);
+            JTextComponent eventField = editorComponent(eventCombo);
 
             Consumer<Assignment> normalizingOwner = new Consumer<>() {
                 @Override
@@ -1218,18 +1161,63 @@ class AssignmentPanelTest {
         });
     }
 
-    /** Collects all sliders inside the editor in traversal order. */
-    private static List<JSlider> sliders(Container container) {
-        List<JSlider> found = new ArrayList<>();
-        for (Component component : container.getComponents()) {
-            if (component instanceof JSlider slider) {
-                found.add(slider);
-            }
-            if (component instanceof Container child) {
-                found.addAll(sliders(child));
-            }
-        }
-        return found;
+    /**
+     * Projecting a non-empty Assignment when either combo box holds a non-option
+     * selection (neither an Assignment Template option nor an Event option, including
+     * raw strings or {@code null}) silently reconciles both combo boxes back to their
+     * placeholders.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void projectingNonEmptyAssignmentReconcilesNonOptionComboSelectionsToPlaceholdersSilently() throws Exception {
+        AssignmentTemplate chart = new AssignmentTemplate(
+                "Chart the B'Tran Cluster", Rarity.Uncommon, 45, 40, 65, 2, 30);
+        Event ionStorm = new Event("Ion Storm", -10, 15, -5, 5, EventReward.DilithiumS);
+        GameData gameData = GameData.builder()
+                .assignmentTemplates(List.of(chart))
+                .events(List.of(ionStorm))
+                .build();
+
+        SwingUtilities.invokeAndWait(() -> {
+            AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
+            List<JComboBox> combos = components(editor, JComboBox.class);
+            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> eventCombo = combos.get(1);
+            JTextComponent assignmentField = editorComponent(assignmentCombo);
+            JTextComponent eventField = editorComponent(eventCombo);
+
+            List<Assignment> edits = new ArrayList<>();
+            // Keep the non-option selections in place before projecting (avoid synchronous owner reprojection
+            // resetting them during setSelectedItem).
+            assignmentCombo.setSelectedItem("Custom Assignment");
+            eventCombo.setSelectedItem("Custom Event");
+            assertEquals("Custom Assignment", assignmentCombo.getSelectedItem());
+            assertEquals("Custom Event", eventCombo.getSelectedItem());
+
+            editor.setAssignment(INITIAL, edits::add);
+            assertAll(
+                    () -> assertTrue(edits.isEmpty(), "Reconciliation must emit zero intents"),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentField.getText()),
+                    () -> assertEquals("~~ Select Event ~~", eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Event ~~", eventField.getText()));
+
+            // Null selections on editable combo boxes must also reconcile silently to placeholders.
+            assignmentCombo.setSelectedItem(null);
+            eventCombo.setSelectedItem(null);
+            assertNull(assignmentCombo.getSelectedItem());
+            assertNull(eventCombo.getSelectedItem());
+            edits.clear();
+
+            editor.setAssignment(INITIAL.withEventCritRate(25), edits::add);
+            assertAll(
+                    () -> assertTrue(edits.isEmpty(), "Reconciliation must emit zero intents"),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Assignment ~~", assignmentField.getText()),
+                    () -> assertEquals("~~ Select Event ~~", eventCombo.getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Event ~~", eventField.getText()));
+        });
     }
 
     /**

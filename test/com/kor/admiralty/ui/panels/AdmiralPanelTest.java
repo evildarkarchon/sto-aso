@@ -189,6 +189,16 @@ class AdmiralPanelTest {
     }
 
     /**
+     * Returns the visible editor text of an editable combo box.
+     *
+     * @param comboBox editable combo box to inspect
+     * @return current text displayed by the combo box's editor component
+     */
+    private static String comboEditorText(JComboBox<?> comboBox) {
+        return assertInstanceOf(JTextComponent.class, comboBox.getEditor().getEditorComponent()).getText();
+    }
+
+    /**
      * Finds one manual numeric field by its stable GridBag position in Assignment
      * statistics.
      *
@@ -1424,23 +1434,17 @@ class AdmiralPanelTest {
                     () -> assertEquals(Assignment.empty(), admiral.getAssignment(1)),
                     () -> assertEquals(expectedInactive, admiral.getAssignment(2)),
                     () -> assertEquals("~~ Select Assignment ~~", slot0Combos.get(0).getSelectedItem().toString()),
-                    () -> assertEquals("~~ Select Assignment ~~",
-                            ((JTextComponent) slot0Combos.get(0).getEditor().getEditorComponent()).getText()),
+                    () -> assertEquals("~~ Select Assignment ~~", comboEditorText(slot0Combos.get(0))),
                     () -> assertEquals("~~ Select Event ~~", slot0Combos.get(1).getSelectedItem().toString()),
-                    () -> assertEquals("~~ Select Event ~~",
-                            ((JTextComponent) slot0Combos.get(1).getEditor().getEditorComponent()).getText()),
+                    () -> assertEquals("~~ Select Event ~~", comboEditorText(slot0Combos.get(1))),
                     () -> assertEquals("~~ Select Assignment ~~", slot1Combos.get(0).getSelectedItem().toString()),
-                    () -> assertEquals("~~ Select Assignment ~~",
-                            ((JTextComponent) slot1Combos.get(0).getEditor().getEditorComponent()).getText()),
+                    () -> assertEquals("~~ Select Assignment ~~", comboEditorText(slot1Combos.get(0))),
                     () -> assertEquals("~~ Select Event ~~", slot1Combos.get(1).getSelectedItem().toString()),
-                    () -> assertEquals("~~ Select Event ~~",
-                            ((JTextComponent) slot1Combos.get(1).getEditor().getEditorComponent()).getText()),
+                    () -> assertEquals("~~ Select Event ~~", comboEditorText(slot1Combos.get(1))),
                     () -> assertEquals(inactiveTemplate.name(), slot2Combos.get(0).getSelectedItem().toString()),
-                    () -> assertEquals(inactiveTemplate.name(),
-                            ((JTextComponent) slot2Combos.get(0).getEditor().getEditorComponent()).getText()),
+                    () -> assertEquals(inactiveTemplate.name(), comboEditorText(slot2Combos.get(0))),
                     () -> assertEquals(inactiveEvent.name(), slot2Combos.get(1).getSelectedItem().toString()),
-                    () -> assertEquals(inactiveEvent.name(),
-                            ((JTextComponent) slot2Combos.get(1).getEditor().getEditorComponent()).getText()),
+                    () -> assertEquals(inactiveEvent.name(), comboEditorText(slot2Combos.get(1))),
                     () -> assertEquals(71, ((Number) formattedFieldAt(
                             assignments.pnlAssignments[2], 1, 3).getValue()).intValue()),
                     () -> assertEquals(100, ((Number) formattedFieldAt(
