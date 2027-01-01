@@ -8,6 +8,7 @@ import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.*;
+import com.kor.admiralty.io.AtomicFileReplacement;
 import com.kor.admiralty.io.GameData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -148,7 +149,7 @@ class ShipArtworkTimingTest {
     void finalFlushIncludesSuccessArrivingDuringEarlierInstallation() {
         var current = new java.util.concurrent.atomic.AtomicReference<ShipArtwork>();
         var installs = new java.util.concurrent.atomic.AtomicInteger();
-        ShipArtworkArchive.FileMover mover = (source, target, options) -> {
+        AtomicFileReplacement.FileMover mover = (source, target, options) -> {
             if (installs.incrementAndGet() == 1) {
                 try {
                     java.util.concurrent.CompletableFuture.runAsync(() -> succeed(current.get(), 1))
@@ -157,7 +158,7 @@ class ShipArtworkTimingTest {
                     throw new AssertionError("Acquisition must progress during archive installation", failure);
                 }
             }
-            return Files.move(source, target, options);
+            Files.move(source, target, options);
         };
         try (ShipArtwork artwork = new ShipArtwork(directory, GameData.builder().ships(ships).build(), List.of(),
                 name -> getClass().getResourceAsStream("/com/kor/admiralty/ui/resources/" + name),
@@ -182,7 +183,7 @@ class ShipArtworkTimingTest {
                 (name, done) -> done.accept(source()), () -> Instant.parse("2026-01-01T00:00:00Z"),
                 (source, target, options) -> {
                     installs.incrementAndGet();
-                    return Files.move(source, target, options);
+                    Files.move(source, target, options);
                 }, timing)) {
             timing.advance(0);
             assertFresh(0);
@@ -263,7 +264,7 @@ class ShipArtworkTimingTest {
                         Thread.currentThread().interrupt();
                         throw new AssertionError(interrupted);
                     }
-                    return Files.move(source, target, options);
+                    Files.move(source, target, options);
                 }, timing);
         try {
             requests.getFirst().accept(source());

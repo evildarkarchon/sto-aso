@@ -8,18 +8,15 @@ import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
 import com.kor.admiralty.enums.ShipFaction;
+import com.kor.admiralty.io.AtomicFileReplacement;
 
 import javax.imageio.ImageIO;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
-import java.nio.file.CopyOption;
-import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
@@ -42,8 +39,6 @@ import java.util.zip.ZipOutputStream;
 /** Reads and installs the private, versioned Ship Artwork archive. */
 final class ShipArtworkArchive {
     static final String FILENAME = "ship-artwork-v2.zip";
-    static final String REPLACEMENT_FILENAME = "ship-artwork-v2.zip.new";
-    private static final String BACKUP_FILENAME = "ship-artwork-v2.zip.previous";
     static final int SCHEMA_VERSION = 2;
     static final int RECIPE_VERSION = 1;
     private static final String MANIFEST = "manifest.properties";
@@ -53,16 +48,12 @@ final class ShipArtworkArchive {
     private static final System.Logger LOGGER = System.getLogger(ShipArtworkArchive.class.getName());
 
     private final Path archive;
-    private final Path replacement;
-    private final Path backup;
-    private final FileMover fileMover;
+    private final AtomicFileReplacement.FileMover fileMover;
 
     /** Supplies the narrow archive-move boundary used by installation and quarantine fault tests. */
-    ShipArtworkArchive(Path dataDirectory, FileMover fileMover) {
+    ShipArtworkArchive(Path dataDirectory, AtomicFileReplacement.FileMover fileMover) {
         Path directory = Objects.requireNonNull(dataDirectory, "dataDirectory");
         archive = directory.resolve(FILENAME);
-        replacement = directory.resolve(REPLACEMENT_FILENAME);
-        backup = directory.resolve(BACKUP_FILENAME);
         this.fileMover = Objects.requireNonNull(fileMover, "fileMover");
     }
 
@@ -233,7 +224,7 @@ final class ShipArtworkArchive {
      */
     void save(State state) throws IOException {
         Objects.requireNonNull(state, "state");
-        Files.createDirectories(replacement.getParent());
+        Files.createDirectories(archive.getParent());
 
         List<Map.Entry<Identity, BufferedImage>> entries = new ArrayList<>(state.artwork().entrySet());
         entries.sort(Map.Entry.comparingByKey(Comparator.comparing(Identity::archiveId)));
@@ -257,66 +248,20 @@ final class ShipArtworkArchive {
 
         byte[] manifest = manifest(entries, legacyEntries, sources, images,
                 state.freshness(), state.refreshDue());
-        try (ZipOutputStream zip = new ZipOutputStream(Files.newOutputStream(replacement))) {
-            write(zip, MANIFEST, manifest);
-            write(zip, MANIFEST_DIGEST, (digest(manifest) + "\n").getBytes(StandardCharsets.US_ASCII));
-            for (Map.Entry<Identity, BufferedImage> entry : entries) {
-                String id = entry.getKey().archiveId();
-                write(zip, "artwork/" + id + ".png", images.get(id));
+        AtomicFileReplacement.replace(archive, output -> {
+            try (ZipOutputStream zip = new ZipOutputStream(output)) {
+                write(zip, MANIFEST, manifest);
+                write(zip, MANIFEST_DIGEST, (digest(manifest) + "\n").getBytes(StandardCharsets.US_ASCII));
+                for (Map.Entry<Identity, BufferedImage> entry : entries) {
+                    String id = entry.getKey().archiveId();
+                    write(zip, "artwork/" + id + ".png", images.get(id));
+                }
+                for (Map.Entry<LegacyIdentity, BufferedImage> entry : legacyEntries) {
+                    String id = entry.getKey().archiveId();
+                    write(zip, "legacy/" + id + ".png", images.get(id));
+                }
             }
-            for (Map.Entry<LegacyIdentity, BufferedImage> entry : legacyEntries) {
-                String id = entry.getKey().archiveId();
-                write(zip, "legacy/" + id + ".png", images.get(id));
-            }
-        }
-
-        try {
-            fileMover.move(replacement, archive,
-                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-        } catch (AtomicMoveNotSupportedException | FileAlreadyExistsException unsupported) {
-            installWithRollback();
-        }
-    }
-
-    /**
-     * Installs the completed replacement non-atomically while retaining a restorable prior archive.
-     * If restoration itself fails, the completed prior bytes remain at the private backup path.
-     */
-    private void installWithRollback() throws IOException {
-        if (Files.notExists(archive)) {
-            fileMover.move(replacement, archive, StandardCopyOption.REPLACE_EXISTING);
-            return;
-        }
-
-        // Finish the backup before allowing a non-atomic provider to touch the live archive.
-        Files.copy(archive, backup,
-                StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
-        try {
-            fileMover.move(replacement, archive, StandardCopyOption.REPLACE_EXISTING);
-        } catch (IOException installationFailure) {
-            try {
-                Files.copy(backup, archive,
-                        StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES);
-            } catch (IOException restorationFailure) {
-                // Retain the private backup when even restoring known-good bytes is unavailable.
-                installationFailure.addSuppressed(restorationFailure);
-                throw installationFailure;
-            }
-            try {
-                Files.deleteIfExists(backup);
-            } catch (IOException cleanupFailure) {
-                // A redundant backup is safer than obscuring the original installation failure.
-                installationFailure.addSuppressed(cleanupFailure);
-            }
-            throw installationFailure;
-        }
-        try {
-            Files.deleteIfExists(backup);
-        } catch (IOException cleanupFailure) {
-            // The newly installed archive is valid; leftover rollback evidence is nonfatal.
-            LOGGER.log(System.Logger.Level.WARNING,
-                    "Cannot remove prior Ship Artwork archive backup: " + backup, cleanupFailure);
-        }
+        }, fileMover);
     }
 
     /** Builds deterministic line-oriented metadata for digesting and operator inspection. */
@@ -571,16 +516,4 @@ final class ShipArtworkArchive {
 
     /** Per-source timestamps and launch-time refresh eligibility. */
     private record SourceState(Map<String, Instant> freshness, Set<String> refreshDue) { }
-
-    /** Moves an archive using filesystem-provider semantics for installation or quarantine. */
-    @FunctionalInterface
-    interface FileMover {
-        /**
-         * Moves one archive with the requested provider options, without replacement for quarantine.
-         *
-         * @return destination path
-         * @throws IOException if the move fails
-         */
-        Path move(Path source, Path target, CopyOption... options) throws IOException;
-    }
 }

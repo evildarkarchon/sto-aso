@@ -5,6 +5,7 @@
 package com.kor.admiralty.ui.artwork;
 
 import com.kor.admiralty.beans.Ship;
+import com.kor.admiralty.io.AtomicFileReplacement;
 import com.kor.admiralty.io.GameData;
 
 import javax.swing.ImageIcon;
@@ -144,7 +145,7 @@ public final class ShipArtwork implements AutoCloseable {
     ShipArtwork(Path dataDirectory, GameData gameData, Collection<? extends Ship> initialRosterShips,
                 Function<String, InputStream> resources,
                 BiConsumer<String, Consumer<BufferedImage>> acquisition, Supplier<Instant> now,
-                ShipArtworkArchive.FileMover fileMover) {
+                AtomicFileReplacement.FileMover fileMover) {
         this(dataDirectory, gameData, initialRosterShips, resources, acquisition, now, fileMover,
                 new ArtworkTiming());
     }
@@ -157,7 +158,7 @@ public final class ShipArtwork implements AutoCloseable {
     ShipArtwork(Path dataDirectory, GameData gameData, Collection<? extends Ship> initialRosterShips,
                 Function<String, InputStream> resources,
                 BiConsumer<String, Consumer<BufferedImage>> acquisition, Supplier<Instant> now,
-                ShipArtworkArchive.FileMover fileMover, ArtworkTiming timing) {
+                AtomicFileReplacement.FileMover fileMover, ArtworkTiming timing) {
         this.timing = Objects.requireNonNull(timing, "timing");
         this.acquisition = Objects.requireNonNull(acquisition, "acquisition");
         this.now = Objects.requireNonNull(now, "now");

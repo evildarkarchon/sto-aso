@@ -30,6 +30,7 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.CopyOption;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
@@ -395,9 +396,10 @@ class AdmiralsStoreTest {
         Path targetFile = tempDir.resolve("admirals.xml");
         byte[] originalBytes = Files.readAllBytes(targetFile);
 
-        AdmiralsStore failingStore = new AdmiralsStore((source, target, options) -> {
+        AtomicFileReplacement.FileMover failingMover = (source, target, options) -> {
             throw new IOException("Simulated move failure");
-        });
+        };
+        AdmiralsStore failingStore = new AdmiralsStore(failingMover);
 
         AdmiralsStoreException failure = assertThrows(
                 AdmiralsStoreException.class,
@@ -445,7 +447,7 @@ class AdmiralsStoreTest {
 
         AtomicInteger atomicAttempts = new AtomicInteger();
         AtomicInteger fallbackAttempts = new AtomicInteger();
-        AdmiralsStore fallbackStore = new AdmiralsStore((source, target, options) -> {
+        AtomicFileReplacement.FileMover fallbackMover = (source, target, options) -> {
             if (hasOption(options, StandardCopyOption.ATOMIC_MOVE)) {
                 atomicAttempts.incrementAndGet();
                 throw new AtomicMoveNotSupportedException(
@@ -455,7 +457,8 @@ class AdmiralsStoreTest {
             }
             fallbackAttempts.incrementAndGet();
             Files.move(source, target, options);
-        });
+        };
+        AdmiralsStore fallbackStore = new AdmiralsStore(fallbackMover);
 
         fallbackStore.save(tempDir, updated);
 
@@ -509,14 +512,15 @@ class AdmiralsStoreTest {
 
         AtomicInteger atomicAttempts = new AtomicInteger();
         AtomicInteger fallbackAttempts = new AtomicInteger();
-        AdmiralsStore fallbackStore = new AdmiralsStore((source, target, options) -> {
+        AtomicFileReplacement.FileMover fallbackMover = (source, target, options) -> {
             if (hasOption(options, StandardCopyOption.ATOMIC_MOVE)) {
                 atomicAttempts.incrementAndGet();
                 throw new FileAlreadyExistsException(target.toString());
             }
             fallbackAttempts.incrementAndGet();
             Files.move(source, target, options);
-        });
+        };
+        AdmiralsStore fallbackStore = new AdmiralsStore(fallbackMover);
 
         fallbackStore.save(tempDir, replaced);
 
@@ -570,7 +574,7 @@ class AdmiralsStoreTest {
         Path targetFile = tempDir.resolve("admirals.xml");
         byte[] originalBytes = Files.readAllBytes(targetFile);
 
-        AdmiralsStore failingFallbackStore = new AdmiralsStore((source, target, options) -> {
+        AtomicFileReplacement.FileMover failingFallbackMover = (source, target, options) -> {
             if (hasOption(options, StandardCopyOption.ATOMIC_MOVE)) {
                 throw new AtomicMoveNotSupportedException(
                         source.toString(),
@@ -580,7 +584,8 @@ class AdmiralsStoreTest {
             // Corrupt the live target before failing to prove rollback restores backup bytes.
             Files.writeString(target, "<corrupted-partial-write");
             throw new IOException("Simulated non-atomic move failure");
-        });
+        };
+        AdmiralsStore failingFallbackStore = new AdmiralsStore(failingFallbackMover);
 
         AdmiralsStoreException failure = assertThrows(
                 AdmiralsStoreException.class,
@@ -682,6 +687,37 @@ class AdmiralsStoreTest {
                 System.setProperty(propertyName, previousFactory);
             }
         }
+    }
+
+    /**
+     * Verifies constructing AdmiralsStore with a null FileMover fails fast with
+     * NullPointerException.
+     */
+    @Test
+    void constructorRejectsNullFileMover() {
+        assertThrows(NullPointerException.class, () -> new AdmiralsStore((AtomicFileReplacement.FileMover) null));
+    }
+
+    /**
+     * Verifies saving to a missing directory fails fast without creating the
+     * directory tree.
+     *
+     * @throws IOException            if directory entries cannot be inspected
+     * @throws AdmiralsStoreException if the store cannot be initialized
+     */
+    @Test
+    void saveFailsFastOnMissingDirectoryWithoutCreatingIt() throws IOException, AdmiralsStoreException {
+        AdmiralsStore store = new AdmiralsStore();
+        Admirals admirals = new Admirals(GameData.builder().build());
+        Path missingDirectory = tempDir.resolve("missing-admirals-dir");
+
+        AdmiralsStoreException failure = assertThrows(
+                AdmiralsStoreException.class,
+                () -> store.save(missingDirectory, admirals));
+
+        assertInstanceOf(NoSuchFileException.class, failure.getCause());
+        assertFalse(Files.exists(missingDirectory));
+        assertEquals(List.of(), directoryEntryNames(tempDir));
     }
 
     /**

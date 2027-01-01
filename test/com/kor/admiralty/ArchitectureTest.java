@@ -1273,8 +1273,9 @@ class ArchitectureTest {
 
     /**
      * Keeps AdmiralsStore and AdmiralsStoreException final, restricts
-     * AdmiralsStore's public surface to XML persistence, and forbids retained
-     * Marshaller or Unmarshaller fields.
+     * AdmiralsStore's public surface to XML persistence, forbids retained
+     * Marshaller or Unmarshaller fields, and ensures single-file atomic
+     * replacement remains delegated rather than duplicated inside AdmiralsStore.
      */
     @Test
     void admiralsStoreRemainsFinalWithMinimalXmlPersistenceSurface() {
@@ -1292,6 +1293,12 @@ class ArchitectureTest {
                 .map(field -> field.getName())
                 .sorted()
                 .toList();
+        List<String> retiredNestedFileMovers = Arrays.stream(store.getDeclaredClasses())
+                .filter(nested -> !nested.isSynthetic())
+                .map(Class::getSimpleName)
+                .filter("FileMover"::equals)
+                .toList();
+        List<String> retiredInstallMethods = declaredMethodsNamed(store, "installWithRollback");
 
         assertAll(
                 () -> assertTrue(Modifier.isFinal(store.getModifiers()),
@@ -1301,7 +1308,11 @@ class ArchitectureTest {
                 () -> assertEquals(List.of("loadOrCreate", "save"), declaredPublicMethods,
                         "AdmiralsStore must declare only loadOrCreate and save as public methods"),
                 () -> assertEquals(List.of(), statefulJaxbFields,
-                        "AdmiralsStore must not retain Marshaller or Unmarshaller fields"));
+                        "AdmiralsStore must not retain Marshaller or Unmarshaller fields"),
+                () -> assertEquals(List.of(), retiredNestedFileMovers,
+                        "AdmiralsStore must not declare a nested FileMover type"),
+                () -> assertEquals(List.of(), retiredInstallMethods,
+                        "AdmiralsStore must not declare an installWithRollback method"));
     }
 
     /**
@@ -1336,6 +1347,112 @@ class ArchitectureTest {
     }
 
     /**
+     * Keeps AtomicFileReplacement a closed final utility class exposing only its
+     * two static replace overloads and two public functional interfaces without
+     * JAXB, UI, Swing, or AWT imports.
+     *
+     * @throws IOException          if the AtomicFileReplacement source cannot be scanned
+     * @throws NoSuchMethodException if an expected functional-interface method is missing
+     */
+    @Test
+    void atomicFileReplacementRemainsAFinalUtilityWithoutJaxbOrUiImports()
+            throws IOException, NoSuchMethodException {
+        Class<?> replacement = com.kor.admiralty.io.AtomicFileReplacement.class;
+        Class<?> contentWriter = com.kor.admiralty.io.AtomicFileReplacement.ContentWriter.class;
+        Class<?> fileMover = com.kor.admiralty.io.AtomicFileReplacement.FileMover.class;
+        Path ioRoot = Path.of("src", "com", "kor", "admiralty", "io");
+        Path replacementSource = ioRoot.resolve("AtomicFileReplacement.java");
+        List<java.lang.reflect.Method> declaredPublicMethods = Arrays.stream(replacement.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic() && Modifier.isPublic(method.getModifiers()))
+                .toList();
+        List<String> declaredPublicMethodNames = declaredPublicMethods.stream()
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        Set<List<Class<?>>> replaceParameterTypes = declaredPublicMethods.stream()
+                .map(method -> List.of(method.getParameterTypes()))
+                .collect(Collectors.toSet());
+        Set<String> exposedNestedTypes = Arrays.stream(replacement.getDeclaredClasses())
+                .filter(nested -> !nested.isSynthetic())
+                .filter(nested -> Modifier.isPublic(nested.getModifiers())
+                        || Modifier.isProtected(nested.getModifiers()))
+                .map(Class::getSimpleName)
+                .collect(Collectors.toSet());
+        java.lang.reflect.Method writeMethod = contentWriter.getDeclaredMethod("write", java.io.OutputStream.class);
+        java.lang.reflect.Method moveMethod = fileMover.getDeclaredMethod(
+                "move", Path.class, Path.class, java.nio.file.CopyOption[].class);
+
+        assertAll(
+                () -> assertTrue(Modifier.isFinal(replacement.getModifiers()),
+                        "AtomicFileReplacement must remain final"),
+                () -> assertEquals(List.of(), exposedConstructors(replacement),
+                        "AtomicFileReplacement must not expose public or protected constructors"),
+                () -> assertEquals(List.of("replace", "replace"), declaredPublicMethodNames,
+                        "AtomicFileReplacement must declare only the two replace overloads as public methods"),
+                () -> assertTrue(declaredPublicMethods.stream()
+                                .allMatch(method -> Modifier.isStatic(method.getModifiers())),
+                        "AtomicFileReplacement replace overloads must remain static"),
+                () -> assertEquals(
+                        Set.of(
+                                List.of(Path.class, contentWriter),
+                                List.of(Path.class, contentWriter, fileMover)),
+                        replaceParameterTypes,
+                        "AtomicFileReplacement replace overloads must match the settled seam signatures"),
+                () -> assertEquals(Set.of("ContentWriter", "FileMover"), exposedNestedTypes,
+                        "AtomicFileReplacement must expose only ContentWriter and FileMover"),
+                () -> assertTrue(Modifier.isPublic(contentWriter.getModifiers())
+                                && contentWriter.isInterface()
+                                && contentWriter.isAnnotationPresent(FunctionalInterface.class),
+                        "ContentWriter must remain a public @FunctionalInterface"),
+                () -> assertEquals(void.class, writeMethod.getReturnType(),
+                        "ContentWriter.write must return void"),
+                () -> assertTrue(Modifier.isPublic(fileMover.getModifiers())
+                                && fileMover.isInterface()
+                                && fileMover.isAnnotationPresent(FunctionalInterface.class),
+                        "FileMover must remain a public @FunctionalInterface"),
+                () -> assertEquals(void.class, moveMethod.getReturnType(),
+                        "FileMover.move must return void"),
+                () -> assertTrue(moveMethod.isVarArgs(),
+                        "FileMover.move must accept varargs CopyOption"),
+                () -> assertNoImport(replacementSource, "javax.xml.bind"),
+                () -> assertNoUiImports(ioRoot, List.of("AtomicFileReplacement.java")));
+    }
+
+    /**
+     * Ensures ShipArtworkArchive delegates single-file replacement and rollback
+     * to AtomicFileReplacement rather than retaining a nested FileMover,
+     * duplicated installWithRollback method, or fixed sibling filenames.
+     *
+     * @throws ClassNotFoundException if ShipArtworkArchive cannot be loaded
+     */
+    @Test
+    void shipArtworkArchiveDelegatesSingleFileReplacementWithoutLocalDuplication()
+            throws ClassNotFoundException {
+        Class<?> archive = Class.forName("com.kor.admiralty.ui.artwork.ShipArtworkArchive");
+        List<String> retiredNestedFileMovers = Arrays.stream(archive.getDeclaredClasses())
+                .filter(nested -> !nested.isSynthetic())
+                .map(Class::getSimpleName)
+                .filter("FileMover"::equals)
+                .toList();
+        List<String> retiredInstallMethods = declaredMethodsNamed(archive, "installWithRollback");
+        Set<String> retiredFilenameConstants = Set.of("REPLACEMENT_FILENAME", "BACKUP_FILENAME");
+        List<String> declaredRetiredFilenameFields = Arrays.stream(archive.getDeclaredFields())
+                .filter(field -> !field.isSynthetic())
+                .map(field -> field.getName())
+                .filter(retiredFilenameConstants::contains)
+                .sorted()
+                .toList();
+
+        assertAll(
+                () -> assertEquals(List.of(), retiredNestedFileMovers,
+                        "ShipArtworkArchive must not declare a nested FileMover type"),
+                () -> assertEquals(List.of(), retiredInstallMethods,
+                        "ShipArtworkArchive must not declare an installWithRollback method"),
+                () -> assertEquals(List.of(), declaredRetiredFilenameFields,
+                        "ShipArtworkArchive must not declare REPLACEMENT_FILENAME or BACKUP_FILENAME"));
+    }
+
+    /**
      * Keeps AdmiralsStore hidden behind AppSession's package-private
      * AdmiralsSaver seam so UI and external callers cannot reach XML
      * persistence through AppSession.
@@ -1357,20 +1474,23 @@ class ArchitectureTest {
     }
 
     /**
-     * Limits the io package's public types to its ten agreed seams while keeping
-     * GameDataLoadException final and leaving internal ingestion and refresh
-     * helpers package-private.
+     * Limits the io package's public types to its thirteen agreed seams while
+     * keeping GameDataLoadException final and leaving internal ingestion and
+     * refresh helpers package-private.
      *
      * @throws IOException if io sources cannot be scanned
      */
     @Test
-    void ioModuleExposesOnlyItsTenNamedPublicSeams() throws IOException {
+    void ioModuleExposesOnlyItsThirteenNamedPublicSeams() throws IOException {
         Path ioRoot = Path.of("src", "com", "kor", "admiralty", "io");
         Set<String> supportedSeams = Set.of(
                 "AdmiralsStore",
                 "AdmiralsStoreException",
+                "AtomicFileReplacement",
                 "Builder",
+                "ContentWriter",
                 "FailureCategory",
+                "FileMover",
                 "GameData",
                 "GameDataLoadException",
                 "GameDataRefresh",
