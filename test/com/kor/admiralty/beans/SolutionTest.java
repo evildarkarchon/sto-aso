@@ -17,10 +17,6 @@
 package com.kor.admiralty.beans;
 
 import com.kor.admiralty.Globals;
-import com.kor.admiralty.enums.Rarity;
-import com.kor.admiralty.enums.Role;
-import com.kor.admiralty.enums.ShipFaction;
-import com.kor.admiralty.enums.Tier;
 import com.kor.admiralty.io.GameData;
 import org.junit.jupiter.api.Test;
 
@@ -36,26 +32,6 @@ import static org.junit.jupiter.api.Assertions.*;
 class SolutionTest {
 
     /**
-     * Creates canonical Ship facts for Solution invariant tests.
-     *
-     * @param name canonical Ship name
-     * @return a Ship suitable for builder-created GameData
-     */
-    private static Ship ship(String name) {
-        return new Ship(
-                ShipFaction.Federation,
-                Tier.Tier6,
-                Rarity.Common,
-                Role.Eng,
-                name,
-                10,
-                10,
-                10,
-                SpecialAbility.none(),
-                StarshipTrait.none());
-    }
-
-    /**
      * Creates an Admiral with the requested number of Active reusable Roster
      * cards.
      *
@@ -64,7 +40,7 @@ class SolutionTest {
      */
     private static List<RosterCard> activeCards(int count) {
         List<Ship> ships = IntStream.rangeClosed(1, count)
-                .mapToObj(index -> ship("Solution Invariant Ship " + index))
+                .mapToObj(index -> AdmiralDeploymentTest.ship("Solution Invariant Ship " + index))
                 .toList();
         Admiral admiral = new Admiral(GameData.builder().ships(ships).build());
         admiral.addReusableShips(ships, RosterState.ACTIVE);

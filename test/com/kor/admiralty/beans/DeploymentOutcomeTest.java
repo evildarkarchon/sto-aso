@@ -16,10 +16,6 @@
  */
 package com.kor.admiralty.beans;
 
-import com.kor.admiralty.enums.Rarity;
-import com.kor.admiralty.enums.Role;
-import com.kor.admiralty.enums.ShipFaction;
-import com.kor.admiralty.enums.Tier;
 import com.kor.admiralty.io.GameData;
 import org.junit.jupiter.api.Test;
 
@@ -33,26 +29,6 @@ import static org.junit.jupiter.api.Assertions.*;
  * and the sealed {@link DeploymentRejection} record variants.
  */
 class DeploymentOutcomeTest {
-
-    /**
-     * Creates canonical Ship facts for deployment-outcome invariant tests.
-     *
-     * @param name canonical Ship name
-     * @return a Ship suitable for builder-created GameData
-     */
-    private static Ship ship(String name) {
-        return new Ship(
-                ShipFaction.Federation,
-                Tier.Tier6,
-                Rarity.Common,
-                Role.Eng,
-                name,
-                10,
-                10,
-                10,
-                SpecialAbility.none(),
-                StarshipTrait.none());
-    }
 
     /**
      * Creates one Admiral populated with one Active reusable card and one
@@ -71,8 +47,8 @@ class DeploymentOutcomeTest {
 
     @Test
     void deploymentRejectsEmptyCardsAndNullArguments() {
-        Ship reusableShip = ship("Reusable Invariant Ship");
-        Ship oneTimeShip = ship("One-Time Invariant Ship");
+        Ship reusableShip = AdmiralDeploymentTest.ship("Reusable Invariant Ship");
+        Ship oneTimeShip = AdmiralDeploymentTest.ship("One-Time Invariant Ship");
         Admiral admiral = admiralWithCards(reusableShip, oneTimeShip);
         RosterCard reusableCard = admiral.getRoster().getActiveCards().getFirst();
         RosterChange rosterChange = new RosterChange(admiral.getRoster(), admiral.getRoster());
@@ -93,8 +69,8 @@ class DeploymentOutcomeTest {
 
     @Test
     void deploymentCopiesCardListDefensivelyAndPartitionsReusableAndOneTimeCards() {
-        Ship reusableShip = ship("Reusable Partition Ship");
-        Ship oneTimeShip = ship("One-Time Partition Ship");
+        Ship reusableShip = AdmiralDeploymentTest.ship("Reusable Partition Ship");
+        Ship oneTimeShip = AdmiralDeploymentTest.ship("One-Time Partition Ship");
         Admiral admiral = admiralWithCards(reusableShip, oneTimeShip);
         RosterCard reusableCard = admiral.getRoster().getActiveCards().getFirst();
         RosterCard oneTimeCard = admiral.getRoster().getOneTimeCards().getFirst();
@@ -150,8 +126,8 @@ class DeploymentOutcomeTest {
 
     @Test
     void unavailableCardAndDuplicateCardRejectNullAndExposeOnlyCardIdentity() {
-        Ship reusableShip = ship("Card Conflict Ship");
-        Ship oneTimeShip = ship("Secondary Conflict Ship");
+        Ship reusableShip = AdmiralDeploymentTest.ship("Card Conflict Ship");
+        Ship oneTimeShip = AdmiralDeploymentTest.ship("Secondary Conflict Ship");
         Admiral admiral = admiralWithCards(reusableShip, oneTimeShip);
         RosterCard card = admiral.getRoster().getActiveCards().getFirst();
         RosterCard otherCard = admiral.getRoster().getOneTimeCards().getFirst();
@@ -180,8 +156,8 @@ class DeploymentOutcomeTest {
 
     @Test
     void insufficientOneTimeQuantityValidatesShipAndQuantityBounds() {
-        Ship oneTimeShip = ship("Shortage Invariant Ship");
-        Ship otherShip = ship("Other Shortage Ship");
+        Ship oneTimeShip = AdmiralDeploymentTest.ship("Shortage Invariant Ship");
+        Ship otherShip = AdmiralDeploymentTest.ship("Other Shortage Ship");
 
         DeploymentRejection.InsufficientOneTimeQuantity zeroAvailable =
                 new DeploymentRejection.InsufficientOneTimeQuantity(oneTimeShip, 1, 0);

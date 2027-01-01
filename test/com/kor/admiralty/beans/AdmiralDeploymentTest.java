@@ -75,12 +75,12 @@ class AdmiralDeploymentTest {
     }
 
     /**
-     * Creates canonical Ship facts for deployment tests.
+     * Creates canonical Ship facts for deployment and Solution tests.
      *
      * @param name canonical Ship name
      * @return a Ship suitable for builder-created GameData
      */
-    private static Ship ship(String name) {
+    static Ship ship(String name) {
         return new Ship(
                 ShipFaction.Federation,
                 Tier.Tier6,

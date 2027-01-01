@@ -199,6 +199,56 @@ class ArchitectureTest {
     }
 
     /**
+     * Verifies each named Java source file under one directory declares no UI,
+     * Swing, or AWT imports.
+     *
+     * @param directory directory containing the source files
+     * @param fileNames Java source filenames to scan
+     */
+    private static void assertNoUiImports(Path directory, List<String> fileNames) {
+        assertFalse(fileNames.isEmpty(), "Expected at least one source file to inspect");
+        for (String fileName : fileNames) {
+            Path source = directory.resolve(fileName);
+            assertAll(
+                    () -> assertNoImport(source, "com.kor.admiralty.ui"),
+                    () -> assertNoImport(source, "javax.swing"),
+                    () -> assertNoImport(source, "java.awt"));
+        }
+    }
+
+    /**
+     * Lists non-synthetic public or protected constructor signatures declared
+     * on one type.
+     *
+     * @param type class to inspect
+     * @return sorted generic signatures of exposed constructors
+     */
+    private static List<String> exposedConstructors(Class<?> type) {
+        return Arrays.stream(type.getDeclaredConstructors())
+                .filter(constructor -> !constructor.isSynthetic())
+                .filter(constructor -> Modifier.isPublic(constructor.getModifiers())
+                        || Modifier.isProtected(constructor.getModifiers()))
+                .map(constructor -> constructor.toGenericString())
+                .sorted()
+                .toList();
+    }
+
+    /**
+     * Lists non-synthetic declared methods matching one simple name.
+     *
+     * @param type       class or interface to inspect
+     * @param methodName simple method name to locate
+     * @return matching declared method names
+     */
+    private static List<String> declaredMethodsNamed(Class<?> type, String methodName) {
+        return Arrays.stream(type.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .map(method -> method.getName())
+                .filter(methodName::equals)
+                .toList();
+    }
+
+    /**
      * Scans one Java source file or every Java source beneath a directory and
      * rejects code-token references to a forbidden simple type name, catching
      * wildcard imports and fully qualified uses in addition to explicit imports.
@@ -1940,23 +1990,9 @@ class ArchitectureTest {
                 .map(method -> method.getName())
                 .sorted()
                 .toList();
-        List<String> exposedDeploymentConstructors = Arrays.stream(deployment.getDeclaredConstructors())
-                .filter(constructor -> !constructor.isSynthetic())
-                .filter(constructor -> Modifier.isPublic(constructor.getModifiers())
-                        || Modifier.isProtected(constructor.getModifiers()))
-                .map(constructor -> constructor.toGenericString())
-                .sorted()
-                .toList();
-        List<String> unavailableShipForwarders = Arrays.stream(unavailable.getDeclaredMethods())
-                .filter(method -> !method.isSynthetic())
-                .map(method -> method.getName())
-                .filter("ship"::equals)
-                .toList();
-        List<String> duplicateShipForwarders = Arrays.stream(duplicate.getDeclaredMethods())
-                .filter(method -> !method.isSynthetic())
-                .map(method -> method.getName())
-                .filter("ship"::equals)
-                .toList();
+        List<String> exposedDeploymentConstructors = exposedConstructors(deployment);
+        List<String> unavailableShipForwarders = declaredMethodsNamed(unavailable, "ship");
+        List<String> duplicateShipForwarders = declaredMethodsNamed(duplicate, "ship");
 
         Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
         Path beansRoot = sourceRoot.resolve("beans");
@@ -2020,16 +2056,10 @@ class ArchitectureTest {
                             () -> variant.getSimpleName() + " must implement DeploymentRejection"));
         }
 
-        for (String fileName : List.of(
+        assertNoUiImports(beansRoot, List.of(
                 "DeploymentOutcome.java",
                 "DeploymentRejection.java",
-                "Deployment.java")) {
-            Path source = beansRoot.resolve(fileName);
-            assertAll(
-                    () -> assertNoImport(source, "com.kor.admiralty.ui"),
-                    () -> assertNoImport(source, "javax.swing"),
-                    () -> assertNoImport(source, "java.awt"));
-        }
+                "Deployment.java"));
     }
 
     /**
@@ -2037,52 +2067,32 @@ class ArchitectureTest {
      * {@code public final} domain types with non-public constructors, no retired
      * {@code hasCompleteRosterCardSelection} method, and no UI, Swing, or AWT
      * imports.
-     *
-     * @throws IOException if production sources cannot be scanned
      */
     @Test
-    void solutionTypesRemainFinalWithNonPublicConstructorsAndNoRetiredCompletenessCheck()
-            throws IOException {
+    void solutionTypesRemainFinalWithNonPublicConstructorsAndNoRetiredCompletenessCheck() {
         Class<?> assignmentSolution = com.kor.admiralty.beans.AssignmentSolution.class;
         Class<?> compositeSolution = com.kor.admiralty.beans.CompositeSolution.class;
         Path beansRoot = Path.of("src", "com", "kor", "admiralty", "beans");
 
         for (Class<?> solutionType : List.of(assignmentSolution, compositeSolution)) {
             int modifiers = solutionType.getModifiers();
-            List<String> exposedConstructors = Arrays.stream(solutionType.getDeclaredConstructors())
-                    .filter(constructor -> !constructor.isSynthetic())
-                    .filter(constructor -> Modifier.isPublic(constructor.getModifiers())
-                            || Modifier.isProtected(constructor.getModifiers()))
-                    .map(constructor -> constructor.toGenericString())
-                    .sorted()
-                    .toList();
-            List<String> retiredCompletenessMethods = Arrays.stream(solutionType.getDeclaredMethods())
-                    .filter(method -> !method.isSynthetic())
-                    .map(method -> method.getName())
-                    .filter("hasCompleteRosterCardSelection"::equals)
-                    .toList();
             assertAll(
                     () -> assertTrue(Modifier.isPublic(modifiers),
                             () -> solutionType.getSimpleName() + " must remain public"),
                     () -> assertTrue(Modifier.isFinal(modifiers),
                             () -> solutionType.getSimpleName() + " must remain final"),
-                    () -> assertEquals(List.of(), exposedConstructors,
+                    () -> assertEquals(List.of(), exposedConstructors(solutionType),
                             () -> solutionType.getSimpleName()
                                     + " must not expose public or protected constructors"),
-                    () -> assertEquals(List.of(), retiredCompletenessMethods,
+                    () -> assertEquals(List.of(),
+                            declaredMethodsNamed(solutionType, "hasCompleteRosterCardSelection"),
                             () -> solutionType.getSimpleName()
                                     + " must not declare retired hasCompleteRosterCardSelection"));
         }
 
-        for (String fileName : List.of(
+        assertNoUiImports(beansRoot, List.of(
                 "AssignmentSolution.java",
-                "CompositeSolution.java")) {
-            Path source = beansRoot.resolve(fileName);
-            assertAll(
-                    () -> assertNoImport(source, "com.kor.admiralty.ui"),
-                    () -> assertNoImport(source, "javax.swing"),
-                    () -> assertNoImport(source, "java.awt"));
-        }
+                "CompositeSolution.java"));
     }
 
     /**

@@ -221,8 +221,8 @@ Behavioral test suites covering the full `#73` contract:
   suppression, empty-string name updates, and `planningRevision` preservation.
 - `DeploymentMessageFormatterTest` and `AdmiralPanelTest`: exact HTML/plain-text
   formatting directly against the sealed `DeploymentRejection` records (without
-  `DeploymentOutcomeTestFixture`), live Swing identity editing, and
-  Deploy-without-plan (`"No ships to assign."`) and deployment dialog flows.
+  `DeploymentOutcomeTestFixture`), live Swing identity editing, Deploy without a
+  selected Solution (`"No ships to assign."`), and deployment dialog flows.
 
 Full verification requires a green `.\gradlew.bat clean build` on the installed
 JDK 25.
