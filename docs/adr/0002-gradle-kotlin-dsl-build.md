@@ -4,6 +4,8 @@ status: accepted
 
 # Use Gradle with Kotlin DSL as the sole build system
 
+> Superseded for the JavaFX modernization target by [ADR-0007](0007-gradle-9-openjfx-27-jpackage-build.md); retained while the Swing build remains active on `master` and scheduled for deletion at Swing cutover.
+
 Replace Maven with Gradle as a personal project choice and use Kotlin DSL, which Gradle recommends for new builds, rather than Groovy DSL. This is not based on a claim that Gradle is intrinsically better than Maven. Keep the migration limited to the build system: preserve dependency versions, the existing source layout, Java and runtime behavior, the thin JAR with external GameData, and the documented OpenRewrite capability. Use Maven only for parity checks on the migration branch and remove the Maven build before merging so the repository has one authoritative build.
 
 ## Consequences
