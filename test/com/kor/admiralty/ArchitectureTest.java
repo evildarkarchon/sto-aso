@@ -1379,7 +1379,8 @@ class ArchitectureTest {
 
         /**
          * Locks top-level com.kor.admiralty.ui public seams to AdmiraltyConsole (extends Application)
-         * and ShipFilterDiagnostic, keeps DesktopLaunch and ConsoleShell package-private final,
+         * and ShipFilterDiagnostic, locks all package-private final shell/host/view/dialog types,
+         * verifies AdmiralWorkspaceHost and ShipUsageView do not leak listener interfaces,
          * and keeps AdmiralsStore out of all UI sources.
          */
         @Test
@@ -1408,6 +1409,12 @@ class ArchitectureTest {
             Class<?> console = com.kor.admiralty.ui.AdmiraltyConsole.class;
             Class<?> desktopLaunch = Class.forName("com.kor.admiralty.ui.DesktopLaunch");
             Class<?> consoleShell = Class.forName("com.kor.admiralty.ui.ConsoleShell");
+            Class<?> workspaceHost = Class.forName("com.kor.admiralty.ui.AdmiralWorkspaceHost");
+            Class<?> shipUsageView = Class.forName("com.kor.admiralty.ui.ShipUsageView");
+            Class<?> traitsView = Class.forName("com.kor.admiralty.ui.GameDataStarshipTraitsView");
+            Class<?> themeController = Class.forName("com.kor.admiralty.ui.FluentThemeController");
+            Class<?> aboutDialog = Class.forName("com.kor.admiralty.ui.AboutDialog");
+            Class<?> errorDialog = Class.forName("com.kor.admiralty.ui.ErrorDialog");
             Set<String> retiredFields = Set.of("CONSOLE", "STATS_FRAME");
             Set<String> retiredMethods = Set.of("bootstrapApplication", "getShipDatabase", "getAdmirals");
 
@@ -1423,7 +1430,124 @@ class ArchitectureTest {
                             .map(java.lang.reflect.Method::getName).filter(retiredMethods::contains).toList()),
                     () -> assertPackagePrivateFinalType(desktopLaunch),
                     () -> assertPackagePrivateFinalType(consoleShell),
+                    () -> assertPackagePrivateFinalType(workspaceHost),
+                    () -> assertFalse(java.beans.PropertyChangeListener.class.isAssignableFrom(workspaceHost),
+                            "AdmiralWorkspaceHost must use private listener fields rather than implementing PropertyChangeListener"),
+                    () -> assertFalse(com.kor.admiralty.beans.RosterChangeListener.class.isAssignableFrom(workspaceHost),
+                            "AdmiralWorkspaceHost must not implement RosterChangeListener"),
+                    () -> assertPackagePrivateFinalType(shipUsageView),
+                    () -> assertFalse(java.beans.PropertyChangeListener.class.isAssignableFrom(shipUsageView),
+                            "ShipUsageView must use private listener fields rather than implementing PropertyChangeListener"),
+                    () -> assertFalse(com.kor.admiralty.beans.RosterChangeListener.class.isAssignableFrom(shipUsageView),
+                            "ShipUsageView must not implement RosterChangeListener"),
+                    () -> assertPackagePrivateFinalType(traitsView),
+                    () -> assertPackagePrivateFinalType(themeController),
+                    () -> assertPackagePrivateFinalType(aboutDialog),
+                    () -> assertPackagePrivateFinalType(errorDialog),
                     () -> assertNoTypeReference(uiRoot, "AdmiralsStore"));
+        }
+
+        /**
+         * Locks ThemeMode, WindowBounds, WindowPlacement, UserPreferences, and
+         * UserPreferencesStore as package-private final JavaFX-free types in
+         * com.kor.admiralty.ui delegating atomic writes directly to AtomicFileReplacement (#115).
+         */
+        @Test
+        void userPreferencesSeamRemainsPackagePrivateFinalFxFreeAndDelegatesToAtomicFileReplacement()
+                throws IOException, ClassNotFoundException {
+            Path uiRoot = SOURCE_ROOT.resolve("ui");
+            Class<?> themeMode = Class.forName("com.kor.admiralty.ui.ThemeMode");
+            Class<?> windowBounds = Class.forName("com.kor.admiralty.ui.WindowBounds");
+            Class<?> windowPlacement = Class.forName("com.kor.admiralty.ui.WindowPlacement");
+            Class<?> userPreferences = Class.forName("com.kor.admiralty.ui.UserPreferences");
+            Class<?> store = Class.forName("com.kor.admiralty.ui.UserPreferencesStore");
+
+            List<String> retiredNestedFileMovers = Arrays.stream(store.getDeclaredClasses())
+                    .filter(nested -> !nested.isSynthetic())
+                    .map(Class::getSimpleName)
+                    .filter("FileMover"::equals)
+                    .toList();
+
+            Path storeSource = uiRoot.resolve("UserPreferencesStore.java");
+            String storeCode = codeTokensOnly(Files.readString(storeSource));
+
+            assertAll(
+                    () -> assertTrue(themeMode.isEnum()
+                            && Modifier.isFinal(themeMode.getModifiers())
+                            && !Modifier.isPublic(themeMode.getModifiers())
+                            && !Modifier.isProtected(themeMode.getModifiers())
+                            && !Modifier.isPrivate(themeMode.getModifiers()),
+                            "ThemeMode must be a package-private final enum"),
+                    () -> assertEquals(List.of(), exposedConstructors(themeMode)),
+                    () -> assertEquals(List.of(), Arrays.stream(themeMode.getDeclaredFields())
+                            .filter(field -> !field.isSynthetic() && !field.isEnumConstant()
+                                    && (Modifier.isPublic(field.getModifiers())
+                                            || Modifier.isProtected(field.getModifiers())))
+                            .map(java.lang.reflect.Field::getName)
+                            .toList()),
+                    () -> assertPackagePrivateFinalRecord(windowBounds),
+                    () -> assertPackagePrivateFinalRecord(windowPlacement),
+                    () -> assertPackagePrivateFinalRecord(userPreferences),
+                    () -> assertPackagePrivateFinalType(store),
+                    () -> assertEquals(List.of(), retiredNestedFileMovers,
+                            "UserPreferencesStore must reuse AtomicFileReplacement.FileMover without duplicating it"),
+                    () -> assertEquals(List.of(), declaredMethodsNamed(store, "installWithRollback"),
+                            "UserPreferencesStore must delegate rollback directly to AtomicFileReplacement"),
+                    () -> assertTrue(Pattern.compile("\\bAtomicFileReplacement\\s*\\.\\s*replace\\s*\\(")
+                                    .matcher(storeCode).find(),
+                            "UserPreferencesStore must delegate persistence to AtomicFileReplacement.replace(...)"));
+
+            List<String> preferencesSources = List.of(
+                    "ThemeMode.java",
+                    "WindowBounds.java",
+                    "WindowPlacement.java",
+                    "UserPreferences.java",
+                    "UserPreferencesStore.java");
+            for (String fileName : preferencesSources) {
+                Path source = uiRoot.resolve(fileName);
+                String code = codeTokensOnly(Files.readString(source));
+                assertAll(
+                        () -> assertTrue(Files.isRegularFile(source), () -> "Missing preferences source: " + source),
+                        () -> assertNoImport(source, "javafx"),
+                        () -> assertNoImport(source, "javax.swing"),
+                        () -> assertNoImport(source, "java.awt"),
+                        () -> assertNoImport(source, "jakarta.xml.bind"),
+                        () -> assertFalse(Pattern.compile("\\bjavafx\\s*\\.").matcher(code).find(),
+                                () -> source + " must remain JavaFX-free"));
+            }
+        }
+
+        /**
+         * Bans Platform.exit() outside AdmiraltyConsole/DesktopLaunch and bans
+         * System.exit() / Runtime.exit/halt outside headless CLI entry points.
+         */
+        @Test
+        void platformExitAndSystemExitAreConfinedToApprovedEntryPoints() throws IOException {
+            Set<Path> platformExitAllowed = Set.of(
+                    SOURCE_ROOT.resolve("ui/AdmiraltyConsole.java"),
+                    SOURCE_ROOT.resolve("ui/DesktopLaunch.java"));
+            Set<Path> systemExitAllowed = Set.of(
+                    SOURCE_ROOT.resolve("GameDataValidator.java"),
+                    SOURCE_ROOT.resolve("ui/ShipFilterDiagnostic.java"),
+                    SOURCE_ROOT.resolve("ui/artwork/ShipArtworkTool.java"));
+
+            Pattern platformExit = Pattern.compile("\\bPlatform\\s*\\.\\s*exit\\s*\\(");
+            Pattern systemExit = Pattern.compile("\\bSystem\\s*\\.\\s*exit\\s*\\(");
+            Pattern runtimeHalt = Pattern.compile("\\bRuntime\\s*\\.\\s*getRuntime\\s*\\(\\s*\\)\\s*\\.\\s*(?:exit|halt)\\s*\\(");
+
+            for (Path source : javaSourcesUnder(SOURCE_ROOT)) {
+                String code = codeTokensOnly(Files.readString(source));
+                if (!platformExitAllowed.contains(source)) {
+                    assertFalse(platformExit.matcher(code).find(),
+                            () -> "Platform.exit() is banned outside AdmiraltyConsole/DesktopLaunch: " + source);
+                }
+                if (!systemExitAllowed.contains(source)) {
+                    assertFalse(systemExit.matcher(code).find(),
+                            () -> "System.exit() is banned outside headless CLI entry points: " + source);
+                }
+                assertFalse(runtimeHalt.matcher(code).find(),
+                        () -> "Runtime.getRuntime().exit/halt() is banned in production sources: " + source);
+            }
         }
     }
 
@@ -1705,6 +1829,22 @@ class ArchitectureTest {
 
     private static void assertPackagePrivateFinalType(Class<?> type) {
         assertPackagePrivateFinalType(type, Set.of());
+    }
+
+    private static void assertPackagePrivateFinalRecord(Class<?> type) {
+        String typeName = type.getSimpleName();
+        int modifiers = type.getModifiers();
+        assertAll(
+                () -> assertTrue(type.isRecord(), () -> typeName + " must remain a record"),
+                () -> assertTrue(Modifier.isFinal(modifiers), () -> typeName + " must remain final"),
+                () -> assertFalse(Modifier.isPublic(modifiers), () -> typeName + " must remain package-private"),
+                () -> assertFalse(Modifier.isProtected(modifiers), () -> typeName + " must remain package-private"),
+                () -> assertFalse(Modifier.isPrivate(modifiers), () -> typeName + " must remain package-private"),
+                () -> assertEquals(List.of(), exposedConstructors(type),
+                        () -> typeName + " must not expose public or protected constructors"),
+                () -> assertEquals(List.of(), declaredProtectedMethods(type)),
+                () -> assertEquals(List.of(), exposedFields(type)),
+                () -> assertEquals(List.of(), exposedNestedTypes(type)));
     }
 
     private static void assertPackagePrivateFinalType(Class<?> type, Set<String> allowedPublicMethods) {

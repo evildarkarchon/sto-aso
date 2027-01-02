@@ -10,6 +10,9 @@ import javafx.application.Application;
 import javafx.application.Platform;
 import javafx.stage.Stage;
 
+import java.nio.file.Path;
+import java.util.function.Consumer;
+
 /**
  * Sole public JavaFX GUI entry point for STO Admiralty System Optimizer (ADR-0009).
  * Opens {@link com.kor.admiralty.AppSession} off the FX Application Thread in
@@ -54,10 +57,12 @@ public final class AdmiraltyConsole extends Application {
             Platform.exit();
             return;
         }
+        Consumer<Path> openDataFolder = path -> getHostServices().showDocument(path.toUri().toString());
         stopBackstop = DesktopLaunch.mount(
                 primaryStage,
                 openedSession,
-                ConsoleShell::new,
+                new UserPreferencesStore(),
+                openDataFolder,
                 DesktopLaunch::logAndReportError);
     }
 

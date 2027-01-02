@@ -650,3 +650,32 @@
     -fx-border-width: 1 0 0 0;
     -fx-padding: 12 16 12 16;
 }
+
+.aso-warning-label {
+    -fx-font-size: 12px;
+    -fx-text-fill: -aso-stale-fg;
+    -fx-background-color: -aso-stale-bg;
+    -fx-border-color: -aso-stale-border;
+    -fx-border-width: 1px;
+    -fx-border-radius: 5px;
+    -fx-background-radius: 5px;
+    -fx-padding: 6 10 6 10;
+}
+
+.aso-error-badge {
+    -fx-background-color: -aso-danger;
+    -fx-background-radius: 18px;
+    -fx-min-width: 34px;
+    -fx-min-height: 34px;
+    -fx-max-width: 34px;
+    -fx-max-height: 34px;
+}
+
+.aso-error-badge .fluent-icon-path {
+    -fx-fill: -aso-danger-on;
+}
+
+.aso-stack-trace {
+    -fx-font-family: "Cascadia Mono", "Consolas", "SF Mono", monospace;
+    -fx-font-size: 11.5px;
+}
