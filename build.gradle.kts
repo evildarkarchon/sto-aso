@@ -1,11 +1,19 @@
+import org.gradle.api.artifacts.CacheableRule
+import org.gradle.api.artifacts.ComponentMetadataContext
+import org.gradle.api.artifacts.ComponentMetadataRule
+import org.gradle.api.model.ObjectFactory
 import org.gradle.api.tasks.JavaExec
 import org.gradle.api.tasks.Sync
 import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.api.tasks.testing.Test
 import org.gradle.api.tasks.wrapper.Wrapper
 import org.gradle.jvm.application.tasks.CreateStartScripts
+import org.gradle.nativeplatform.MachineArchitecture
+import org.gradle.nativeplatform.OperatingSystemFamily
+import java.io.File
 import java.util.jar.Attributes
 import java.util.jar.JarFile
+import javax.inject.Inject
 
 plugins {
     java
@@ -42,9 +50,89 @@ sourceSets {
         java.setSrcDirs(listOf("test"))
         resources.setSrcDirs(listOf("test/resources"))
     }
+    create("prototype") {
+        java.setSrcDirs(listOf("prototype/src"))
+        resources.setSrcDirs(listOf("prototype/resources"))
+        compileClasspath += sourceSets.main.get().output
+        runtimeClasspath += sourceSets.main.get().output
+    }
+}
+
+/**
+ * Throwaway OpenJFX 27 native-variant rule (ADR-0007 pattern) scoped to the
+ * prototype configurations so the main Swing build stays unchanged.
+ */
+@CacheableRule
+abstract class PrototypeJavaFxNativeVariantRule : ComponentMetadataRule {
+    @get:Inject
+    abstract val objects: ObjectFactory
+
+    private data class Target(val os: String, val arch: String, val classifier: String)
+
+    private val targets = listOf(
+        Target(OperatingSystemFamily.WINDOWS, MachineArchitecture.X86_64, "win"),
+        Target(OperatingSystemFamily.MACOS, MachineArchitecture.X86_64, "mac"),
+        Target(OperatingSystemFamily.MACOS, MachineArchitecture.ARM64, "mac-aarch64"),
+        Target(OperatingSystemFamily.LINUX, MachineArchitecture.X86_64, "linux"),
+        Target(OperatingSystemFamily.LINUX, MachineArchitecture.ARM64, "linux-aarch64"),
+    )
+
+    override fun execute(context: ComponentMetadataContext) {
+        val id = context.details.id
+        for (base in listOf("compile", "runtime")) {
+            for (target in targets) {
+                context.details.maybeAddVariant("${target.classifier}-$base", base) {
+                    attributes {
+                        attribute(OperatingSystemFamily.OPERATING_SYSTEM_ATTRIBUTE, objects.named(target.os))
+                        attribute(MachineArchitecture.ARCHITECTURE_ATTRIBUTE, objects.named(target.arch))
+                    }
+                    withFiles {
+                        removeAllFiles()
+                        addFile("${id.name}-${id.version}-${target.classifier}.jar")
+                    }
+                }
+            }
+        }
+    }
+}
+
+val hostOsFamily: String = run {
+    val os = System.getProperty("os.name").lowercase()
+    when {
+        os.contains("win") -> OperatingSystemFamily.WINDOWS
+        os.contains("mac") || os.contains("darwin") -> OperatingSystemFamily.MACOS
+        else -> OperatingSystemFamily.LINUX
+    }
+}
+
+val hostArch: String = run {
+    val arch = System.getProperty("os.arch").lowercase()
+    when {
+        arch == "aarch64" || arch == "arm64" -> MachineArchitecture.ARM64
+        else -> MachineArchitecture.X86_64
+    }
+}
+
+configurations.named("prototypeImplementation") {
+    extendsFrom(configurations.implementation.get())
+}
+
+listOf("prototypeCompileClasspath", "prototypeRuntimeClasspath").forEach { configName ->
+    configurations.named(configName) {
+        attributes {
+            attribute(OperatingSystemFamily.OPERATING_SYSTEM_ATTRIBUTE, objects.named(hostOsFamily))
+            attribute(MachineArchitecture.ARCHITECTURE_ATTRIBUTE, objects.named(hostArch))
+        }
+    }
 }
 
 dependencies {
+    components {
+        listOf("javafx-base", "javafx-graphics", "javafx-controls").forEach { artifact ->
+            withModule<PrototypeJavaFxNativeVariantRule>("org.openjfx:$artifact")
+        }
+    }
+
     implementation("jakarta.xml.bind:jakarta.xml.bind-api:2.3.3")
     implementation("org.glassfish.jaxb:jaxb-runtime:2.3.9")
     implementation("org.apache.commons:commons-csv:1.3")
@@ -54,6 +142,11 @@ dependencies {
     constraints {
         implementation("commons-codec:commons-codec:1.17.2")
     }
+
+    "prototypeImplementation"("org.openjfx:javafx-controls:27.0.1.1")
+    "prototypeImplementation"("io.github.mkpaz:atlantafx-base:3.0.0")
+    "prototypeImplementation"("io.github.mkpaz:atlantafx-decorations:3.0.0")
+    "prototypeImplementation"("org.commonmark:commonmark:0.33.0")
 
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.12.2")
@@ -308,6 +401,53 @@ val verifyPackagedBootstrap = tasks.register<JavaExec>("verifyPackagedBootstrap"
 
 tasks.check {
     dependsOn(verifyThinJar, verifyExplodedBootstrap, verifyPackagedBootstrap)
+}
+
+tasks.register<JavaExec>("runFluentPrototype") {
+    group = "application"
+    description = "Launches the throwaway JavaFX 27 + AtlantaFX 3.0.0 Fluent UI prototype (Wayfinder #112)."
+    dependsOn(tasks.named("prototypeClasses"))
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+    mainClass = "com.kor.admiralty.ui.prototype.FluentPrototypeApp"
+    workingDir = rootProject.projectDir
+    doFirst {
+        val fullRuntime = sourceSets.named("prototype").get().runtimeClasspath.files
+        val fxModules = fullRuntime.filter { it.name.startsWith("javafx-") && it.name.endsWith(".jar") }
+        val appClasspath = fullRuntime.filterNot { it in fxModules }
+        classpath = files(appClasspath)
+        jvmArgs(
+            "--module-path", fxModules.joinToString(File.pathSeparator) { it.absolutePath },
+            "--add-modules", "javafx.controls",
+            "--enable-native-access=javafx.graphics"
+        )
+    }
+}
+
+tasks.register<JavaExec>("captureFluentPrototypePreviews") {
+    group = "verification"
+    description = "Renders headless screenshots of the Fluent UI prototype variants into build/prototype-previews."
+    dependsOn(tasks.named("prototypeClasses"))
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+    mainClass = "com.kor.admiralty.ui.prototype.FluentPrototypeApp"
+    workingDir = rootProject.projectDir
+    args("--capture-previews", layout.buildDirectory.dir("prototype-previews").get().asFile.absolutePath)
+    doFirst {
+        val fullRuntime = sourceSets.named("prototype").get().runtimeClasspath.files
+        val fxModules = fullRuntime.filter { it.name.startsWith("javafx-") && it.name.endsWith(".jar") }
+        val appClasspath = fullRuntime.filterNot { it in fxModules }
+        classpath = files(appClasspath)
+        jvmArgs(
+            "--module-path", fxModules.joinToString(File.pathSeparator) { it.absolutePath },
+            "--add-modules", "javafx.controls",
+            "--enable-native-access=javafx.graphics",
+            "-Dglass.platform=headless",
+            "-Dprism.order=sw"
+        )
+    }
 }
 
 tasks.wrapper {
