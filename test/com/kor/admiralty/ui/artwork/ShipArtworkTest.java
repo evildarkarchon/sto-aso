@@ -23,9 +23,15 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.ImageIO;
+import java.awt.Color;
 import java.awt.image.BufferedImage;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -149,14 +155,113 @@ class ShipArtworkTest {
         try (ShipArtwork artwork = ShipArtworkTestFixture.offline(directory, List.of(missing))) {
             FxToolkitExtension.fxRunAndWait(() -> {
                 ReadOnlyObjectProperty<Image> generic = artwork.forShip(missing, ShipArtwork.Presentation.GENERIC);
+                ReadOnlyObjectProperty<Image> localSpecific = artwork.forShip(missing, ShipArtwork.Presentation.LOCAL_SPECIFIC);
                 ReadOnlyObjectProperty<Image> specific = artwork.forShip(missing, ShipArtwork.Presentation.SPECIFIC);
                 assertPixels(expected, generic.get());
+                assertPixels(expected, localSpecific.get());
                 assertPixels(expected, specific.get());
                 assertSame(generic, artwork.forShip(missing, ShipArtwork.Presentation.GENERIC));
+                assertSame(localSpecific, artwork.forShip(missing, ShipArtwork.Presentation.LOCAL_SPECIFIC));
                 assertSame(specific, artwork.forShip(missing, ShipArtwork.Presentation.SPECIFIC));
+                assertNotSame(generic, localSpecific);
                 assertNotSame(generic, specific);
+                assertNotSame(localSpecific, specific);
             });
         }
+    }
+
+    /**
+     * Verifies LOCAL_SPECIFIC renders local icons/ without network requests, falls back to
+     * generic offline when absent, and updates live if SPECIFIC subsequently acquires the image.
+     */
+    @Test
+    void localSpecificUsesLocalIconsOfflineAndUpdatesLiveWhenSpecificAcquires() throws Exception {
+        Ship localShip = ship("Local Only Cruiser", ShipFaction.Federation, Role.None, Rarity.Common);
+        Ship remoteShip = ship("Remote Acquired Cruiser", ShipFaction.Federation, Role.None, Rarity.Common);
+        GameData data = GameData.builder().ships(List.of(localShip, remoteShip)).build();
+        Path iconsDir = Files.createDirectory(directory.resolve("icons"));
+        BufferedImage cyan = solid(Color.CYAN);
+        assertTrue(ImageIO.write(cyan, "png", iconsDir.resolve(localShip.getIconName()).toFile()));
+
+        List<String> requested = new ArrayList<>();
+        AtomicReference<Consumer<BufferedImage>> remoteCompletion = new AtomicReference<>();
+        try (ShipArtwork artwork = ShipArtworkTestFixture.scripted(directory, data, (name, done) -> {
+            requested.add(name);
+            remoteCompletion.set(done);
+        })) {
+            AtomicReference<ReadOnlyObjectProperty<Image>> remoteGenericRef = new AtomicReference<>();
+            AtomicReference<ReadOnlyObjectProperty<Image>> remoteLocalRef = new AtomicReference<>();
+            AtomicReference<ReadOnlyObjectProperty<Image>> remoteSpecificRef = new AtomicReference<>();
+            FxToolkitExtension.fxRunAndWait(() -> {
+                ReadOnlyObjectProperty<Image> localProp =
+                        artwork.forShip(localShip, ShipArtwork.Presentation.LOCAL_SPECIFIC);
+                assertEquals(Color.CYAN.getRGB(), localProp.get().getPixelReader().getArgb(32, 32));
+
+                ReadOnlyObjectProperty<Image> remoteGeneric =
+                        artwork.forShip(remoteShip, ShipArtwork.Presentation.GENERIC);
+                ReadOnlyObjectProperty<Image> remoteLocal =
+                        artwork.forShip(remoteShip, ShipArtwork.Presentation.LOCAL_SPECIFIC);
+                assertEquals(remoteGeneric.get().getPixelReader().getArgb(32, 32),
+                        remoteLocal.get().getPixelReader().getArgb(32, 32));
+                assertEquals(List.of(), requested, "LOCAL_SPECIFIC must never initiate network requests");
+
+                remoteGenericRef.set(remoteGeneric);
+                remoteLocalRef.set(remoteLocal);
+                remoteSpecificRef.set(artwork.forShip(remoteShip, ShipArtwork.Presentation.SPECIFIC));
+            });
+
+            assertEquals(List.of(remoteShip.getIconName()), requested);
+            assertNotNull(remoteCompletion.get());
+            remoteCompletion.get().accept(solid(Color.MAGENTA));
+            FxToolkitExtension.drainFxQueue();
+
+            FxToolkitExtension.fxRunAndWait(() -> {
+                assertEquals(Color.MAGENTA.getRGB(),
+                        remoteSpecificRef.get().get().getPixelReader().getArgb(32, 32));
+                assertEquals(Color.MAGENTA.getRGB(),
+                        remoteLocalRef.get().get().getPixelReader().getArgb(32, 32),
+                        "LOCAL_SPECIFIC handle must stay synchronized once SPECIFIC acquires pixels");
+                assertNotEquals(Color.MAGENTA.getRGB(),
+                        remoteGenericRef.get().get().getPixelReader().getArgb(32, 32),
+                        "GENERIC handle must remain untouched");
+            });
+        }
+    }
+
+    /** Verifies 4-arg ShipArtwork.open validates localIconDirectories and loads from accompanying folders. */
+    @Test
+    void openWithLocalIconDirectoriesValidatesArgumentsAndLoadsAccompanyingIcons() throws Exception {
+        Ship unbundled = ship("Accompanying Icon Ship", ShipFaction.Federation, Role.None, Rarity.Common);
+        GameData data = GameData.builder().ships(List.of(unbundled)).build();
+        Path accompanyingIcons = Files.createDirectory(directory.resolve("accompanying-icons"));
+        assertTrue(ImageIO.write(solid(Color.GREEN), "png",
+                accompanyingIcons.resolve(unbundled.getIconName()).toFile()));
+
+        assertThrows(NullPointerException.class, () -> ShipArtwork.open(directory, data, List.of(), null));
+        assertThrows(NullPointerException.class,
+                () -> ShipArtwork.open(directory, data, List.of(), Arrays.asList((Path) null)));
+
+        try (ShipArtwork artwork = ShipArtwork.open(directory, data, List.of(), List.of(accompanyingIcons))) {
+            FxToolkitExtension.fxRunAndWait(() -> {
+                Image localImg = artwork.forShip(unbundled, ShipArtwork.Presentation.LOCAL_SPECIFIC).get();
+                Image specificImg = artwork.forShip(unbundled, ShipArtwork.Presentation.SPECIFIC).get();
+                Image genericImg = artwork.forShip(unbundled, ShipArtwork.Presentation.GENERIC).get();
+                assertEquals(Color.GREEN.getRGB(), localImg.getPixelReader().getArgb(32, 32));
+                assertEquals(Color.GREEN.getRGB(), specificImg.getPixelReader().getArgb(32, 32));
+                assertNotEquals(Color.GREEN.getRGB(), genericImg.getPixelReader().getArgb(32, 32));
+            });
+        }
+        assertFalse(Files.exists(directory.resolve(ShipArtworkArchive.FILENAME)));
+    }
+
+    private static BufferedImage solid(Color color) {
+        BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 64; y++) {
+            for (int x = 0; x < 64; x++) {
+                image.setRGB(x, y, color.getRGB());
+            }
+        }
+        return image;
     }
 
     private static Ship ship(String name, ShipFaction faction, Role role, Rarity rarity) {

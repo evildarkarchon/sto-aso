@@ -19,9 +19,12 @@ import javax.imageio.ImageIO;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -188,6 +191,116 @@ class ShipArtworkCoreTest {
             assertEquals(Color.MAGENTA.getRGB(), notifiedPixels.getFirst().getRGB(32, 32));
             assertEquals(Color.MAGENTA.getRGB(), core.currentSpecificPixels(ship).getRGB(32, 32));
         }
+    }
+
+    /** Verifies an unbundled Ship loads immediately from dataDirectory/icons without network or cache writes. */
+    @Test
+    void loadsUnbundledShipFromDataIconsDirectoryOfflineWithoutWritingCache() throws Exception {
+        Ship ship = ship("Local Icon Cruiser", ShipFaction.Federation, Role.None, Rarity.Common);
+        GameData data = GameData.builder().ships(List.of(ship)).build();
+        Path iconsDir = Files.createDirectory(directory.resolve("icons"));
+        writeSolidPng(iconsDir.resolve(ship.getIconName()), Color.CYAN);
+
+        List<String> requested = new ArrayList<>();
+        try (ShipArtworkCore core = new ShipArtworkCore(directory, data, List.of(ship),
+                ShipArtworkCoreTest::resource, (name, done) -> {
+                    requested.add(name);
+                    done.accept(null);
+                })) {
+            assertEquals(Color.CYAN.getRGB(), core.currentSpecificPixels(ship).getRGB(32, 32));
+            assertEquals(Color.CYAN.getRGB(), core.specificArtwork(ship).getRGB(32, 32));
+            assertNotEquals(Color.CYAN.getRGB(), core.genericArtwork(ship).getRGB(32, 32));
+            assertEquals(List.of(), requested, "Local icons/ source must not trigger remote acquisition");
+        }
+        assertFalse(Files.exists(directory.resolve(ShipArtworkArchive.FILENAME)),
+                "Local icons/ artwork must not create ship-artwork-v2.zip");
+    }
+
+    /**
+     * Verifies explicit prioritized local icon directories override lower-priority directories and
+     * classpath-bundled PNGs, while corrupt files fall back cleanly down the priority chain.
+     */
+    @Test
+    void prioritizedLocalIconDirectoriesOverrideBundledAndFallBackPastCorruptFiles() throws Exception {
+        Ship bundledShip = ship("Class F Shuttle", ShipFaction.Federation, Role.None, Rarity.Common);
+        Ship fallbackShip = ship("Fallback Local Ship", ShipFaction.Federation, Role.None, Rarity.Common);
+        Ship unrecoverableShip = ship("Corrupt Everywhere Ship", ShipFaction.Federation, Role.None, Rarity.Common);
+        GameData data = GameData.builder().ships(List.of(bundledShip, fallbackShip, unrecoverableShip)).build();
+
+        Path primaryIcons = Files.createDirectory(directory.resolve("primary-icons"));
+        Path secondaryIcons = Files.createDirectory(directory.resolve("secondary-icons"));
+        writeSolidPng(primaryIcons.resolve(bundledShip.getIconName()), Color.GREEN);
+        writeSolidPng(secondaryIcons.resolve(bundledShip.getIconName()), Color.BLUE);
+
+        // Corrupt file in primaryIcons must fall back to valid PNG in secondaryIcons.
+        Files.write(primaryIcons.resolve(fallbackShip.getIconName()), new byte[]{1, 2, 3, 4});
+        writeSolidPng(secondaryIcons.resolve(fallbackShip.getIconName()), Color.ORANGE);
+
+        // Corrupt file in primaryIcons with no lower fallback must fall back to remote/generic.
+        Files.write(primaryIcons.resolve(unrecoverableShip.getIconName()), new byte[]{9, 8, 7});
+
+        List<String> requested = new ArrayList<>();
+        try (ShipArtworkCore core = new ShipArtworkCore(
+                directory,
+                data,
+                List.of(bundledShip, fallbackShip, unrecoverableShip),
+                ShipArtworkCoreTest::resource,
+                (name, done) -> {
+                    requested.add(name);
+                    done.accept(null);
+                },
+                Instant::now,
+                Files::move,
+                new ArtworkTiming(),
+                List.of(primaryIcons, secondaryIcons))) {
+            assertEquals(Color.GREEN.getRGB(), core.specificArtwork(bundledShip).getRGB(32, 32),
+                    "Higher-priority local icon must override lower-priority directory and bundled PNG");
+            assertEquals(Color.ORANGE.getRGB(), core.specificArtwork(fallbackShip).getRGB(32, 32),
+                    "Corrupt primary local icon must fall back to valid secondary local icon");
+            assertEquals(List.of(unrecoverableShip.getIconName()), requested,
+                    "Only ships missing valid local/bundled icons may request remote acquisition");
+        }
+    }
+
+    /**
+     * Verifies local PNGs containing a harmless trailing NUL byte after IEND (matching legacy
+     * repository exports such as Herald_Baltim_Heavy_Raider_T6.png) decode cleanly.
+     */
+    @Test
+    void loadsLocalPngWithTrailingNullByteAfterIend() throws Exception {
+        Ship ship = ship("Trailing Byte Cruiser", ShipFaction.Federation, Role.None, Rarity.Common);
+        GameData data = GameData.builder().ships(List.of(ship)).build();
+        Path iconsDir = Files.createDirectory(directory.resolve("icons"));
+
+        ByteArrayOutputStream encoded = new ByteArrayOutputStream();
+        BufferedImage source = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 64; y++) {
+            for (int x = 0; x < 64; x++) {
+                source.setRGB(x, y, Color.YELLOW.getRGB());
+            }
+        }
+        assertTrue(ImageIO.write(source, "png", encoded));
+        byte[] validPng = encoded.toByteArray();
+        byte[] withTrailingNull = Arrays.copyOf(validPng, validPng.length + 1);
+        withTrailingNull[validPng.length] = 0;
+        Files.write(iconsDir.resolve(ship.getIconName()), withTrailingNull);
+
+        try (ShipArtworkCore core = new ShipArtworkCore(directory, data, List.of(),
+                ShipArtworkCoreTest::resource, (name, done) -> {
+                    throw new AssertionError("Should not hit remote acquisition for local icon: " + name);
+                })) {
+            assertEquals(Color.YELLOW.getRGB(), core.specificArtwork(ship).getRGB(32, 32));
+        }
+    }
+
+    private static void writeSolidPng(Path target, Color color) throws IOException {
+        BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        for (int y = 0; y < 64; y++) {
+            for (int x = 0; x < 64; x++) {
+                image.setRGB(x, y, color.getRGB());
+            }
+        }
+        assertTrue(ImageIO.write(image, "png", target.toFile()));
     }
 
     /** Reads bundled bytes through the same local resource boundary as production. */

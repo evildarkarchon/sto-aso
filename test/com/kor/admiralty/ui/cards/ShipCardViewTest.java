@@ -100,10 +100,10 @@ class ShipCardViewTest {
                 FxTestNodes.mountInScene(card, 380, 110);
                 ImageView art = FxTestNodes.shipArtworkView(card);
 
-                // Plain Ship -> GENERIC offline
+                // Plain Ship -> LOCAL_SPECIFIC offline
                 card.setShip(ship);
                 assertFalse(card.getStyleClass().contains("empty-slot"));
-                assertSame(artwork.forShip(ship, ShipArtwork.Presentation.GENERIC).get(), art.getImage());
+                assertSame(artwork.forShip(ship, ShipArtwork.Presentation.LOCAL_SPECIFIC).get(), art.getImage());
                 assertTrue(art.imageProperty().isBound());
                 assertEquals(List.of(), requestedSources, "Plain Ship card must stay offline");
                 List<String> shipTexts = labelTexts(card);

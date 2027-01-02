@@ -54,6 +54,7 @@ class ShipCardCellsTest {
     void allCellFactoriesRejectNullArtworkAndOffFxCellCreation() {
         assertAll(
                 () -> assertThrows(NullPointerException.class, () -> ShipCardCells.ships(null)),
+                () -> assertThrows(NullPointerException.class, () -> ShipCardCells.oneTimeShips(null)),
                 () -> assertThrows(NullPointerException.class, () -> ShipCardCells.rosterCards(null)),
                 () -> assertThrows(NullPointerException.class, () -> ShipCardCells.rosterStarshipTraits(null)),
                 () -> assertThrows(NullPointerException.class, () -> ShipCardCells.gameDataStarshipTraits(null)),
@@ -63,6 +64,7 @@ class ShipCardCellsTest {
         try (ShipArtwork artwork = ShipArtworkTestFixture.offline(directory, List.of(probe))) {
             assertAll(
                     () -> assertThrows(IllegalStateException.class, () -> ShipCardCells.ships(artwork).call(null)),
+                    () -> assertThrows(IllegalStateException.class, () -> ShipCardCells.oneTimeShips(artwork).call(null)),
                     () -> assertThrows(IllegalStateException.class, () -> ShipCardCells.rosterCards(artwork).call(null)),
                     () -> assertThrows(IllegalStateException.class, () -> ShipCardCells.rosterStarshipTraits(artwork).call(null)),
                     () -> assertThrows(IllegalStateException.class, () -> ShipCardCells.gameDataStarshipTraits(artwork).call(null)),
@@ -101,7 +103,7 @@ class ShipCardCellsTest {
                 ImageView shipArt = FxTestNodes.shipArtworkView(firstGraphic);
                 assertEquals(64.0, shipArt.getFitWidth());
                 assertEquals(64.0, shipArt.getFitHeight());
-                assertSame(artwork.forShip(alpha, ShipArtwork.Presentation.GENERIC).get(), shipArt.getImage());
+                assertSame(artwork.forShip(alpha, ShipArtwork.Presentation.LOCAL_SPECIFIC).get(), shipArt.getImage());
                 assertEquals(List.of(), requested, "Ship cells must stay strictly offline");
 
                 // Re-updating with the same Ship must not rebind or reallocate graphic.
@@ -115,7 +117,15 @@ class ShipCardCellsTest {
                 shipCell.updateIndex(1);
                 assertSame(firstGraphic, shipCell.getGraphic());
                 assertSame(shipArt, FxTestNodes.shipArtworkView(shipCell.getGraphic()));
-                assertSame(artwork.forShip(beta, ShipArtwork.Presentation.GENERIC).get(), shipArt.getImage());
+                assertSame(artwork.forShip(beta, ShipArtwork.Presentation.LOCAL_SPECIFIC).get(), shipArt.getImage());
+
+                // One-Time Ship selection factory stays strictly GENERIC offline.
+                ListCell<Ship> oneTimeShipCell = ShipCardCells.oneTimeShips(artwork).call(shipList);
+                oneTimeShipCell.updateListView(shipList);
+                oneTimeShipCell.updateIndex(0);
+                assertSame(artwork.forShip(alpha, ShipArtwork.Presentation.GENERIC).get(),
+                        FxTestNodes.shipArtworkView(oneTimeShipCell.getGraphic()).getImage());
+                assertEquals(List.of(), requested, "One-Time Ship cells must stay strictly offline");
 
                 // Selection toggles .selected on the card without reallocating.
                 shipCell.updateSelected(true);
@@ -195,7 +205,7 @@ class ShipCardCellsTest {
             done.accept(null);
         })) {
             FxToolkitExtension.fxRunAndWait(() -> {
-                // GameData Starship Traits -> GENERIC offline artwork
+                // GameData Starship Traits -> LOCAL_SPECIFIC offline artwork
                 ListView<Ship> gameDataList = new ListView<>();
                 gameDataList.setCellFactory(ShipCardCells.gameDataStarshipTraits(artwork));
                 gameDataList.getItems().setAll(shipOne, shipTwo);
@@ -207,7 +217,7 @@ class ShipCardCellsTest {
                 Node gdGraphic = gdCell.getGraphic();
                 assertNotNull(gdGraphic);
                 ImageView gdArt = FxTestNodes.shipArtworkView(gdGraphic);
-                assertSame(artwork.forShip(shipOne, ShipArtwork.Presentation.GENERIC).get(), gdArt.getImage());
+                assertSame(artwork.forShip(shipOne, ShipArtwork.Presentation.LOCAL_SPECIFIC).get(), gdArt.getImage());
                 assertEquals(List.of(), requested, "GameData Starship Traits must stay offline");
 
                 String plain = FxTestNodes.textFlowsPlainText(gdGraphic);

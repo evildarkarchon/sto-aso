@@ -31,7 +31,8 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Headless Glass tests for {@link GameDataStarshipTraitsView}: works with zero
- * Admirals, renders uniform offline {@code GENERIC} Ship Artwork + CommonMark
+ * Admirals, renders offline {@code LOCAL_SPECIFIC} Ship Artwork (locally
+ * available icons without network requests) + CommonMark
  * {@code StarshipTraitTextFlow}, provides collapsible Ship Filter with live
  * filtered count pill, enforces FX-thread confinement, and disposes cleanly
  * (#117, #127).
@@ -59,7 +60,7 @@ class GameDataStarshipTraitsViewTest {
     }
 
     @Test
-    void rendersGameDataTraitsWithGenericArtworkRichTextAndLiveCollapsibleFilter() {
+    void rendersGameDataTraitsWithLocalSpecificArtworkRichTextAndLiveCollapsibleFilter() {
         GameData data = sampleGameData();
         Ship cruiser = data.ship("Cruiser");
         Ship warbird = data.ship("Dhelan Warbird");
@@ -97,10 +98,10 @@ class GameDataStarshipTraitsViewTest {
                     TitledPane filterPane = FxTestNodes.descendants(view, TitledPane.class).getFirst();
                     assertFalse(filterPane.isExpanded());
 
-                    // Every visible cell uses uniform offline GENERIC artwork (never SPECIFIC)
-                    // and renders normalized ATX heading + trait text
-                    Image cruiserGeneric = artwork.forShip(cruiser, ShipArtwork.Presentation.GENERIC).get();
-                    Image warbirdGeneric = artwork.forShip(warbird, ShipArtwork.Presentation.GENERIC).get();
+                    // Every visible cell uses offline LOCAL_SPECIFIC artwork (showing bundled/local
+                    // icons without network requests) and renders normalized ATX heading + trait text
+                    Image cruiserLocalSpecific = artwork.forShip(cruiser, ShipArtwork.Presentation.LOCAL_SPECIFIC).get();
+                    Image warbirdLocalSpecific = artwork.forShip(warbird, ShipArtwork.Presentation.LOCAL_SPECIFIC).get();
                     List<ListCell<?>> populatedCells = new java.util.ArrayList<>();
                     for (ListCell<?> cell : FxTestNodes.descendants(listView, ListCell.class)) {
                         if (!cell.isEmpty() && cell.getItem() != null) {
@@ -110,11 +111,11 @@ class GameDataStarshipTraitsViewTest {
                     assertEquals(2, populatedCells.size());
                     for (ListCell<?> cell : populatedCells) {
                         Ship cellShip = (Ship) cell.getItem();
-                        Image expectedGeneric = cellShip == cruiser ? cruiserGeneric : warbirdGeneric;
+                        Image expectedArtwork = cellShip == cruiser ? cruiserLocalSpecific : warbirdLocalSpecific;
                         assertArrayEquals(
-                                pixels(expectedGeneric),
+                                pixels(expectedArtwork),
                                 pixels(FxTestNodes.shipArtworkView(cell).getImage()),
-                                "GameData Starship Traits must use uniform GENERIC artwork");
+                                "GameData Starship Traits must use offline LOCAL_SPECIFIC artwork");
                     }
 
                     String renderedText = FxTestNodes.textFlowsPlainText(listView);

@@ -23,9 +23,10 @@ import java.util.Objects;
 
 /**
  * Lazy-retained top-level {@code GameData Starship Traits} reference view
- * rendering trait-bearing GameData Ships with uniform offline {@code GENERIC}
- * Ship Artwork, cached CommonMark {@code StarshipTraitTextFlow}, and a
- * collapsible Ship Filter. Accessible even when zero Admirals exist (#117, #127).
+ * rendering trait-bearing GameData Ships with offline {@code LOCAL_SPECIFIC}
+ * Ship Artwork (showing locally available icons without network requests),
+ * cached CommonMark {@code StarshipTraitTextFlow}, and a collapsible Ship
+ * Filter. Accessible even when zero Admirals exist (#117, #127).
  */
 final class GameDataStarshipTraitsView extends BorderPane {
 

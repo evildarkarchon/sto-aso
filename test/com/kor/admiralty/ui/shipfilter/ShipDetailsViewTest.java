@@ -105,7 +105,7 @@ class ShipDetailsViewTest {
     }
 
     @Test
-    void setShipDisplaysCanonicalFactsConditionalStarshipTraitAndOfflineGenericArtwork() {
+    void setShipDisplaysCanonicalFactsConditionalStarshipTraitAndOfflineArtworkModes() {
         Ship withoutTrait = new Ship(
                 ShipFaction.Romulan,
                 Tier.Tier6,
@@ -142,7 +142,7 @@ class ShipDetailsViewTest {
                 FxTestNodes.mountInScene(view, 320, 520);
                 ImageView art = FxTestNodes.shipArtworkView(view);
 
-                // Ship without Starship Trait
+                // Ship without Starship Trait (default LOCAL_SPECIFIC offline)
                 view.setShip(withoutTrait);
                 List<String> textsNoTrait = visibleLabelTexts(view);
                 assertAll(
@@ -155,7 +155,7 @@ class ShipDetailsViewTest {
                         () -> assertEquals("42", statValue(view, UiImages.engImage())),
                         () -> assertEquals("67", statValue(view, UiImages.tacImage())),
                         () -> assertEquals("19", statValue(view, UiImages.sciImage())),
-                        () -> assertSame(artwork.forShip(withoutTrait, ShipArtwork.Presentation.GENERIC).get(),
+                        () -> assertSame(artwork.forShip(withoutTrait, ShipArtwork.Presentation.LOCAL_SPECIFIC).get(),
                                 art.getImage()),
                         () -> assertTrue(art.imageProperty().isBound()),
                         () -> assertEquals(0, acquisitionRequests.get(), "ShipDetailsView must stay offline"));
@@ -170,9 +170,18 @@ class ShipDetailsViewTest {
                         () -> assertEquals("35", statValue(view, UiImages.engImage())),
                         () -> assertEquals("40", statValue(view, UiImages.tacImage())),
                         () -> assertEquals("61", statValue(view, UiImages.sciImage())),
-                        () -> assertSame(artwork.forShip(withTrait, ShipArtwork.Presentation.GENERIC).get(),
+                        () -> assertSame(artwork.forShip(withTrait, ShipArtwork.Presentation.LOCAL_SPECIFIC).get(),
                                 art.getImage()),
                         () -> assertEquals(0, acquisitionRequests.get()));
+
+                // Explicit GENERIC presentation stays generic even for a bundled Ship
+                ShipDetailsView genericView = new ShipDetailsView(artwork, ShipArtwork.Presentation.GENERIC);
+                FxTestNodes.mountInScene(genericView, 320, 520);
+                genericView.setShip(withoutTrait);
+                assertSame(artwork.forShip(withoutTrait, ShipArtwork.Presentation.GENERIC).get(),
+                        FxTestNodes.shipArtworkView(genericView).getImage());
+                assertEquals(0, acquisitionRequests.get());
+                genericView.dispose();
 
                 // Clearing unbinds artwork, nulls image, hides Starship Trait, and resets stats
                 view.setShip(null);

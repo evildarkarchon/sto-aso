@@ -41,15 +41,29 @@ public final class ShipCardCells {
 
     /**
      * Returns a pooled cell factory rendering canonical GameData {@link Ship}
-     * entries with offline {@code GENERIC} Ship Artwork.
+     * entries with offline {@code LOCAL_SPECIFIC} Ship Artwork (showing locally
+     * available icons without initiating network requests, falling back to generic).
      *
      * @param artwork application-owned Ship Artwork lifetime
-     * @return cell factory for Ship lists
+     * @return cell factory for reusable Ship selection lists
      * @throws NullPointerException if {@code artwork} is null
      */
     public static Callback<ListView<Ship>, ListCell<Ship>> ships(ShipArtwork artwork) {
         Objects.requireNonNull(artwork, "artwork");
-        return listView -> new ShipCardListCell(artwork);
+        return listView -> new ShipCardListCell(artwork, ShipArtwork.Presentation.LOCAL_SPECIFIC);
+    }
+
+    /**
+     * Returns a pooled cell factory rendering One-Time candidate {@link Ship}
+     * entries with strictly offline {@code GENERIC} Ship Artwork.
+     *
+     * @param artwork application-owned Ship Artwork lifetime
+     * @return cell factory for One-Time Ship selection lists
+     * @throws NullPointerException if {@code artwork} is null
+     */
+    public static Callback<ListView<Ship>, ListCell<Ship>> oneTimeShips(ShipArtwork artwork) {
+        Objects.requireNonNull(artwork, "artwork");
+        return listView -> new ShipCardListCell(artwork, ShipArtwork.Presentation.GENERIC);
     }
 
     /**
@@ -82,7 +96,8 @@ public final class ShipCardCells {
 
     /**
      * Returns a pooled cell factory rendering GameData Starship Trait cards
-     * with uniform offline {@code GENERIC} Ship Artwork and cached CommonMark
+     * with offline {@code LOCAL_SPECIFIC} Ship Artwork (showing locally available
+     * icons without initiating network requests) and cached CommonMark
      * {@link StarshipTraitTextFlow} rendering.
      *
      * @param artwork application-owned Ship Artwork lifetime
@@ -182,13 +197,16 @@ public final class ShipCardCells {
 
     private static final class ShipCardListCell extends AbstractStandardCardCell<Ship> {
 
-        private ShipCardListCell(ShipArtwork artwork) {
+        private final ShipArtwork.Presentation presentation;
+
+        private ShipCardListCell(ShipArtwork artwork, ShipArtwork.Presentation presentation) {
             super("create Ship ListCell", artwork);
+            this.presentation = Objects.requireNonNull(presentation, "presentation");
         }
 
         @Override
         protected void populateCard(Ship item) {
-            card.display(item, item.getName(), ShipArtwork.Presentation.GENERIC);
+            card.display(item, item.getName(), presentation);
         }
     }
 
@@ -333,7 +351,7 @@ public final class ShipCardCells {
 
         @Override
         protected void populateCard(Ship item) {
-            card.display(item, item.getName(), ShipArtwork.Presentation.GENERIC);
+            card.display(item, item.getName(), ShipArtwork.Presentation.LOCAL_SPECIFIC);
         }
     }
 }

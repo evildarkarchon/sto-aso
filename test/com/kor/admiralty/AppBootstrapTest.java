@@ -1488,6 +1488,87 @@ class AppBootstrapTest {
                         "loadGameData() must never write .bundled-seed.md5"));
     }
 
+    /**
+     * Verifies AppBootstrap resolves accompanying {@code icons/} directories in exact
+     * precedence order, deduplicates normalized paths, and passes them to Ship Artwork.
+     */
+    @Test
+    void resolvesLocalIconDirectoriesInPrecedenceOrderAndPassesThemToShipArtwork() throws Exception {
+        Path appRoot = Files.createDirectory(tempDir.resolve("app-root"));
+        Path appDir = Files.createDirectory(appRoot.resolve("app"));
+        Path bundledData = Files.createDirectory(appDir.resolve("data"));
+        Path bundledIcons = Files.createDirectory(appDir.resolve("icons"));
+        copyGameData(bundledData);
+        Path userData = Files.createDirectory(tempDir.resolve("user-data"));
+        copyGameData(userData);
+        Path explicitPropIcons = Files.createDirectory(tempDir.resolve("explicit-prop-icons"));
+        Path explicitEnvIcons = Files.createDirectory(tempDir.resolve("explicit-env-icons"));
+        Path workingDir = Files.createDirectory(tempDir.resolve("working-dir"));
+
+        AppBootstrap.RuntimeEnvironment env = mapEnvironment(
+                Map.of(
+                        "aso.data.dir", userData.toString(),
+                        "aso.icons.dir", explicitPropIcons.toString(),
+                        "jpackage.app-path", appRoot.resolve("STO-ASO.exe").toString(),
+                        "aso.app.root", appRoot.toString(),
+                        "aso.bundled.data.dir", bundledData.toString(),
+                        "aso.bundled.icons.dir", bundledIcons.toString()),
+                Map.of("ASO_ICONS_DIR", explicitEnvIcons.toString()));
+
+        AtomicReference<List<Path>> capturedIconDirs = new AtomicReference<>();
+        AppBootstrap bootstrap = new AppBootstrap(
+                appDir,
+                workingDir,
+                new RecordingRefreshScheduler(),
+                refresh -> false,
+                new AppBootstrap.ArtworkOpener() {
+                    @Override
+                    public ShipArtwork open(Path dataDirectory, GameData gameData,
+                                            java.util.Collection<? extends Ship> initialRosterShips) {
+                        throw new AssertionError("Expected 4-arg ArtworkOpener overload");
+                    }
+
+                    @Override
+                    public ShipArtwork open(Path dataDirectory, GameData gameData,
+                                            java.util.Collection<? extends Ship> initialRosterShips,
+                                            List<Path> localIconDirectories) {
+                        capturedIconDirs.set(localIconDirectories);
+                        return ShipArtwork.open(dataDirectory, gameData, List.of(), localIconDirectories);
+                    }
+                },
+                env);
+
+        try (AppSession ignored = bootstrap.openSessionWithoutRefresh()) {
+            List<Path> expected = List.of(
+                    explicitPropIcons.toAbsolutePath().normalize(),
+                    explicitEnvIcons.toAbsolutePath().normalize(),
+                    userData.resolve("icons").toAbsolutePath().normalize(),
+                    appRoot.resolve("icons").toAbsolutePath().normalize(),
+                    bundledIcons.toAbsolutePath().normalize(),
+                    workingDir.resolve("icons").toAbsolutePath().normalize());
+            assertEquals(expected, capturedIconDirs.get(),
+                    "Local icons directories must follow documented priority order without duplicating $APPDIR/icons");
+        }
+
+        // Without explicit -Daso.bundled.icons.dir, sibling $APPDIR/icons of -Daso.bundled.data.dir is inferred.
+        AppBootstrap inferredBundled = new AppBootstrap(
+                appDir,
+                appRoot,
+                mapEnvironment(
+                        Map.of(
+                                "aso.data.dir", userData.toString(),
+                                "aso.app.root", appRoot.toString(),
+                                "aso.bundled.data.dir", bundledData.toString()),
+                        Map.of()));
+        assertEquals(
+                List.of(
+                        userData.resolve("icons").toAbsolutePath().normalize(),
+                        appRoot.resolve("icons").toAbsolutePath().normalize(),
+                        bundledIcons.toAbsolutePath().normalize()),
+                inferredBundled.resolveLocalIconDirectories(userData, bundledData),
+                "Sibling $APPDIR/icons must be inferred from bundled data dir and duplicate appRoot/workingDir collapsed");
+    }
+
     private void assertUpgradeRefreshAcknowledgesAndStopsLooping(
             String folderPrefix,
             GameDataRefreshOutcome outcome) throws Exception {

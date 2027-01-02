@@ -69,7 +69,8 @@ public final class ShipFilterViews {
 
     /**
      * Creates reusable Ship selection with the Admiral faction profile, canonical
-     * Ship ordering, and right-side {@link ShipDetailsView}.
+     * Ship ordering, offline {@code LOCAL_SPECIFIC} Ship Artwork, and right-side
+     * {@link ShipDetailsView}.
      */
     public ShipFilterView<Ship, ShipSortOrder> reusableShipSelection(
             PlayerFaction faction,
@@ -78,13 +79,14 @@ public final class ShipFilterViews {
                 ShipFilters.shipsForAdmiral(Objects.requireNonNull(faction, "faction")),
                 Objects.requireNonNull(candidates, "candidates"),
                 ShipCardCells.ships(artwork),
-                ShipFilterView.Presentation.SHIP_SELECTION,
+                ShipFilterView.Presentation.REUSABLE_SHIP_SELECTION,
                 artwork);
     }
 
     /**
      * Creates One-Time Ship selection with the Admiral faction and Tier 6 profile,
-     * canonical type deduplication, and right-side {@link ShipDetailsView}.
+     * canonical type deduplication, offline {@code GENERIC} Ship Artwork, and
+     * right-side {@link ShipDetailsView}.
      */
     public ShipFilterView<Ship, ShipSortOrder> oneTimeShipSelection(
             PlayerFaction faction,
@@ -92,8 +94,8 @@ public final class ShipFilterViews {
         return new ShipFilterView<>(
                 ShipFilters.oneTimeShipsForAdmiral(Objects.requireNonNull(faction, "faction")),
                 Objects.requireNonNull(candidates, "candidates"),
-                ShipCardCells.ships(artwork),
-                ShipFilterView.Presentation.SHIP_SELECTION,
+                ShipCardCells.oneTimeShips(artwork),
+                ShipFilterView.Presentation.ONE_TIME_SHIP_SELECTION,
                 artwork);
     }
 
@@ -168,7 +170,8 @@ public final class ShipFilterViews {
 
     /**
      * Creates the GameData Starship Traits view displaying trait-bearing
-     * GameData Ships with uniform offline {@code GENERIC} Ship Artwork.
+     * GameData Ships with offline {@code LOCAL_SPECIFIC} Ship Artwork (no
+     * network requests; generic fallback when unavailable locally).
      */
     public ShipFilterView<Ship, ShipSortOrder> gameDataStarshipTraits(
             Collection<? extends Ship> ships) {
