@@ -50,10 +50,6 @@ public final class GameDataValidator {
     private static final String USAGE =
             "Usage: GameDataValidator --icons-directory <directory> [--data-directory <directory>] [--json]";
     private static final String PNG_SUFFIX = ".png";
-    private static final int EXIT_OK = 0;
-    private static final int EXIT_INVALID_ARGUMENTS = 2;
-    private static final int EXIT_FINDINGS = 3;
-    private static final int EXIT_OPERATIONAL_FAILURE = 4;
     private static final Comparator<MissingShipImage> MISSING_SHIP_IMAGE_ORDER =
             Comparator.comparing(MissingShipImage::shipName)
                     .thenComparing(MissingShipImage::iconFilename);
@@ -170,29 +166,82 @@ public final class GameDataValidator {
             report = CliReport.operationalFailure(null, null, explanation(failure));
         }
 
-        PrintStream destination =
-                (json || report.exitCode == EXIT_OK || report.exitCode == EXIT_FINDINGS) ? out : err;
+        PrintStream destination = report.status.outputStream(json, out, err);
         destination.println(json ? report.json() : report.human());
-        return report.exitCode;
+        return report.status.exitCode();
     }
 
     /**
-     * Scans raw arguments safely for {@code --json} before full validation so
-     * parse and operational failures can still emit JSON on {@code stdout}.
+     * Scans raw arguments safely for a standalone {@code --json} flag using
+     * the same option-value consumption rules as {@link #parse}, so parse and
+     * operational failures emit JSON on {@code stdout} coherently.
      *
      * @param args raw argument array, possibly {@code null} or containing {@code null}
-     * @return {@code true} if {@code --json} appears in {@code args}
+     * @return {@code true} if {@code --json} appears as a flag in {@code args}
      */
     private static boolean hasJsonFlag(String[] args) {
         if (args == null) {
             return false;
         }
-        for (String arg : args) {
-            if ("--json".equals(arg)) {
+        for (int index = 0; index < args.length; index++) {
+            String arg = args[index];
+            if (takesOptionValue(arg)) {
+                if (index + 1 < args.length && isValidOptionValue(args[index + 1])) {
+                    index++;
+                }
+            } else if ("--json".equals(arg)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Reports whether a CLI option flag consumes a following value token.
+     *
+     * @param option candidate CLI option token, possibly {@code null}
+     * @return {@code true} if {@code option} is {@code --icons-directory} or {@code --data-directory}
+     */
+    private static boolean takesOptionValue(String option) {
+        return "--icons-directory".equals(option) || "--data-directory".equals(option);
+    }
+
+    /**
+     * Reports whether a raw token is a valid option value rather than missing,
+     * blank, or another long option ({@code --...}).
+     *
+     * @param value candidate option value token, possibly {@code null}
+     * @return {@code true} if {@code value} is non-null, non-blank, and not prefixed with {@code --}
+     */
+    private static boolean isValidOptionValue(String value) {
+        return value != null && !value.isBlank() && !value.startsWith("--");
+    }
+
+    /**
+     * Reads one required non-blank, non-option value for a single-occurrence
+     * option flag.
+     *
+     * @param args          raw command-line arguments
+     * @param optionIndex   index of the option flag in {@code args}
+     * @param optionName    canonical option flag name for error diagnostics
+     * @param existingValue previously parsed value for {@code optionName}, or {@code null}
+     * @return validated option value at {@code optionIndex + 1}
+     * @throws IllegalArgumentException if the option is repeated or its value is
+     *                                  missing, {@code null}, blank, or prefixed with {@code --}
+     */
+    private static String parseOptionValue(
+            String[] args,
+            int optionIndex,
+            String optionName,
+            String existingValue) {
+        if (existingValue != null) {
+            throw new IllegalArgumentException("Repeated " + optionName + " option");
+        }
+        int valueIndex = optionIndex + 1;
+        if (valueIndex >= args.length || !isValidOptionValue(args[valueIndex])) {
+            throw new IllegalArgumentException("Expected one " + optionName + " value");
+        }
+        return args[valueIndex];
     }
 
     /**
@@ -218,22 +267,12 @@ public final class GameDataValidator {
             }
             switch (arg) {
                 case "--icons-directory" -> {
-                    if (iconsDirectoryArg != null) {
-                        throw new IllegalArgumentException("Repeated --icons-directory option");
-                    }
-                    if (++index == args.length || args[index] == null || args[index].isBlank()) {
-                        throw new IllegalArgumentException("Expected one --icons-directory value");
-                    }
-                    iconsDirectoryArg = args[index];
+                    iconsDirectoryArg = parseOptionValue(args, index, "--icons-directory", iconsDirectoryArg);
+                    index++;
                 }
                 case "--data-directory" -> {
-                    if (dataDirectoryArg != null) {
-                        throw new IllegalArgumentException("Repeated --data-directory option");
-                    }
-                    if (++index == args.length || args[index] == null || args[index].isBlank()) {
-                        throw new IllegalArgumentException("Expected one --data-directory value");
-                    }
-                    dataDirectoryArg = args[index];
+                    dataDirectoryArg = parseOptionValue(args, index, "--data-directory", dataDirectoryArg);
+                    index++;
                 }
                 case "--json" -> {
                     if (json) {
@@ -306,14 +345,33 @@ public final class GameDataValidator {
             } else {
                 AppBootstrap bootstrap = Objects.requireNonNull(bootstrapProvider.create(), "bootstrap");
                 Path resolved = bootstrap.resolveDataDirectory().toAbsolutePath().normalize();
-                dataDirectory = resolved;
+                Path canonical = tryToRealPath(resolved);
+                dataDirectory = canonical != null ? canonical : resolved;
                 gameData = bootstrap.loadGameData();
-                dataDirectory = resolved.toRealPath();
+                if (canonical == null) {
+                    dataDirectory = resolved.toRealPath();
+                }
             }
             ValidationReport validation = validate(gameData, iconsDirectory);
             return CliReport.completed(dataDirectory, iconsDirectory, validation);
         } catch (IOException | SecurityException | GameDataLoadException | AppBootstrapException failure) {
             return CliReport.operationalFailure(dataDirectory, iconsDirectory, explanation(failure));
+        }
+    }
+
+    /**
+     * Resolves the canonical real path of {@code path} when it exists and can
+     * be inspected, returning {@code null} otherwise so callers can fall back
+     * to the normalized path without obscuring downstream load failures.
+     *
+     * @param path normalized path to canonicalize on a best-effort basis
+     * @return canonical real path, or {@code null} if {@code path} cannot be canonicalized
+     */
+    private static Path tryToRealPath(Path path) {
+        try {
+            return path.toRealPath();
+        } catch (IOException | SecurityException ignored) {
+            return null;
         }
     }
 
@@ -462,7 +520,72 @@ public final class GameDataValidator {
         boolean isDirectory(Path path) throws IOException;
     }
 
+    /**
+     * Validated CLI flags and canonicalized explicit directory paths.
+     *
+     * @param iconsDirectory canonicalized directory containing raw Ship images
+     * @param dataDirectory  canonicalized explicit GameData directory, or {@code null} for ADR-0001 bootstrap
+     * @param json           whether JSON output mode was requested
+     */
     private record Options(Path iconsDirectory, Path dataDirectory, boolean json) {
+    }
+
+    /**
+     * Classifies each CLI outcome with its process exit code, stable status
+     * label, and human-mode output stream routing.
+     */
+    private enum CliStatus {
+        OK(0, "ok", true),
+        INVALID_ARGUMENTS(2, "invalid-arguments", false),
+        FINDINGS(3, "findings", true),
+        OPERATIONAL_FAILURE(4, "operational-failure", false);
+
+        private final int exitCode;
+        private final String label;
+        private final boolean writesStdoutInHumanMode;
+
+        /**
+         * Creates one CLI outcome classification.
+         *
+         * @param exitCode                process exit code
+         * @param label                   stable status label emitted in human and JSON output
+         * @param writesStdoutInHumanMode whether human-readable output routes to {@code stdout}
+         */
+        CliStatus(int exitCode, String label, boolean writesStdoutInHumanMode) {
+            this.exitCode = exitCode;
+            this.label = label;
+            this.writesStdoutInHumanMode = writesStdoutInHumanMode;
+        }
+
+        /**
+         * Returns the process exit code associated with this outcome.
+         *
+         * @return process exit code
+         */
+        private int exitCode() {
+            return exitCode;
+        }
+
+        /**
+         * Returns the stable status label associated with this outcome.
+         *
+         * @return machine-readable status label
+         */
+        private String label() {
+            return label;
+        }
+
+        /**
+         * Selects the output stream for this status based on output mode.
+         *
+         * @param json whether JSON output mode is active
+         * @param out  standard output stream
+         * @param err  standard error stream
+         * @return {@code out} in JSON mode or for stdout-routed human statuses; {@code err} otherwise
+         */
+        private PrintStream outputStream(boolean json, PrintStream out, PrintStream err) {
+            return json || writesStdoutInHumanMode ? out : err;
+        }
     }
 
     /**
@@ -473,47 +596,76 @@ public final class GameDataValidator {
 
         private static final ValidationReport EMPTY_REPORT = new ValidationReport(List.of(), List.of(), List.of());
 
-        private final int exitCode;
+        private final CliStatus status;
         private final Path dataDirectory;
         private final Path iconsDirectory;
         private final ValidationReport validation;
         private final String error;
 
+        /**
+         * Creates one structured CLI report for human and JSON rendering.
+         *
+         * @param status         classified CLI outcome
+         * @param dataDirectory  resolved GameData directory, or {@code null} when unavailable
+         * @param iconsDirectory resolved icons directory, or {@code null} when unavailable
+         * @param validation     validation findings (empty on argument or operational failure)
+         * @param error          error explanation, or {@code null} when validation completed
+         */
         private CliReport(
-                int exitCode,
+                CliStatus status,
                 Path dataDirectory,
                 Path iconsDirectory,
                 ValidationReport validation,
                 String error) {
-            this.exitCode = exitCode;
+            this.status = status;
             this.dataDirectory = dataDirectory;
             this.iconsDirectory = iconsDirectory;
             this.validation = validation;
             this.error = error;
         }
 
+        /**
+         * Builds a report for a completed validation run, choosing {@link CliStatus#FINDINGS}
+         * or {@link CliStatus#OK} based on {@code validation.hasFindings()}.
+         *
+         * @param dataDirectory  resolved GameData directory
+         * @param iconsDirectory resolved icons directory
+         * @param validation     structured validation findings
+         * @return completed CLI report
+         */
         private static CliReport completed(Path dataDirectory, Path iconsDirectory, ValidationReport validation) {
-            int exitCode = validation.hasFindings() ? EXIT_FINDINGS : EXIT_OK;
-            return new CliReport(exitCode, dataDirectory, iconsDirectory, validation, null);
+            CliStatus status = validation.hasFindings() ? CliStatus.FINDINGS : CliStatus.OK;
+            return new CliReport(status, dataDirectory, iconsDirectory, validation, null);
         }
 
+        /**
+         * Builds a report for invalid CLI arguments or invalid explicit directory inputs.
+         *
+         * @param error diagnostic explanation including usage instructions
+         * @return invalid-arguments CLI report
+         */
         private static CliReport invalidArguments(String error) {
-            return new CliReport(EXIT_INVALID_ARGUMENTS, null, null, EMPTY_REPORT, error);
+            return new CliReport(CliStatus.INVALID_ARGUMENTS, null, null, EMPTY_REPORT, error);
         }
 
+        /**
+         * Builds a report for runtime or I/O failures encountered while resolving
+         * directories, loading GameData, or scanning Ship images.
+         *
+         * @param dataDirectory  resolved GameData directory if known, otherwise {@code null}
+         * @param iconsDirectory resolved icons directory if known, otherwise {@code null}
+         * @param error          chained failure explanation
+         * @return operational-failure CLI report
+         */
         private static CliReport operationalFailure(Path dataDirectory, Path iconsDirectory, String error) {
-            return new CliReport(EXIT_OPERATIONAL_FAILURE, dataDirectory, iconsDirectory, EMPTY_REPORT, error);
+            return new CliReport(CliStatus.OPERATIONAL_FAILURE, dataDirectory, iconsDirectory, EMPTY_REPORT, error);
         }
 
-        private String status() {
-            return switch (exitCode) {
-                case EXIT_INVALID_ARGUMENTS -> "invalid-arguments";
-                case EXIT_FINDINGS -> "findings";
-                case EXIT_OPERATIONAL_FAILURE -> "operational-failure";
-                default -> "ok";
-            };
-        }
-
+        /**
+         * Renders this report in concise human-readable text.
+         *
+         * @return formatted human-readable report
+         */
         private String human() {
             StringBuilder text = new StringBuilder();
             if (dataDirectory != null) {
@@ -529,10 +681,15 @@ public final class GameDataValidator {
             } else {
                 text.append("Error: ").append(error).append('\n');
             }
-            text.append("Result: ").append(status()).append(" (exit ").append(exitCode).append(')');
+            text.append("Result: ").append(status.label()).append(" (exit ").append(status.exitCode()).append(')');
             return text.toString();
         }
 
+        /**
+         * Appends the missing Ship images section to a human-readable report buffer.
+         *
+         * @param text destination human-readable report builder
+         */
         private void appendMissingShipImages(StringBuilder text) {
             List<MissingShipImage> missing = validation.missingShipImages();
             if (missing.isEmpty()) {
@@ -546,6 +703,13 @@ public final class GameDataValidator {
             }
         }
 
+        /**
+         * Appends a labelled list of string findings to a human-readable report buffer.
+         *
+         * @param text  destination human-readable report builder
+         * @param label section heading label
+         * @param items finding strings to render
+         */
         private static void appendStringFindings(StringBuilder text, String label, List<String> items) {
             if (items.isEmpty()) {
                 text.append(label).append(" (0): none\n");
@@ -557,11 +721,17 @@ public final class GameDataValidator {
             }
         }
 
+        /**
+         * Renders this report as a self-contained JSON object without external
+         * serialization dependencies.
+         *
+         * @return hand-escaped JSON representation of this report
+         */
         private String json() {
             StringBuilder text = new StringBuilder();
             text.append('{');
-            text.append("\"status\":").append(quoted(status()));
-            text.append(",\"exitCode\":").append(exitCode);
+            text.append("\"status\":").append(quoted(status.label()));
+            text.append(",\"exitCode\":").append(status.exitCode());
             text.append(",\"dataDirectory\":").append(quoted(dataDirectory == null ? null : dataDirectory.toString()));
             text.append(",\"iconsDirectory\":")
                     .append(quoted(iconsDirectory == null ? null : iconsDirectory.toString()));
@@ -582,6 +752,13 @@ public final class GameDataValidator {
             return text.append('}').toString();
         }
 
+        /**
+         * Appends a JSON string-array field to a JSON object buffer.
+         *
+         * @param text      destination JSON builder
+         * @param fieldName JSON property name
+         * @param items     string elements to escape and append
+         */
         private static void appendJsonStringArray(StringBuilder text, String fieldName, List<String> items) {
             text.append(",\"").append(fieldName).append("\":[");
             for (int index = 0; index < items.size(); index++) {
@@ -593,6 +770,13 @@ public final class GameDataValidator {
             text.append(']');
         }
 
+        /**
+         * Encodes a nullable string as a JSON literal, escaping control characters,
+         * quotes, and backslashes.
+         *
+         * @param value string to encode, or {@code null}
+         * @return {@code "null"} when {@code value} is {@code null}, otherwise a quoted JSON string
+         */
         private static String quoted(String value) {
             if (value == null) {
                 return "null";

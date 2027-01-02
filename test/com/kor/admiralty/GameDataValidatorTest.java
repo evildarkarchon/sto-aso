@@ -59,8 +59,15 @@ class GameDataValidatorTest {
     @TempDir
     Path tempDir;
 
+    /**
+     * Verifies {@link GameDataValidator#validate(GameData, Path)} returns a clean,
+     * immutable report when all Ships match their PNG images and carry expected
+     * Starship Traits.
+     *
+     * @throws Exception if fixture setup or validation unexpectedly fails
+     */
     @Test
-    void validateReturnsCleanImmutableReportWhenAllShipsMatchAndHaveTraits() throws Exception {
+    void validateReturnsCleanImmutableReportWhenAllShipsMatchAndHaveStarshipTraits() throws Exception {
         Ship enterprise = ship("U.S.S. Enterprise", Tier.Tier6, Rarity.VeryRare, StarshipTrait.named("Emergency Weapon Cycle"));
         Ship shuttle = ship("Class F Shuttle", Tier.SmallCraft, Rarity.Common, StarshipTrait.none());
         GameData gameData = GameData.builder().ships(List.of(enterprise, shuttle)).build();
@@ -83,17 +90,23 @@ class GameDataValidatorTest {
                         () -> report.missingStarshipTraits().add("A")));
     }
 
+    /**
+     * Verifies {@link GameDataValidator.ValidationReport} and
+     * {@link GameDataValidator.MissingShipImage} defensively copy finding lists
+     * and reject null inputs or elements.
+     */
     @Test
     void recordsDefensivelyCopyListsAndRejectNulls() {
         List<GameDataValidator.MissingShipImage> missing = new ArrayList<>();
         missing.add(new GameDataValidator.MissingShipImage("Alpha", "Alpha.png"));
         List<String> orphans = new ArrayList<>(List.of("Extra.png"));
-        List<String> traits = new ArrayList<>(List.of("Alpha"));
+        List<String> missingStarshipTraits = new ArrayList<>(List.of("Alpha"));
 
-        GameDataValidator.ValidationReport report = new GameDataValidator.ValidationReport(missing, orphans, traits);
+        GameDataValidator.ValidationReport report =
+                new GameDataValidator.ValidationReport(missing, orphans, missingStarshipTraits);
         missing.clear();
         orphans.clear();
-        traits.clear();
+        missingStarshipTraits.clear();
 
         List<GameDataValidator.MissingShipImage> listWithNullImage = new ArrayList<>();
         listWithNullImage.add(null);
@@ -104,14 +117,14 @@ class GameDataValidatorTest {
                 List.of(new GameDataValidator.MissingShipImage("Alpha", "Alpha.png")), List.of(), List.of());
         GameDataValidator.ValidationReport orphanOnly = new GameDataValidator.ValidationReport(
                 List.of(), List.of("Extra.png"), List.of());
-        GameDataValidator.ValidationReport traitOnly = new GameDataValidator.ValidationReport(
+        GameDataValidator.ValidationReport missingStarshipTraitOnly = new GameDataValidator.ValidationReport(
                 List.of(), List.of(), List.of("Alpha"));
 
         assertAll(
                 () -> assertTrue(report.hasFindings()),
                 () -> assertTrue(missingOnly.hasFindings()),
                 () -> assertTrue(orphanOnly.hasFindings()),
-                () -> assertTrue(traitOnly.hasFindings()),
+                () -> assertTrue(missingStarshipTraitOnly.hasFindings()),
                 () -> assertEquals(List.of(new GameDataValidator.MissingShipImage("Alpha", "Alpha.png")),
                         report.missingShipImages()),
                 () -> assertEquals(List.of("Extra.png"), report.orphanImages()),
@@ -134,6 +147,12 @@ class GameDataValidatorTest {
                         () -> new GameDataValidator.ValidationReport(List.of(), List.of(), listWithNullString)));
     }
 
+    /**
+     * Verifies Ship image matching is case-sensitive even on case-insensitive
+     * filesystems and sorts missing-image and orphan findings deterministically.
+     *
+     * @throws Exception if fixture setup or validation unexpectedly fails
+     */
     @Test
     void validateMatchesShipImagesCaseSensitivelyAndSortsDeterministically() throws Exception {
         Ship risian = ship("Risian corvette", Tier.Tier5, Rarity.UltraRare, StarshipTrait.none());
@@ -166,6 +185,13 @@ class GameDataValidatorTest {
                 () -> assertEquals(List.of(), report.missingStarshipTraits()));
     }
 
+    /**
+     * Verifies icon discovery considers only direct regular files ending with
+     * lowercase {@code .png}, ignoring non-PNG files, uppercase extensions,
+     * subdirectories, and symlinks.
+     *
+     * @throws Exception if fixture setup or validation unexpectedly fails
+     */
     @Test
     void validateIncludesOnlyDirectRegularLowercasePngFiles() throws Exception {
         Ship matched = ship("Class F Shuttle", Tier.SmallCraft, Rarity.Common, StarshipTrait.none());
@@ -207,35 +233,42 @@ class GameDataValidatorTest {
                 () -> assertEquals(List.of(), report.missingStarshipTraits()));
     }
 
+    /**
+     * Verifies Tier 6 non-Epic non-Fleet Ships lacking a Starship Trait are
+     * reported lexicographically across both the default locale and Turkish
+     * ({@code tr-TR}).
+     *
+     * @throws Exception if fixture setup or validation unexpectedly fails
+     */
     @Test
     void validateAppliesTier6StarshipTraitRulesAcrossLocalesAndSortsLexicographically() throws Exception {
         Ship missingUltraRare = ship("I.K.S. Bortas", Tier.Tier6, Rarity.UltraRare, StarshipTrait.none());
         Ship missingLowercase = ship("alpha Escort", Tier.Tier6, Rarity.VeryRare, StarshipTrait.none());
         Ship missingIntrepid = ship("Intrepid Cruiser", Tier.Tier6, Rarity.Rare, StarshipTrait.none());
-        Ship epicNoTrait = ship("U.S.S. Vengeance", Tier.Tier6, Rarity.Epic, StarshipTrait.none());
+        Ship epicWithoutStarshipTrait = ship("U.S.S. Vengeance", Tier.Tier6, Rarity.Epic, StarshipTrait.none());
         Ship fleetTitleCase = ship("Fleet Arbiter Battlecruiser", Tier.Tier6, Rarity.UltraRare, StarshipTrait.none());
         Ship fleetUpperCase = ship("FLEET Intrepid Science Vessel", Tier.Tier6, Rarity.UltraRare, StarshipTrait.none());
         Ship fleetLowerCase = ship("fleet Saber Escort", Tier.Tier6, Rarity.VeryRare, StarshipTrait.none());
-        Ship tier5NoTrait = ship("R.R.W. Dhelan", Tier.Tier5, Rarity.VeryRare, StarshipTrait.none());
-        Ship tier6WithTrait = ship("U.S.S. Enterprise", Tier.Tier6, Rarity.VeryRare,
+        Ship tier5WithoutStarshipTrait = ship("R.R.W. Dhelan", Tier.Tier5, Rarity.VeryRare, StarshipTrait.none());
+        Ship tier6WithStarshipTrait = ship("U.S.S. Enterprise", Tier.Tier6, Rarity.VeryRare,
                 StarshipTrait.named("Emergency Weapon Cycle"));
         List<Ship> ships = List.of(
                 missingUltraRare,
                 missingLowercase,
                 missingIntrepid,
-                epicNoTrait,
+                epicWithoutStarshipTrait,
                 fleetTitleCase,
                 fleetUpperCase,
                 fleetLowerCase,
-                tier5NoTrait,
-                tier6WithTrait);
+                tier5WithoutStarshipTrait,
+                tier6WithStarshipTrait);
         GameData gameData = GameData.builder().ships(ships).build();
-        Path iconsDir = Files.createDirectory(tempDir.resolve("trait-icons"));
+        Path iconsDir = Files.createDirectory(tempDir.resolve("starship-trait-icons"));
         for (Ship ship : ships) {
             Files.write(iconsDir.resolve(ship.getIconName()), new byte[]{1});
         }
 
-        List<String> expectedMissingTraits = List.of("I.K.S. Bortas", "Intrepid Cruiser", "alpha Escort");
+        List<String> expectedMissingStarshipTraits = List.of("I.K.S. Bortas", "Intrepid Cruiser", "alpha Escort");
         GameDataValidator.ValidationReport defaultLocaleReport = GameDataValidator.validate(gameData, iconsDir);
 
         Locale previousLocale = Locale.getDefault();
@@ -251,10 +284,16 @@ class GameDataValidatorTest {
                 () -> assertTrue(defaultLocaleReport.hasFindings()),
                 () -> assertEquals(List.of(), defaultLocaleReport.missingShipImages()),
                 () -> assertEquals(List.of(), defaultLocaleReport.orphanImages()),
-                () -> assertEquals(expectedMissingTraits, defaultLocaleReport.missingStarshipTraits()),
-                () -> assertEquals(expectedMissingTraits, turkishLocaleReport.missingStarshipTraits()));
+                () -> assertEquals(expectedMissingStarshipTraits, defaultLocaleReport.missingStarshipTraits()),
+                () -> assertEquals(expectedMissingStarshipTraits, turkishLocaleReport.missingStarshipTraits()));
     }
 
+    /**
+     * Verifies {@link GameDataValidator#validate(GameData, Path)} rejects null
+     * arguments and missing or non-directory icon paths.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
     @Test
     void validateRejectsNullArgumentsAndInvalidIconsDirectories() throws Exception {
         GameData gameData = GameData.builder().build();
@@ -270,6 +309,13 @@ class GameDataValidatorTest {
                 () -> assertThrows(NotDirectoryException.class, () -> GameDataValidator.validate(gameData, regularFile)));
     }
 
+    /**
+     * Verifies a clean run with an explicit {@code --data-directory} exits with
+     * code {@code 0} on {@code stdout} in human and JSON modes without
+     * consulting {@link AppBootstrap}.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
     @Test
     void runCleanExplicitDataDirectoryReturnsZeroOnStdoutWithoutConsultingBootstrap() throws Exception {
         Path dataDir = Files.createDirectory(tempDir.resolve("clean-data"));
@@ -316,6 +362,13 @@ class GameDataValidatorTest {
                 () -> assertTrue(json.output().contains("\"error\":null")));
     }
 
+    /**
+     * Verifies a run with validation findings exits with code {@code 3} on
+     * {@code stdout} and properly escapes quotes, backslashes, and control
+     * characters in JSON mode.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
     @Test
     void runWithFindingsReturnsThreeOnStdoutAndEscapesJsonStrings() throws Exception {
         Path dataDir = Files.createDirectory(tempDir.resolve("findings-data"));
@@ -354,6 +407,13 @@ class GameDataValidatorTest {
                 () -> assertTrue(json.output().contains("\"error\":null")));
     }
 
+    /**
+     * Verifies omitting {@code --data-directory} loads GameData only through
+     * ADR-0001 {@link AppBootstrap} resolution without reading or creating
+     * Admirals, opening Ship Artwork, or scheduling GameData Refresh.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
     @Test
     void runUsesAdr0001AppBootstrapFallbackWithoutTouchingAdmiralsArtworkOrRefresh() throws Exception {
         Path executableDir = Files.createDirectory(tempDir.resolve("executable"));
@@ -420,6 +480,13 @@ class GameDataValidatorTest {
                 "Validation must not create admirals.xml, artwork cache, or refresh files");
     }
 
+    /**
+     * Verifies {@link AppBootstrapException} failures map to exit code
+     * {@code 4} with human output on {@code stderr} and JSON output on
+     * {@code stdout}.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
     @Test
     void runMapsAppBootstrapExceptionsToExitFourWithProperStreamRouting() throws Exception {
         Path iconsDir = Files.createDirectory(tempDir.resolve("bootstrap-failure-icons"));
@@ -472,9 +539,105 @@ class GameDataValidatorTest {
                 () -> assertTrue(loadJson.output().contains("\"status\":\"operational-failure\"")),
                 () -> assertTrue(loadJson.output().contains("\"exitCode\":4")),
                 () -> assertTrue(loadJson.output().contains(
-                        "\"dataDirectory\":\"" + escapeJson(emptyWorkingDir.toAbsolutePath().normalize().toString()) + "\"")));
+                        "\"dataDirectory\":\"" + escapeJson(emptyWorkingDir.toRealPath().toString()) + "\"")));
     }
 
+    /**
+     * Verifies ADR-0001 bootstrap load failures report the canonical real path
+     * for an existing non-canonical or symlinked data directory and fall back
+     * to the normalized path when the resolved directory does not exist.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
+    @Test
+    void runCanonicalizesExistingBootstrapDataDirectoryOnLoadFailureAndFallsBackWhenAbsent() throws Exception {
+        Path iconsDir = Files.createDirectory(tempDir.resolve("canonical-failure-icons"));
+        Path emptyExecDir = Files.createDirectory(tempDir.resolve("canonical-empty-exec"));
+        Path realWorkingDir = Files.createDirectory(tempDir.resolve("Real-Bootstrap-Failure-Work"));
+        Files.writeString(realWorkingDir.resolve("ships.csv"), "corrupt-header-only\n", StandardCharsets.UTF_8);
+        Path canonicalWorkingDir = realWorkingDir.toRealPath();
+
+        List<Path> nonCanonicalAliases = new ArrayList<>();
+        Path symlinkWorkingDir = tempDir.resolve("symlink-bootstrap-work");
+        try {
+            Files.createSymbolicLink(symlinkWorkingDir, realWorkingDir);
+            if (!symlinkWorkingDir.toAbsolutePath().normalize().equals(canonicalWorkingDir)) {
+                nonCanonicalAliases.add(symlinkWorkingDir);
+            }
+        } catch (UnsupportedOperationException | IOException | SecurityException ignored) {
+            // Symlink creation can require elevated privileges on Windows; case-variant alias below still runs.
+        }
+        Path caseVariantWorkingDir = tempDir.resolve("real-bootstrap-failure-work");
+        if (Files.isDirectory(caseVariantWorkingDir)
+                && Files.isSameFile(caseVariantWorkingDir, realWorkingDir)
+                && !caseVariantWorkingDir.toAbsolutePath().normalize().equals(canonicalWorkingDir)) {
+            nonCanonicalAliases.add(caseVariantWorkingDir);
+        }
+        assertFalse(nonCanonicalAliases.isEmpty(),
+                "Expected at least one symlink or case-variant non-canonical directory alias");
+
+        String expectedCanonical = canonicalWorkingDir.toString();
+        for (Path alias : nonCanonicalAliases) {
+            GameDataValidator.BootstrapProvider failingBootstrap = () -> new AppBootstrap(emptyExecDir, alias);
+            Invocation human = invokeWithSeams(
+                    failingBootstrap,
+                    GameDataValidator.DEFAULT_DIRECTORY_PROBE,
+                    "--icons-directory", iconsDir.toString());
+            Invocation json = invokeWithSeams(
+                    failingBootstrap,
+                    GameDataValidator.DEFAULT_DIRECTORY_PROBE,
+                    "--icons-directory", iconsDir.toString(),
+                    "--json");
+
+            assertAll(
+                    () -> assertEquals(4, human.exitCode()),
+                    () -> assertEquals("", human.output()),
+                    () -> assertTrue(human.error().contains("Data directory: " + expectedCanonical),
+                            () -> "Expected canonical path " + expectedCanonical + " in:\n" + human.error()),
+                    () -> assertTrue(human.error().contains("Unable to load GameData")),
+                    () -> assertTrue(human.error().contains("Result: operational-failure (exit 4)")),
+                    () -> assertEquals(4, json.exitCode()),
+                    () -> assertEquals("", json.error()),
+                    () -> assertTrue(json.output().contains("\"status\":\"operational-failure\"")),
+                    () -> assertTrue(json.output().contains("\"exitCode\":4")),
+                    () -> assertTrue(json.output().contains(
+                            "\"dataDirectory\":\"" + escapeJson(expectedCanonical) + "\""),
+                            () -> "Expected canonical path " + expectedCanonical + " in:\n" + json.output()),
+                    () -> assertTrue(json.output().contains("Unable to load GameData")));
+        }
+
+        Path absentWorkingDir = tempDir.resolve("absent-bootstrap-work");
+        String expectedAbsent = absentWorkingDir.toAbsolutePath().normalize().toString();
+        GameDataValidator.BootstrapProvider absentBootstrap = () -> new AppBootstrap(emptyExecDir, absentWorkingDir);
+        Invocation absentHuman = invokeWithSeams(
+                absentBootstrap,
+                GameDataValidator.DEFAULT_DIRECTORY_PROBE,
+                "--icons-directory", iconsDir.toString());
+        Invocation absentJson = invokeWithSeams(
+                absentBootstrap,
+                GameDataValidator.DEFAULT_DIRECTORY_PROBE,
+                "--icons-directory", iconsDir.toString(),
+                "--json");
+
+        assertAll(
+                () -> assertEquals(4, absentHuman.exitCode()),
+                () -> assertEquals("", absentHuman.output()),
+                () -> assertTrue(absentHuman.error().contains("Data directory: " + expectedAbsent)),
+                () -> assertTrue(absentHuman.error().contains("Unable to load GameData")),
+                () -> assertEquals(4, absentJson.exitCode()),
+                () -> assertEquals("", absentJson.error()),
+                () -> assertTrue(absentJson.output().contains(
+                        "\"dataDirectory\":\"" + escapeJson(expectedAbsent) + "\"")),
+                () -> assertTrue(absentJson.output().contains("Unable to load GameData")));
+    }
+
+    /**
+     * Verifies invalid CLI invocations, missing or blank values, repeated or
+     * unknown flags, unexpected positional arguments, and nonexistent or
+     * non-directory paths exit with code {@code 2} and expected stream routing.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
     @Test
     void runRejectsInvalidArgumentsWithExitTwoAndProperStreamRouting() throws Exception {
         Path iconsDir = Files.createDirectory(tempDir.resolve("arg-icons"));
@@ -538,6 +701,71 @@ class GameDataValidatorTest {
                 () -> assertInvalidHuman(fileDataDir));
     }
 
+    /**
+     * Verifies option-prefixed ({@code --...}) tokens after value-taking flags
+     * are rejected as missing option values while keeping {@code --json}
+     * detection coherent and avoiding false positives on non-option tokens.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
+    @Test
+    void runRejectsOptionPrefixedValuesAndKeepsJsonDetectionCoherent() throws Exception {
+        Path dataDir = Files.createDirectory(tempDir.resolve("opt-data"));
+        writeGameData(dataDir,
+                "Federation,6,U.S.S. Enterprise,Very Rare,Eng,50,40,30,,Emergency Weapon Cycle");
+        Path iconsDir = Files.createDirectory(tempDir.resolve("opt-icons"));
+        Files.write(iconsDir.resolve("USS_Enterprise.png"), new byte[]{1});
+        Path iconsDirWithJsonSubstring = Files.createDirectory(tempDir.resolve("dir--json"));
+        Files.write(iconsDirWithJsonSubstring.resolve("USS_Enterprise.png"), new byte[]{1});
+
+        Invocation iconsBeforeJson = invoke("--icons-directory", "--json");
+        Invocation iconsBeforeJsonAndUnknown = invoke("--icons-directory", "--json", "--unknown");
+        Invocation dataBeforeJson = invoke(
+                "--icons-directory", iconsDir.toString(),
+                "--data-directory", "--json");
+        Invocation iconsBeforeDataFlag = invoke("--icons-directory", "--data-directory", dataDir.toString());
+        Invocation iconsBeforeUnknown = invoke("--icons-directory", "--unknown");
+        Invocation dataBeforeUnknown = invoke(
+                "--icons-directory", iconsDir.toString(),
+                "--data-directory", "--unknown");
+        Invocation nonOptionPathWithJsonSubstring = invoke(
+                "--icons-directory", iconsDirWithJsonSubstring.toString(),
+                "--data-directory", dataDir.toString());
+        Invocation singleDashMissingPath = invoke("--icons-directory", "-nonexistent-icons-dir");
+        Invocation nonOptionPositionalJsonWord = invoke("--icons-directory", iconsDir.toString(), "json");
+
+        assertAll(
+                () -> assertInvalidJson(iconsBeforeJson),
+                () -> assertTrue(iconsBeforeJson.output().contains("Expected one --icons-directory value")),
+                () -> assertFalse(iconsBeforeJson.output().contains("does not exist")),
+                () -> assertInvalidJson(iconsBeforeJsonAndUnknown),
+                () -> assertTrue(iconsBeforeJsonAndUnknown.output().contains("Expected one --icons-directory value")),
+                () -> assertInvalidJson(dataBeforeJson),
+                () -> assertTrue(dataBeforeJson.output().contains("Expected one --data-directory value")),
+                () -> assertFalse(dataBeforeJson.output().contains("does not exist")),
+                () -> assertInvalidHuman(iconsBeforeDataFlag),
+                () -> assertTrue(iconsBeforeDataFlag.error().contains("Expected one --icons-directory value")),
+                () -> assertInvalidHuman(iconsBeforeUnknown),
+                () -> assertTrue(iconsBeforeUnknown.error().contains("Expected one --icons-directory value")),
+                () -> assertInvalidHuman(dataBeforeUnknown),
+                () -> assertTrue(dataBeforeUnknown.error().contains("Expected one --data-directory value")),
+                () -> assertEquals(0, nonOptionPathWithJsonSubstring.exitCode()),
+                () -> assertEquals("", nonOptionPathWithJsonSubstring.error()),
+                () -> assertTrue(nonOptionPathWithJsonSubstring.output().contains("Result: ok (exit 0)")),
+                () -> assertFalse(nonOptionPathWithJsonSubstring.output().stripLeading().startsWith("{")),
+                () -> assertInvalidHuman(singleDashMissingPath),
+                () -> assertTrue(singleDashMissingPath.error().contains("Icons directory does not exist")),
+                () -> assertInvalidHuman(nonOptionPositionalJsonWord),
+                () -> assertTrue(nonOptionPositionalJsonWord.error().contains("Unexpected argument: json")));
+    }
+
+    /**
+     * Verifies malformed GameData and directory probe {@link IOException} or
+     * {@link SecurityException} failures map to exit code {@code 4} with proper
+     * stream routing and control-character JSON escaping.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
     @Test
     void runMapsGameDataLoadAndDirectoryProbeFailuresToExitFour() throws Exception {
         Path iconsDir = Files.createDirectory(tempDir.resolve("op-icons"));
@@ -600,6 +828,12 @@ class GameDataValidatorTest {
                 () -> assertTrue(securityJson.output().contains("filesystem access blocked")));
     }
 
+    /**
+     * Asserts an invalid-arguments CLI invocation routed human output to
+     * {@code stderr} with exit code {@code 2} and usage guidance.
+     *
+     * @param invocation captured CLI invocation outcome
+     */
     private static void assertInvalidHuman(Invocation invocation) {
         assertAll(
                 () -> assertEquals(2, invocation.exitCode()),
@@ -608,6 +842,12 @@ class GameDataValidatorTest {
                 () -> assertTrue(invocation.error().contains("Result: invalid-arguments (exit 2)")));
     }
 
+    /**
+     * Asserts an invalid-arguments CLI invocation routed JSON output to
+     * {@code stdout} with exit code {@code 2} and usage guidance.
+     *
+     * @param invocation captured CLI invocation outcome
+     */
     private static void assertInvalidJson(Invocation invocation) {
         assertAll(
                 () -> assertEquals(2, invocation.exitCode()),
@@ -618,12 +858,24 @@ class GameDataValidatorTest {
                 () -> assertTrue(invocation.output().contains("Usage:")));
     }
 
+    /**
+     * Lists direct entry filenames inside {@code directory}.
+     *
+     * @param directory directory to list
+     * @return set of direct child filenames
+     * @throws IOException if {@code directory} cannot be listed
+     */
     private static Set<String> directoryEntries(Path directory) throws IOException {
         try (Stream<Path> entries = Files.list(directory)) {
             return entries.map(path -> path.getFileName().toString()).collect(Collectors.toSet());
         }
     }
 
+    /**
+     * Returns thread IDs of any currently live GameData Refresh worker threads.
+     *
+     * @return set of active refresh thread IDs
+     */
     private static Set<Long> activeRefreshThreadIds() {
         return Thread.getAllStackTraces().keySet().stream()
                 .filter(thread -> "aso-gamedata-refresh".equals(thread.getName()))
@@ -631,10 +883,26 @@ class GameDataValidatorTest {
                 .collect(Collectors.toSet());
     }
 
+    /**
+     * Runs {@link GameDataValidator#run(String[], PrintStream, PrintStream)}
+     * and captures its exit code and output streams.
+     *
+     * @param arguments command-line arguments
+     * @return captured invocation result
+     */
     private static Invocation invoke(String... arguments) {
         return capture((out, err) -> GameDataValidator.run(arguments, out, err));
     }
 
+    /**
+     * Runs {@link GameDataValidator} with injected bootstrap and directory-probe
+     * seams and captures its exit code and output streams.
+     *
+     * @param bootstrapProvider injected ADR-0001 bootstrap provider
+     * @param directoryProbe    injected directory attribute probe
+     * @param arguments         command-line arguments
+     * @return captured invocation result
+     */
     private static Invocation invokeWithSeams(
             GameDataValidator.BootstrapProvider bootstrapProvider,
             GameDataValidator.DirectoryProbe directoryProbe,
@@ -642,6 +910,13 @@ class GameDataValidatorTest {
         return capture((out, err) -> GameDataValidator.run(arguments, out, err, bootstrapProvider, directoryProbe));
     }
 
+    /**
+     * Executes a CLI entry callback against UTF-8 in-memory {@code stdout} and
+     * {@code stderr} streams.
+     *
+     * @param command CLI invocation returning an exit code
+     * @return captured exit code and stream contents
+     */
     private static Invocation capture(ToIntBiFunction<PrintStream, PrintStream> command) {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         ByteArrayOutputStream error = new ByteArrayOutputStream();
@@ -655,6 +930,14 @@ class GameDataValidatorTest {
         }
     }
 
+    /**
+     * Writes a minimal valid set of GameData CSV files containing the given
+     * Ship rows into {@code dataDirectory}.
+     *
+     * @param dataDirectory target fixture directory
+     * @param shipRows      CSV data rows for {@code ships.csv}
+     * @throws IOException if any fixture CSV cannot be written
+     */
     private static void writeGameData(Path dataDirectory, String... shipRows) throws IOException {
         StringBuilder shipsCsv = new StringBuilder("Faction,Tier,Name,Rarity,Type,Eng,Tac,Sci,Bonus,Trait\n");
         for (String row : shipRows) {
@@ -679,14 +962,39 @@ class GameDataValidatorTest {
                 StandardCharsets.UTF_8);
     }
 
+    /**
+     * Escapes backslashes and quotes for expected path fragments inside JSON
+     * assertions.
+     *
+     * @param value raw text to escape
+     * @return JSON-escaped text fragment
+     */
     private static String escapeJson(String value) {
         return value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
+    /**
+     * Captured exit code and UTF-8 {@code stdout}/{@code stderr} text from one
+     * CLI invocation.
+     *
+     * @param exitCode returned process exit code
+     * @param output   captured standard output text
+     * @param error    captured standard error text
+     */
     private record Invocation(int exitCode, String output, String error) {
     }
 
-    private static Ship ship(String name, Tier tier, Rarity rarity, StarshipTrait trait) {
+    /**
+     * Creates a minimal synthetic {@link Ship} fixture with the given identity,
+     * Tier, Rarity, and Starship Trait.
+     *
+     * @param name          canonical Ship name
+     * @param tier          Ship tier
+     * @param rarity        Ship rarity
+     * @param starshipTrait unlocked Starship Trait (or {@link StarshipTrait#none()})
+     * @return synthetic Ship fixture
+     */
+    private static Ship ship(String name, Tier tier, Rarity rarity, StarshipTrait starshipTrait) {
         return new Ship(
                 ShipFaction.Federation,
                 tier,
@@ -697,6 +1005,6 @@ class GameDataValidatorTest {
                 30,
                 20,
                 SpecialAbility.none(),
-                trait);
+                starshipTrait);
     }
 }
