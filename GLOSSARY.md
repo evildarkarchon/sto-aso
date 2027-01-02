@@ -59,11 +59,15 @@ _Avoid_: result, plan
 ### Player
 
 **Roster**:
-The Ship cards belonging to one Admiral: each reusable Ship is either Active or in Maintenance, while One-Time Ships are held as quantities. Historical usage is not part of the Roster.
+The Ship cards belonging to one Admiral: each reusable Ship is either Active or in Maintenance, while One-Time Ships are held as quantities. **Ship Usage** is not part of the **Roster**.
 _Avoid_: Fleet, inventory, owned Ships
 
+**Ship Usage**:
+Historical deployment counts per **Ship**, tracked per **Admiral** and aggregable by faction group or across all **Admirals**. Distinct from a **Roster** and clearable independently of it.
+_Avoid_: Statistics, Ship Statistics, usage stats
+
 **Admiral**:
-One of the player's characters. Has a **Roster**, per-**Ship** usage counts, and up to three current **Assignment** slots of which one to three actively participate in planning.
+One of the player's characters. Has a **Roster**, **Ship Usage**, and up to three current **Assignment** slots of which one to three actively participate in planning.
 _Avoid_: character, player, profile
 
 **Ship Artwork**:
