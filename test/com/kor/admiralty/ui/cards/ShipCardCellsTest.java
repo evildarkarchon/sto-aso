@@ -272,6 +272,10 @@ class ShipCardCellsTest {
                 assertFalse(secondPlain.contains("Delphic Phasing"));
 
                 // Empty cell unbinds artwork and hides graphic.
+                gdCell.updateSelected(true);
+                assertTrue(gdGraphic.getStyleClass().contains("selected"));
+                gdCell.updateSelected(false);
+                assertFalse(gdGraphic.getStyleClass().contains("selected"));
                 gdCell.updateIndex(99);
                 assertNull(gdCell.getGraphic());
                 assertFalse(gdArt.imageProperty().isBound());
@@ -341,6 +345,10 @@ class ShipCardCellsTest {
                 assertEquals(List.of(ship.getIconName()), requested);
 
                 // Empty cell unbinds & clears artwork
+                cell.updateSelected(true);
+                assertTrue(graphic.getStyleClass().contains("selected"));
+                cell.updateSelected(false);
+                assertFalse(graphic.getStyleClass().contains("selected"));
                 cell.updateIndex(99);
                 assertNull(cell.getGraphic());
                 assertFalse(art.imageProperty().isBound());

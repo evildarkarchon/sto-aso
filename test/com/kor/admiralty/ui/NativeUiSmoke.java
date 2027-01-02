@@ -335,11 +335,14 @@ public final class NativeUiSmoke {
         require(FxTestNodes.descendants(csdShell.headerBar(), HeaderButtonGroup.class).isEmpty(),
                 "Linux CSD HeaderButtonGroup must uninstall on dispose()");
 
-        // Verify DECORATED fallback path (extendedStageActive=false) mounts cleanly without CSD buttons
+        // Verify DECORATED fallback path when extended windows are unsupported
         ConsoleShell decoratedShell = new ConsoleShell(session, ThemeMode.LIGHT, false, path -> {});
-        Stage decoratedStage = new Stage(StageStyle.DECORATED);
+        Stage decoratedStage = new Stage();
+        boolean fallbackExtended = ConsoleShell.configureStageStyle(decoratedStage, () -> false);
+        require(!fallbackExtended && decoratedStage.getStyle() == StageStyle.DECORATED,
+                "Unsupported extended windows must configure StageStyle.DECORATED and return false");
         Scene decoratedScene = new Scene(decoratedShell.root(), 960, 600);
-        decoratedShell.attachToStage(decoratedStage, decoratedScene, false, true);
+        decoratedShell.attachToStage(decoratedStage, decoratedScene, fallbackExtended, true);
         decoratedStage.setScene(decoratedScene);
         decoratedStage.show();
         try {

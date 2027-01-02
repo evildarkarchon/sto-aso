@@ -30,7 +30,7 @@ import java.util.Objects;
 final class GameDataStarshipTraitsView extends BorderPane {
 
     private static final String TITLE = "GameData Starship Traits";
-    private static final String SUBTITLE = "Complete Star Trek Online Starship Trait reference catalog from GameData";
+    private static final String SUBTITLE = "Complete Star Trek Online Starship Trait reference from GameData";
 
     private final ShipFilterView<Ship, ShipSortOrder> traitsView;
     private final Label countBadge = new Label();

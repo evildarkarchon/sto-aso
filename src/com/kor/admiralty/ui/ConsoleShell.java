@@ -18,6 +18,7 @@ import com.kor.admiralty.ui.resources.FluentIcon;
 import com.kor.admiralty.ui.resources.FxThread;
 import com.kor.admiralty.ui.resources.UiImages;
 import com.kor.admiralty.ui.workspace.AdmiralWorkspace;
+import javafx.application.ConditionalFeature;
 import javafx.application.Platform;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -46,6 +47,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 
 import static com.kor.admiralty.ui.resources.Strings.AdmiraltyConsole.*;
@@ -249,24 +251,49 @@ final class ConsoleShell {
     }
 
     /**
-     * Attempts finalized JavaFX 27 {@link StageStyle#EXTENDED}, falling back
-     * gracefully to {@link StageStyle#DECORATED} if the compositor declines.
+     * Attempts finalized JavaFX 27 {@link StageStyle#EXTENDED} when supported by
+     * the active platform compositor, falling back gracefully to
+     * {@link StageStyle#DECORATED} otherwise.
      *
      * @param stage unshown primary stage
-     * @return {@code true} if {@code StageStyle.EXTENDED} succeeded
+     * @return {@code true} if {@code StageStyle.EXTENDED} is supported and configured
+     * @throws IllegalStateException if invoked outside the JavaFX Application Thread
      */
     static boolean configureStageStyle(Stage stage) {
+        return configureStageStyle(stage, () -> Platform.isSupported(ConditionalFeature.EXTENDED_WINDOW));
+    }
+
+    /**
+     * Package-private seam injecting extended-window capability detection for
+     * deterministic Headless Glass fallback tests.
+     *
+     * @param stage                   unshown primary stage
+     * @param extendedWindowSupported capability probe reporting extended-window support
+     * @return {@code true} if {@code StageStyle.EXTENDED} is supported and configured
+     * @throws IllegalStateException if invoked outside the JavaFX Application Thread
+     */
+    static boolean configureStageStyle(Stage stage, BooleanSupplier extendedWindowSupported) {
+        FxThread.requireApplicationThread("configure stage style");
         Objects.requireNonNull(stage, "stage");
+        Objects.requireNonNull(extendedWindowSupported, "extendedWindowSupported");
+        if (!extendedWindowSupported.getAsBoolean()) {
+            initDecoratedFallback(stage);
+            return false;
+        }
         try {
             stage.initStyle(StageStyle.EXTENDED);
             return true;
         } catch (RuntimeException fallback) {
-            try {
-                stage.initStyle(StageStyle.DECORATED);
-            } catch (RuntimeException ignored) {
-                // Stage already initialized with a style (e.g. reused test stage).
-            }
+            initDecoratedFallback(stage);
             return false;
+        }
+    }
+
+    private static void initDecoratedFallback(Stage stage) {
+        try {
+            stage.initStyle(StageStyle.DECORATED);
+        } catch (RuntimeException ignored) {
+            // Stage already initialized with a style (e.g. reused test stage).
         }
     }
 

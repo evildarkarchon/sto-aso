@@ -30,12 +30,16 @@ import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
 import com.kor.admiralty.ui.cards.ShipCardView;
 import com.kor.admiralty.ui.workspace.AdmiralWorkspaceDialogs.RosterFileOutcome;
+import javafx.application.ColorScheme;
 import javafx.collections.ListChangeListener;
 import javafx.scene.Node;
+import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ComboBox;
+import javafx.scene.control.DialogPane;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -46,6 +50,10 @@ import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.PickResult;
+import javafx.scene.layout.StackPane;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
+import javafx.stage.StageStyle;
 import javafx.stage.Window;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -229,6 +237,72 @@ class AdmiralWorkspaceTest {
     }
 
     @Test
+    void plainTextAlertUsesWindowModalDecoratedStageAndPropagatesLightAndDarkTheme() {
+        assertThrows(IllegalStateException.class, () -> AdmiralWorkspaceDialogs.createPlainTextAlert(
+                null, Alert.AlertType.INFORMATION, "Title", "Message"));
+
+        FxToolkitExtension.fxRunAndWait(() -> {
+            // 1. Light-themed owner propagates WINDOW_MODAL, DECORATED, stylesheets, theme-light, and ColorScheme.LIGHT
+            StackPane lightRoot = new StackPane();
+            lightRoot.getStyleClass().add("theme-light");
+            Stage lightOwner = FxToolkitExtension.trackStage(new Stage());
+            Scene lightOwnerScene = new Scene(lightRoot, 400, 300);
+            String overridesCss = com.kor.admiralty.ui.resources.Strings.class
+                    .getResource("fluent-overrides.css").toExternalForm();
+            lightOwnerScene.getStylesheets().add(overridesCss);
+            lightOwnerScene.getPreferences().setColorScheme(ColorScheme.LIGHT);
+            lightOwner.setScene(lightOwnerScene);
+
+            Alert lightAlert = AdmiralWorkspaceDialogs.createPlainTextAlert(
+                    lightOwner, Alert.AlertType.INFORMATION, TitleExportShips, "Ships exported.");
+            DialogPane lightPane = lightAlert.getDialogPane();
+            Stage lightAlertStage = assertInstanceOf(Stage.class, lightPane.getScene().getWindow());
+            Button okBtn = assertInstanceOf(Button.class, lightPane.lookupButton(ButtonType.OK));
+            assertAll(
+                    () -> assertEquals(Modality.WINDOW_MODAL, lightAlert.getModality()),
+                    () -> assertEquals(StageStyle.DECORATED, lightAlertStage.getStyle()),
+                    () -> assertSame(lightOwner, lightAlert.getOwner()),
+                    () -> assertEquals(TitleExportShips, lightAlert.getTitle()),
+                    () -> assertNull(lightAlert.getHeaderText()),
+                    () -> assertEquals("Ships exported.", lightAlert.getContentText()),
+                    () -> assertTrue(okBtn.isDefaultButton()),
+                    () -> assertTrue(okBtn.isCancelButton()),
+                    () -> assertTrue(lightPane.getScene().getStylesheets().contains(overridesCss)),
+                    () -> assertTrue(lightPane.getStyleClass().contains("theme-light"),
+                            "Light owner must propagate theme-light to operational Alert"),
+                    () -> assertFalse(lightPane.getStyleClass().contains("theme-dark")),
+                    () -> assertEquals(ColorScheme.LIGHT, lightPane.getScene().getPreferences().getColorScheme()));
+
+            // 2. Dark-themed owner propagates theme-dark and ColorScheme.DARK
+            StackPane darkRoot = new StackPane();
+            darkRoot.getStyleClass().add("theme-dark");
+            Stage darkOwner = FxToolkitExtension.trackStage(new Stage());
+            Scene darkOwnerScene = new Scene(darkRoot, 400, 300);
+            darkOwnerScene.getStylesheets().add(overridesCss);
+            darkOwnerScene.getPreferences().setColorScheme(ColorScheme.DARK);
+            darkOwner.setScene(darkOwnerScene);
+
+            Alert darkAlert = AdmiralWorkspaceDialogs.createPlainTextAlert(
+                    darkOwner, Alert.AlertType.ERROR, TitleImportShips, "Import failed.");
+            DialogPane darkPane = darkAlert.getDialogPane();
+            assertAll(
+                    () -> assertEquals(Modality.WINDOW_MODAL, darkAlert.getModality()),
+                    () -> assertSame(darkOwner, darkAlert.getOwner()),
+                    () -> assertTrue(darkPane.getStyleClass().contains("theme-dark")),
+                    () -> assertFalse(darkPane.getStyleClass().contains("theme-light")),
+                    () -> assertEquals(ColorScheme.DARK, darkPane.getScene().getPreferences().getColorScheme()));
+
+            // 3. Unowned alert still uses WINDOW_MODAL and loads default fluent-overrides.css
+            Alert unownedAlert = AdmiralWorkspaceDialogs.createPlainTextAlert(
+                    null, Alert.AlertType.INFORMATION, TitleNoSolution, MsgUnableToFindSolution);
+            assertAll(
+                    () -> assertEquals(Modality.WINDOW_MODAL, unownedAlert.getModality()),
+                    () -> assertNull(unownedAlert.getOwner()),
+                    () -> assertTrue(unownedAlert.getDialogPane().getScene().getStylesheets().contains(overridesCss)));
+        });
+    }
+
+    @Test
     void identityBarDefaultTabFocusAndIdempotentDisposalEnforceSoleListenerOwnership() {
         GameData data = sampleGameData();
         ShipArtwork artwork = offlineArtwork(data);
@@ -312,6 +386,7 @@ class AdmiralWorkspaceTest {
 
             // Delete button invokes onDeleteRequested while active; raw Delete key never does
             Button deleteButton = button(emptyWs, LabelDelete);
+            assertEquals(DescDeleteAdmiral, deleteButton.getTooltip().getText());
             FxTestNodes.fireKeyPressed(emptyWs, KeyCode.DELETE);
             assertEquals(0, deleteClicks.get());
             deleteButton.fire();

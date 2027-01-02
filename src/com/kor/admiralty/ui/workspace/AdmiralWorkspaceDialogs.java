@@ -17,6 +17,7 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.DialogPane;
 import javafx.stage.FileChooser;
+import javafx.stage.Modality;
 import javafx.stage.StageStyle;
 import javafx.stage.Window;
 
@@ -182,13 +183,24 @@ interface AdmiralWorkspaceDialogs {
         return chooser;
     }
 
-    private static void showPlainTextAlert(
+    /**
+     * Creates a configured plain-text operational {@link Alert} using
+     * {@link StageStyle#DECORATED}, {@link Modality#WINDOW_MODAL}, OK as both
+     * default and cancel button, and owner theme propagation without blocking on
+     * {@code showAndWait()}.
+     */
+    static Alert createPlainTextAlert(
             Window owner,
             Alert.AlertType alertType,
             String title,
             String message) {
+        FxThread.requireApplicationThread("create plain-text Alert");
+        Objects.requireNonNull(alertType, "alertType");
+        Objects.requireNonNull(title, "title");
+        Objects.requireNonNull(message, "message");
         Alert alert = new Alert(alertType, message, ButtonType.OK);
         alert.initStyle(StageStyle.DECORATED);
+        alert.initModality(Modality.WINDOW_MODAL);
         if (owner != null) {
             alert.initOwner(owner);
         }
@@ -199,34 +211,52 @@ interface AdmiralWorkspaceDialogs {
             okButton.setDefaultButton(true);
             okButton.setCancelButton(true);
         }
-        propagateTheme(owner, pane);
-        alert.showAndWait();
+        Scene alertScene = pane.getScene();
+        if (alertScene != null) {
+            propagateTheme(owner, alertScene);
+        }
+        return alert;
     }
 
-    private static void propagateTheme(Window owner, DialogPane pane) {
-        Scene alertScene = pane.getScene();
-        if (alertScene == null) {
-            return;
-        }
+    private static void showPlainTextAlert(
+            Window owner,
+            Alert.AlertType alertType,
+            String title,
+            String message) {
+        createPlainTextAlert(owner, alertType, title, message).showAndWait();
+    }
+
+    private static void propagateTheme(Window owner, Scene targetScene) {
+        FxThread.requireApplicationThread("propagate theme");
+        Objects.requireNonNull(targetScene, "targetScene");
         if (owner != null && owner.getScene() != null) {
             Scene ownerScene = owner.getScene();
             if (!ownerScene.getStylesheets().isEmpty()) {
-                alertScene.getStylesheets().addAll(ownerScene.getStylesheets());
+                for (String stylesheet : ownerScene.getStylesheets()) {
+                    if (!targetScene.getStylesheets().contains(stylesheet)) {
+                        targetScene.getStylesheets().add(stylesheet);
+                    }
+                }
             } else {
-                addDefaultStylesheet(alertScene);
+                addDefaultStylesheet(targetScene);
             }
-            if (ownerScene.getRoot() != null && ownerScene.getRoot().getStyleClass().contains("theme-dark")) {
-                pane.getStyleClass().add("theme-dark");
+            if (ownerScene.getRoot() != null && targetScene.getRoot() != null) {
+                targetScene.getRoot().getStyleClass().removeAll("theme-dark", "theme-light");
+                if (ownerScene.getRoot().getStyleClass().contains("theme-dark")) {
+                    targetScene.getRoot().getStyleClass().add("theme-dark");
+                } else if (ownerScene.getRoot().getStyleClass().contains("theme-light")) {
+                    targetScene.getRoot().getStyleClass().add("theme-light");
+                }
             }
-            alertScene.getPreferences().setColorScheme(ownerScene.getPreferences().getColorScheme());
+            targetScene.getPreferences().setColorScheme(ownerScene.getPreferences().getColorScheme());
         } else {
-            addDefaultStylesheet(alertScene);
+            addDefaultStylesheet(targetScene);
         }
     }
 
     private static void addDefaultStylesheet(Scene scene) {
         URL overrides = Strings.class.getResource("fluent-overrides.css");
-        if (overrides != null) {
+        if (overrides != null && !scene.getStylesheets().contains(overrides.toExternalForm())) {
             scene.getStylesheets().add(overrides.toExternalForm());
         }
     }

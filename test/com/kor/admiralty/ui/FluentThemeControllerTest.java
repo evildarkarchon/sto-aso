@@ -12,6 +12,7 @@ import javafx.beans.property.SimpleObjectProperty;
 import javafx.scene.Scene;
 import javafx.scene.layout.StackPane;
 import javafx.scene.paint.Color;
+import javafx.stage.Stage;
 import org.junit.jupiter.api.Test;
 
 import java.net.URLDecoder;
@@ -42,9 +43,58 @@ class FluentThemeControllerTest {
         try {
             assertThrows(IllegalStateException.class, () -> controller.setThemeMode(ThemeMode.DARK));
             assertThrows(IllegalStateException.class, controller::dispose);
+            assertThrows(IllegalStateException.class, () -> FluentThemeController.propagateTheme(null, scene));
         } finally {
             FxToolkitExtension.fxRunAndWait(controller::dispose);
         }
+    }
+
+    @Test
+    void propagateThemeCopiesLightAndDarkPolarityStylesheetsAndColorScheme() {
+        FxToolkitExtension.fxRunAndWait(() -> {
+            String overridesCss = com.kor.admiralty.ui.resources.Strings.class
+                    .getResource("fluent-overrides.css").toExternalForm();
+
+            // 1. Light owner -> theme-light + ColorScheme.LIGHT
+            StackPane lightOwnerRoot = new StackPane();
+            lightOwnerRoot.getStyleClass().add("theme-light");
+            Stage lightOwner = FxToolkitExtension.trackStage(new Stage());
+            Scene lightOwnerScene = new Scene(lightOwnerRoot, 400, 300);
+            lightOwnerScene.getStylesheets().add(overridesCss);
+            lightOwnerScene.getPreferences().setColorScheme(ColorScheme.LIGHT);
+            lightOwner.setScene(lightOwnerScene);
+
+            StackPane targetRoot = new StackPane();
+            Scene targetScene = new Scene(targetRoot, 300, 200);
+            FluentThemeController.propagateTheme(lightOwner, targetScene);
+            assertAll(
+                    () -> assertTrue(targetRoot.getStyleClass().contains("theme-light")),
+                    () -> assertFalse(targetRoot.getStyleClass().contains("theme-dark")),
+                    () -> assertEquals(1, targetScene.getStylesheets().size()),
+                    () -> assertEquals(overridesCss, targetScene.getStylesheets().getFirst()),
+                    () -> assertEquals(ColorScheme.LIGHT, targetScene.getPreferences().getColorScheme()));
+
+            // 2. Dark owner replaces theme-light cleanly with theme-dark without duplicating stylesheet
+            StackPane darkOwnerRoot = new StackPane();
+            darkOwnerRoot.getStyleClass().add("theme-dark");
+            Stage darkOwner = FxToolkitExtension.trackStage(new Stage());
+            Scene darkOwnerScene = new Scene(darkOwnerRoot, 400, 300);
+            darkOwnerScene.getStylesheets().add(overridesCss);
+            darkOwnerScene.getPreferences().setColorScheme(ColorScheme.DARK);
+            darkOwner.setScene(darkOwnerScene);
+
+            FluentThemeController.propagateTheme(darkOwner, targetScene);
+            assertAll(
+                    () -> assertTrue(targetRoot.getStyleClass().contains("theme-dark")),
+                    () -> assertFalse(targetRoot.getStyleClass().contains("theme-light")),
+                    () -> assertEquals(1, targetScene.getStylesheets().size()),
+                    () -> assertEquals(ColorScheme.DARK, targetScene.getPreferences().getColorScheme()));
+
+            // 3. Unowned scene receives default fluent-overrides.css
+            Scene unownedScene = new Scene(new StackPane(), 300, 200);
+            FluentThemeController.propagateTheme(null, unownedScene);
+            assertTrue(unownedScene.getStylesheets().contains(overridesCss));
+        });
     }
 
     @Test

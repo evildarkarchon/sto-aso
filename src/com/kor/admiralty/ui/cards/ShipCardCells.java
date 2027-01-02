@@ -13,6 +13,7 @@ import com.kor.admiralty.ui.resources.FxThread;
 import javafx.beans.binding.Bindings;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
 import javafx.scene.control.Label;
 import javafx.scene.control.ListCell;
 import javafx.scene.control.ListView;
@@ -23,6 +24,7 @@ import javafx.util.Callback;
 
 import java.util.Locale;
 import java.util.Objects;
+import java.util.function.Supplier;
 
 /**
  * Static persistent pooled {@link ListCell} factories for Always-Dark STO Ship
@@ -106,82 +108,112 @@ public final class ShipCardCells {
         return listView -> new ShipUsageListCell(artwork);
     }
 
-    private static final class ShipCardListCell extends ListCell<Ship> {
+    private abstract static class AbstractShipCardCell<T, C extends Node> extends ListCell<T> {
 
-        private final ShipCardView card;
+        protected final C card;
 
-        private ShipCardListCell(ShipArtwork artwork) {
-            FxThread.requireApplicationThread("create Ship ListCell");
-            this.card = new ShipCardView(artwork);
+        private AbstractShipCardCell(String fxAction, Supplier<C> cardFactory) {
+            FxThread.requireApplicationThread(fxAction);
+            this.card = cardFactory.get();
         }
 
         @Override
-        protected void updateItem(Ship item, boolean empty) {
+        protected final void updateItem(T item, boolean empty) {
             super.updateItem(item, empty);
             setText(null);
             if (empty || item == null) {
-                card.clear();
+                clearCard();
                 setGraphic(null);
                 return;
             }
-            card.display(item, item.getName(), ShipArtwork.Presentation.GENERIC);
-            card.setCardSelected(isSelected());
+            populateCard(item);
+            applyCardSelected(isSelected());
             setGraphic(card);
         }
 
         @Override
-        public void updateSelected(boolean selected) {
+        public final void updateSelected(boolean selected) {
             super.updateSelected(selected);
             if (!isEmpty() && getItem() != null) {
-                card.setCardSelected(selected);
+                applyCardSelected(selected);
             }
         }
+
+        protected abstract void populateCard(T item);
+
+        protected abstract void clearCard();
+
+        protected abstract void applyCardSelected(boolean selected);
     }
 
-    private static final class RosterCardListCell extends ListCell<RosterCard> {
+    private abstract static class AbstractStandardCardCell<T> extends AbstractShipCardCell<T, ShipCardView> {
 
-        private final ShipCardView card;
-
-        private RosterCardListCell(ShipArtwork artwork) {
-            FxThread.requireApplicationThread("create RosterCard ListCell");
-            this.card = new ShipCardView(artwork);
+        private AbstractStandardCardCell(String fxAction, ShipArtwork artwork) {
+            super(fxAction, () -> new ShipCardView(artwork));
         }
 
         @Override
-        protected void updateItem(RosterCard item, boolean empty) {
-            super.updateItem(item, empty);
-            setText(null);
-            if (empty || item == null) {
-                card.clear();
-                setGraphic(null);
-                return;
-            }
+        protected final void clearCard() {
+            card.clear();
+        }
+
+        @Override
+        protected final void applyCardSelected(boolean selected) {
+            card.setCardSelected(selected);
+        }
+    }
+
+    private abstract static class AbstractTraitCardCell<T> extends AbstractShipCardCell<T, TraitCardContainer> {
+
+        private AbstractTraitCardCell(String fxAction, ShipArtwork artwork, ListView<T> listView) {
+            super(fxAction, () -> new TraitCardContainer(artwork, listView));
+        }
+
+        @Override
+        protected final void clearCard() {
+            card.clear();
+        }
+
+        @Override
+        protected final void applyCardSelected(boolean selected) {
+            card.setCardSelected(selected);
+        }
+    }
+
+    private static final class ShipCardListCell extends AbstractStandardCardCell<Ship> {
+
+        private ShipCardListCell(ShipArtwork artwork) {
+            super("create Ship ListCell", artwork);
+        }
+
+        @Override
+        protected void populateCard(Ship item) {
+            card.display(item, item.getName(), ShipArtwork.Presentation.GENERIC);
+        }
+    }
+
+    private static final class RosterCardListCell extends AbstractStandardCardCell<RosterCard> {
+
+        private RosterCardListCell(ShipArtwork artwork) {
+            super("create RosterCard ListCell", artwork);
+        }
+
+        @Override
+        protected void populateCard(RosterCard item) {
             card.display(
                     item.getShip(),
                     RosterCardPresentation.displayName(item),
                     RosterCardPresentation.artworkPresentation(item));
-            card.setCardSelected(isSelected());
-            setGraphic(card);
-        }
-
-        @Override
-        public void updateSelected(boolean selected) {
-            super.updateSelected(selected);
-            if (!isEmpty() && getItem() != null) {
-                card.setCardSelected(selected);
-            }
         }
     }
 
-    private static final class ShipUsageListCell extends ListCell<ShipUsageRow> {
+    private static final class ShipUsageListCell extends AbstractStandardCardCell<ShipUsageRow> {
 
-        private final ShipCardView card;
         private final Label countLabel;
         private final Label captionLabel;
 
         private ShipUsageListCell(ShipArtwork artwork) {
-            FxThread.requireApplicationThread("create ShipUsageRow ListCell");
-            this.card = new ShipCardView(artwork);
+            super("create ShipUsageRow ListCell", artwork);
 
             this.countLabel = new Label("0");
             this.countLabel.getStyleClass().add("aso-usage-count");
@@ -196,14 +228,7 @@ public final class ShipCardCells {
         }
 
         @Override
-        protected void updateItem(ShipUsageRow item, boolean empty) {
-            super.updateItem(item, empty);
-            setText(null);
-            if (empty || item == null) {
-                card.clear();
-                setGraphic(null);
-                return;
-            }
+        protected void populateCard(ShipUsageRow item) {
             Ship ship = item.ship();
             ShipArtwork.Presentation presentation = item.inReusableRoster()
                     ? ShipArtwork.Presentation.SPECIFIC
@@ -211,16 +236,6 @@ public final class ShipCardCells {
             card.display(ship, ship.getName(), presentation);
             countLabel.setText(String.format(Locale.US, "%,d", item.deploymentCount()));
             captionLabel.setText(item.inReusableRoster() ? "owned" : "historical");
-            card.setCardSelected(isSelected());
-            setGraphic(card);
-        }
-
-        @Override
-        public void updateSelected(boolean selected) {
-            super.updateSelected(selected);
-            if (!isEmpty() && getItem() != null) {
-                card.setCardSelected(selected);
-            }
         }
     }
 
@@ -264,7 +279,7 @@ public final class ShipCardCells {
             }
         }
 
-        private void display(Ship ship, String displayName, ShipArtwork.Presentation presentation, boolean selected) {
+        private void display(Ship ship, String displayName, ShipArtwork.Presentation presentation) {
             artworkBinding.bind(ship, presentation);
             shipNameLabel.setText(displayName);
             applyRarityStyle(ship.getRarity());
@@ -272,7 +287,6 @@ public final class ShipCardCells {
                     + RosterCardPresentation.factionLabel(ship.getFaction()) + " · "
                     + ship.getRarity());
             traitFlow.setTrait(ship.getTrait());
-            setCardSelected(selected);
         }
 
         private void clear() {
@@ -296,69 +310,30 @@ public final class ShipCardCells {
         }
     }
 
-    private static final class RosterTraitListCell extends ListCell<RosterCard> {
-
-        private final TraitCardContainer card;
+    private static final class RosterTraitListCell extends AbstractTraitCardCell<RosterCard> {
 
         private RosterTraitListCell(ShipArtwork artwork, ListView<RosterCard> listView) {
-            FxThread.requireApplicationThread("create Roster Starship Trait ListCell");
-            this.card = new TraitCardContainer(artwork, listView);
+            super("create Roster Starship Trait ListCell", artwork, listView);
         }
 
         @Override
-        protected void updateItem(RosterCard item, boolean empty) {
-            super.updateItem(item, empty);
-            setText(null);
-            if (empty || item == null) {
-                card.clear();
-                setGraphic(null);
-                return;
-            }
+        protected void populateCard(RosterCard item) {
             card.display(
                     item.getShip(),
                     RosterCardPresentation.displayName(item),
-                    RosterCardPresentation.artworkPresentation(item),
-                    isSelected());
-            setGraphic(card);
-        }
-
-        @Override
-        public void updateSelected(boolean selected) {
-            super.updateSelected(selected);
-            if (!isEmpty() && getItem() != null) {
-                card.setCardSelected(selected);
-            }
+                    RosterCardPresentation.artworkPresentation(item));
         }
     }
 
-    private static final class GameDataTraitListCell extends ListCell<Ship> {
-
-        private final TraitCardContainer card;
+    private static final class GameDataTraitListCell extends AbstractTraitCardCell<Ship> {
 
         private GameDataTraitListCell(ShipArtwork artwork, ListView<Ship> listView) {
-            FxThread.requireApplicationThread("create GameData Starship Trait ListCell");
-            this.card = new TraitCardContainer(artwork, listView);
+            super("create GameData Starship Trait ListCell", artwork, listView);
         }
 
         @Override
-        protected void updateItem(Ship item, boolean empty) {
-            super.updateItem(item, empty);
-            setText(null);
-            if (empty || item == null) {
-                card.clear();
-                setGraphic(null);
-                return;
-            }
-            card.display(item, item.getName(), ShipArtwork.Presentation.GENERIC, isSelected());
-            setGraphic(card);
-        }
-
-        @Override
-        public void updateSelected(boolean selected) {
-            super.updateSelected(selected);
-            if (!isEmpty() && getItem() != null) {
-                card.setCardSelected(selected);
-            }
+        protected void populateCard(Ship item) {
+            card.display(item, item.getName(), ShipArtwork.Presentation.GENERIC);
         }
     }
 }

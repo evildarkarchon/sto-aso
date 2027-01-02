@@ -13,7 +13,6 @@ import com.kor.admiralty.enums.ShipUsageSortOrder;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.resources.FluentIcon;
 import com.kor.admiralty.ui.resources.FxThread;
-import com.kor.admiralty.ui.resources.UiImages;
 import com.kor.admiralty.ui.shipfilter.ShipFilterView;
 import com.kor.admiralty.ui.shipfilter.ShipFilterViews;
 import javafx.collections.FXCollections;
@@ -21,7 +20,6 @@ import javafx.collections.ObservableList;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Parent;
-import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
@@ -34,9 +32,6 @@ import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
-import javafx.stage.Modality;
-import javafx.stage.Stage;
-import javafx.stage.StageStyle;
 import javafx.stage.Window;
 
 import java.beans.PropertyChangeEvent;
@@ -49,11 +44,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 import static com.kor.admiralty.ui.resources.Strings.AdmiraltyConsole.LabelUnnamedAdmiral;
-import static com.kor.admiralty.ui.resources.Strings.ShipFilter.LabelCancel;
 import static com.kor.admiralty.ui.resources.Strings.ShipUsage.*;
 
 /**
@@ -137,7 +130,7 @@ final class ShipUsageView extends BorderPane {
         scopeCombo.setCellFactory(listView -> createScopeCell());
         scopeCombo.setButtonCell(createScopeCell());
 
-        Label scopeLabel = new Label(LabelAdmirals + ":");
+        Label scopeLabel = new Label(LabelScope + ":");
         scopeLabel.getStyleClass().add("aso-muted-label");
 
         Label sortLabel = new Label(LabelSortBy + ":");
@@ -204,45 +197,12 @@ final class ShipUsageView extends BorderPane {
      * {@code Clear Ship Usage Data?} (#117).
      */
     static Parent buildClearConfirmationContent(String scopeLabel, Consumer<Boolean> onResult) {
-        FxThread.requireApplicationThread("build Clear Ship Usage confirmation content");
         Objects.requireNonNull(scopeLabel, "scopeLabel");
-        Objects.requireNonNull(onResult, "onResult");
-
-        Label title = new Label(TitleClearUsageData);
-        title.getStyleClass().add("aso-section-title");
-        title.setWrapText(true);
-        title.setMinHeight(Region.USE_PREF_SIZE);
-
-        Label message = new Label(String.format(MsgClearUsageData, scopeLabel));
-        message.getStyleClass().add("aso-details-value");
-        message.setWrapText(true);
-        message.setMaxWidth(Double.MAX_VALUE);
-        message.setMinHeight(Region.USE_PREF_SIZE);
-
-        VBox body = new VBox(10, title, message);
-        body.setPadding(new Insets(18, 20, 16, 20));
-        body.setPrefWidth(430.0);
-
-        Button cancelButton = new Button(LabelCancel);
-        cancelButton.getStyleClass().add("aso-subtle-button");
-        cancelButton.setMinWidth(Region.USE_PREF_SIZE);
-        cancelButton.setDefaultButton(true);
-        cancelButton.setCancelButton(true);
-        cancelButton.setOnAction(event -> onResult.accept(false));
-
-        Button confirmButton = new Button(LabelClearUsageData);
-        confirmButton.getStyleClass().add("aso-danger-button");
-        confirmButton.setMinWidth(Region.USE_PREF_SIZE);
-        confirmButton.setDefaultButton(false);
-        confirmButton.setOnAction(event -> onResult.accept(true));
-
-        HBox footer = new HBox(8, cancelButton, confirmButton);
-        footer.setAlignment(Pos.CENTER_RIGHT);
-        footer.getStyleClass().add("aso-dialog-footer");
-
-        VBox root = new VBox(body, footer);
-        root.getStyleClass().add("aso-shell-root");
-        return root;
+        return ConfirmationDialogs.buildDestructiveContent(
+                TitleClearUsageData,
+                String.format(MsgClearUsageData, scopeLabel),
+                LabelClearUsageData,
+                onResult);
     }
 
     private HBox buildSortSegmentedControl() {
@@ -518,29 +478,15 @@ final class ShipUsageView extends BorderPane {
 
         @Override
         public boolean confirm(String scopeLabel) {
+            Objects.requireNonNull(scopeLabel, "scopeLabel");
             Window owner = ownerView != null && ownerView.getScene() != null
                     ? ownerView.getScene().getWindow()
                     : null;
-            Stage dialog = new Stage(StageStyle.DECORATED);
-            dialog.initModality(Modality.WINDOW_MODAL);
-            if (owner != null && owner.isShowing()) {
-                dialog.initOwner(owner);
-            }
-            dialog.setTitle(TitleClearUsageData);
-            dialog.setResizable(false);
-            dialog.getIcons().setAll(UiImages.appImage());
-
-            AtomicBoolean confirmed = new AtomicBoolean(false);
-            Parent content = buildClearConfirmationContent(scopeLabel, accepted -> {
-                confirmed.set(Boolean.TRUE.equals(accepted));
-                dialog.close();
-            });
-            Scene scene = new Scene(content);
-            FluentThemeController.propagateTheme(owner, scene);
-            dialog.setScene(scene);
-            dialog.sizeToScene();
-            dialog.showAndWait();
-            return confirmed.get();
+            return ConfirmationDialogs.showDestructive(
+                    owner,
+                    TitleClearUsageData,
+                    String.format(MsgClearUsageData, scopeLabel),
+                    LabelClearUsageData);
         }
     }
 

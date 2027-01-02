@@ -22,11 +22,15 @@ import com.kor.admiralty.ui.FxTestNodes;
 import com.kor.admiralty.ui.FxToolkitExtension;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
+import com.kor.admiralty.ui.resources.Strings;
+import com.kor.admiralty.ui.resources.UiImages;
+import javafx.application.ColorScheme;
 import javafx.application.Platform;
 import javafx.collections.ListChangeListener;
 import javafx.event.Event;
 import javafx.scene.Node;
 import javafx.scene.Parent;
+import javafx.scene.Scene;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Hyperlink;
@@ -41,6 +45,10 @@ import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.input.PickResult;
 import javafx.scene.layout.HBox;
+import javafx.scene.layout.StackPane;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
+import javafx.stage.StageStyle;
 import javafx.stage.Window;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
@@ -509,7 +517,86 @@ class ShipFilterViewTest {
                 () -> assertThrows(IllegalStateException.class, view::selectAllVisible),
                 () -> assertThrows(IllegalStateException.class, view::resetFilter),
                 () -> assertThrows(IllegalStateException.class, () -> view.setEmptySourceMessage("Empty")),
-                () -> assertThrows(IllegalStateException.class, view::dispose));
+                () -> assertThrows(IllegalStateException.class, view::dispose),
+                () -> assertThrows(IllegalStateException.class, () -> ShipFilterViews.buildSelectionDialogContent(
+                        view, ShipFilterViews.DialogKind.ADD, ignored -> {}, () -> {})),
+                () -> assertThrows(IllegalStateException.class, () -> ShipFilterViews.createModalDialogStage(
+                        null, view, "Add Active Ships", ShipFilterViews.DialogKind.ADD, ignored -> {})));
+    }
+
+    @Test
+    void modalDialogStageSetsAppIconWindowModalDecoratedAndPropagatesLightAndDarkTheme() {
+        FxToolkitExtension.fxRunAndWait(() -> {
+            Ship alpha = ship("Alpha", ShipFaction.Universal);
+            ShipFilterViews views = viewsFor(List.of(alpha));
+            String overridesCss = Strings.class.getResource("fluent-overrides.css").toExternalForm();
+
+            // 1. Light owner -> app icon + theme-light + ColorScheme.LIGHT
+            StackPane lightRoot = new StackPane();
+            lightRoot.getStyleClass().add("theme-light");
+            Stage lightOwner = FxToolkitExtension.trackStage(new Stage());
+            Scene lightOwnerScene = new Scene(lightRoot, 400, 300);
+            lightOwnerScene.getStylesheets().add(overridesCss);
+            lightOwnerScene.getPreferences().setColorScheme(ColorScheme.LIGHT);
+            lightOwner.setScene(lightOwnerScene);
+
+            ShipFilterView<Ship, ShipSortOrder> lightView =
+                    views.reusableShipSelection(PlayerFaction.Federation, List.of(alpha));
+            try {
+                Stage lightDialog = FxToolkitExtension.trackStage(ShipFilterViews.createModalDialogStage(
+                        lightOwner, lightView, "Add Active Ships", ShipFilterViews.DialogKind.ADD, ignored -> {}));
+                assertAll(
+                        () -> assertEquals(StageStyle.DECORATED, lightDialog.getStyle()),
+                        () -> assertEquals(Modality.WINDOW_MODAL, lightDialog.getModality()),
+                        () -> assertSame(lightOwner, lightDialog.getOwner()),
+                        () -> assertEquals(List.of(UiImages.appImage()), lightDialog.getIcons(),
+                                "ShipFilterViews modal Stage must set the application icon"),
+                        () -> assertTrue(lightDialog.getScene().getRoot().getStyleClass().contains("theme-light"),
+                                "Light owner must propagate theme-light to ShipFilterViews modal dialog"),
+                        () -> assertFalse(lightDialog.getScene().getRoot().getStyleClass().contains("theme-dark")),
+                        () -> assertTrue(lightDialog.getScene().getStylesheets().contains(overridesCss)),
+                        () -> assertEquals(ColorScheme.LIGHT, lightDialog.getScene().getPreferences().getColorScheme()));
+            } finally {
+                lightView.dispose();
+            }
+
+            // 2. Dark owner -> app icon + theme-dark + ColorScheme.DARK
+            StackPane darkRoot = new StackPane();
+            darkRoot.getStyleClass().add("theme-dark");
+            Stage darkOwner = FxToolkitExtension.trackStage(new Stage());
+            Scene darkOwnerScene = new Scene(darkRoot, 400, 300);
+            darkOwnerScene.getStylesheets().add(overridesCss);
+            darkOwnerScene.getPreferences().setColorScheme(ColorScheme.DARK);
+            darkOwner.setScene(darkOwnerScene);
+
+            ShipFilterView<Ship, ShipSortOrder> darkView =
+                    views.reusableShipSelection(PlayerFaction.Federation, List.of(alpha));
+            try {
+                Stage darkDialog = FxToolkitExtension.trackStage(ShipFilterViews.createModalDialogStage(
+                        darkOwner, darkView, "Remove Ships", ShipFilterViews.DialogKind.REMOVE, ignored -> {}));
+                assertAll(
+                        () -> assertEquals(List.of(UiImages.appImage()), darkDialog.getIcons()),
+                        () -> assertTrue(darkDialog.getScene().getRoot().getStyleClass().contains("theme-dark")),
+                        () -> assertFalse(darkDialog.getScene().getRoot().getStyleClass().contains("theme-light")),
+                        () -> assertEquals(ColorScheme.DARK, darkDialog.getScene().getPreferences().getColorScheme()));
+            } finally {
+                darkView.dispose();
+            }
+
+            // 3. Unowned modal -> default fluent-overrides.css and app icon
+            ShipFilterView<Ship, ShipSortOrder> unownedView =
+                    views.reusableShipSelection(PlayerFaction.Federation, List.of(alpha));
+            try {
+                Stage unownedDialog = FxToolkitExtension.trackStage(ShipFilterViews.createModalDialogStage(
+                        null, unownedView, "Add Active Ships", ShipFilterViews.DialogKind.ADD, ignored -> {}));
+                assertAll(
+                        () -> assertNull(unownedDialog.getOwner()),
+                        () -> assertEquals(List.of(UiImages.appImage()), unownedDialog.getIcons()),
+                        () -> assertTrue(unownedDialog.getScene().getStylesheets().contains(overridesCss)));
+            } finally {
+                unownedView.dispose();
+            }
+        });
     }
 
     @Test

@@ -1415,6 +1415,7 @@ class ArchitectureTest {
             Class<?> themeController = Class.forName("com.kor.admiralty.ui.FluentThemeController");
             Class<?> aboutDialog = Class.forName("com.kor.admiralty.ui.AboutDialog");
             Class<?> errorDialog = Class.forName("com.kor.admiralty.ui.ErrorDialog");
+            Class<?> confirmationDialogs = Class.forName("com.kor.admiralty.ui.ConfirmationDialogs");
             Set<String> retiredFields = Set.of("CONSOLE", "STATS_FRAME");
             Set<String> retiredMethods = Set.of("bootstrapApplication", "getShipDatabase", "getAdmirals");
 
@@ -1429,6 +1430,11 @@ class ArchitectureTest {
                     () -> assertEquals(List.of(), Arrays.stream(console.getDeclaredMethods())
                             .map(java.lang.reflect.Method::getName).filter(retiredMethods::contains).toList()),
                     () -> assertPackagePrivateFinalType(desktopLaunch),
+                    () -> assertEquals(List.of(), Arrays.stream(desktopLaunch.getDeclaredClasses())
+                            .map(Class::getSimpleName)
+                            .filter("SessionOpener"::equals)
+                            .toList(),
+                            "Unused DesktopLaunch.SessionOpener must remain absent"),
                     () -> assertPackagePrivateFinalType(consoleShell),
                     () -> assertPackagePrivateFinalType(workspaceHost),
                     () -> assertFalse(java.beans.PropertyChangeListener.class.isAssignableFrom(workspaceHost),
@@ -1444,6 +1450,7 @@ class ArchitectureTest {
                     () -> assertPackagePrivateFinalType(themeController),
                     () -> assertPackagePrivateFinalType(aboutDialog),
                     () -> assertPackagePrivateFinalType(errorDialog),
+                    () -> assertPackagePrivateFinalType(confirmationDialogs),
                     () -> assertNoTypeReference(uiRoot, "AdmiralsStore"));
         }
 

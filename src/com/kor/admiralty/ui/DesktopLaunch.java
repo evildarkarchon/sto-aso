@@ -4,7 +4,6 @@
  */
 package com.kor.admiralty.ui;
 
-import com.kor.admiralty.AppBootstrapException;
 import com.kor.admiralty.AppSession;
 import com.kor.admiralty.io.AdmiralsStoreException;
 import com.kor.admiralty.ui.resources.FxThread;
@@ -420,12 +419,6 @@ final class DesktopLaunch {
                 }
             };
         }
-    }
-
-    /** Opens one {@link AppSession} off the JavaFX Application Thread. */
-    @FunctionalInterface
-    interface SessionOpener {
-        SessionHandle open() throws AppBootstrapException;
     }
 
     /** Constructs the {@link ConsoleShell} with restored theme, pin, and folder callback. */

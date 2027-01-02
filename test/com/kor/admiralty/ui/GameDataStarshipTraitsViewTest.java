@@ -82,6 +82,17 @@ class GameDataStarshipTraitsViewTest {
                             .orElseThrow();
                     assertEquals("2 traits", countBadge.getText());
 
+                    Label subtitleLabel = FxTestNodes.descendants(view, Label.class).stream()
+                            .filter(l -> l.getStyleClass().contains("aso-muted-label"))
+                            .findFirst()
+                            .orElseThrow();
+                    assertAll(
+                            () -> assertEquals(
+                                    "Complete Star Trek Online Starship Trait reference from GameData",
+                                    subtitleLabel.getText()),
+                            () -> assertFalse(subtitleLabel.getText().toLowerCase(java.util.Locale.ROOT).contains("catalog"),
+                                    "Subtitle must follow GLOSSARY.md and avoid synonym 'catalog'/'catalogue'"));
+
                     // Collapsible Ship Filter starts collapsed
                     TitledPane filterPane = FxTestNodes.descendants(view, TitledPane.class).getFirst();
                     assertFalse(filterPane.isExpanded());

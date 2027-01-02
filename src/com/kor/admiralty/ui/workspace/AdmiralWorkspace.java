@@ -58,7 +58,6 @@ public final class AdmiralWorkspace extends BorderPane {
     private static final int TAB_ASSIGNMENTS = 2;
     private static final int TAB_STARSHIP_TRAITS = 3;
     private static final int TAB_COUNT = 4;
-    private static final String DESC_DELETE_ADMIRAL = "Delete the current admiral";
 
     private final Admiral admiral;
     private final Runnable onDeleteRequested;
@@ -165,7 +164,7 @@ public final class AdmiralWorkspace extends BorderPane {
         Button deleteButton = new Button(LabelDelete, FluentIcon.PERSON_DELETE.node(14));
         deleteButton.getStyleClass().add("aso-subtle-button");
         deleteButton.setMinWidth(Region.USE_PREF_SIZE);
-        deleteButton.setTooltip(new Tooltip(DESC_DELETE_ADMIRAL));
+        deleteButton.setTooltip(new Tooltip(DescDeleteAdmiral));
         deleteButton.setOnAction(event -> {
             FxThread.requireApplicationThread("request Admiral deletion");
             if (!disposed) {
