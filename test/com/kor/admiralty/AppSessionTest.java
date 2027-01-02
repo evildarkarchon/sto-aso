@@ -30,7 +30,6 @@ import com.kor.admiralty.ui.artwork.ShipArtwork;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import javax.swing.SwingUtilities;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Modifier;
@@ -467,15 +466,16 @@ class AppSessionTest {
         CountDownLatch blockerStarted = new CountDownLatch(1);
         CountDownLatch blockerInterrupted = new CountDownLatch(1);
         AtomicBoolean workerThreadIsDaemon = new AtomicBoolean(false);
-        AtomicBoolean workerThreadIsEdt = new AtomicBoolean(true);
+        AtomicBoolean workerThreadIsUiThread = new AtomicBoolean(true);
         AtomicReference<String> workerThreadName = new AtomicReference<>();
         AtomicBoolean queuedRefreshInvoked = new AtomicBoolean(false);
         AtomicReference<Runnable> queuedTask = new AtomicReference<>();
+        Thread testThread = Thread.currentThread();
 
         realDaemonExecutor.execute(() -> {
             Thread current = Thread.currentThread();
             workerThreadIsDaemon.set(current.isDaemon());
-            workerThreadIsEdt.set(SwingUtilities.isEventDispatchThread());
+            workerThreadIsUiThread.set(current == testThread || isUiEventThread(current));
             workerThreadName.set(current.getName());
             blockerStarted.countDown();
             try {
@@ -503,7 +503,7 @@ class AppSessionTest {
 
         assertAll(
                 () -> assertTrue(workerThreadIsDaemon.get(), "Refresh executor must use a daemon thread"),
-                () -> assertFalse(workerThreadIsEdt.get(), "Refresh executor must run off the EDT"),
+                () -> assertFalse(workerThreadIsUiThread.get(), "Refresh executor must run off any UI thread"),
                 () -> assertEquals("aso-gamedata-refresh", workerThreadName.get(),
                         "Refresh executor must retain its canonical daemon thread name"),
                 () -> assertTrue(blockerInterrupted.await(5, TimeUnit.SECONDS),
@@ -525,18 +525,20 @@ class AppSessionTest {
     @Test
     void currentOutcomeLogsInfoOffEdtOnRefreshDaemonThread() throws Exception {
         AtomicInteger calls = new AtomicInteger();
-        AtomicBoolean invokedOnEdt = new AtomicBoolean(true);
+        AtomicBoolean invokedOnUiThread = new AtomicBoolean(true);
+        Thread testThread = Thread.currentThread();
 
         RecordingHandler handler = scheduleAndRecord("outcome-current", () -> {
             calls.incrementAndGet();
-            invokedOnEdt.set(SwingUtilities.isEventDispatchThread());
+            Thread current = Thread.currentThread();
+            invokedOnUiThread.set(current == testThread || isUiEventThread(current));
             return current();
         }, 1);
 
         LogRecord record = handler.records().getFirst();
         assertAll(
                 () -> assertEquals(1, calls.get()),
-                () -> assertFalse(invokedOnEdt.get(), "Refresh must run off the EDT"),
+                () -> assertFalse(invokedOnUiThread.get(), "Refresh must run off any UI thread"),
                 () -> assertEquals(Level.INFO, record.getLevel()),
                 () -> assertEquals("GameData Refresh found the installed GameData current.", record.getMessage()),
                 () -> assertNull(record.getThrown()),
@@ -1207,7 +1209,7 @@ class AppSessionTest {
         public synchronized void publish(LogRecord record) {
             Thread publisher = Thread.currentThread();
             records.add(record);
-            allPublishedOffEventDispatchThread &= !SwingUtilities.isEventDispatchThread();
+            allPublishedOffEventDispatchThread &= !isUiEventThread(publisher);
             allPublishedOnRefreshDaemonThread &= publisher.isDaemon()
                     && "aso-gamedata-refresh".equals(publisher.getName());
             expectedRecords.countDown();
@@ -1238,5 +1240,10 @@ class AppSessionTest {
         private synchronized boolean allPublishedOnRefreshDaemonThread() {
             return allPublishedOnRefreshDaemonThread;
         }
+    }
+
+    private static boolean isUiEventThread(Thread thread) {
+        String name = thread.getName();
+        return name != null && (name.startsWith("JavaFX Application Thread") || name.startsWith("AWT-EventQueue"));
     }
 }
