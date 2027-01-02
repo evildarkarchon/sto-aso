@@ -434,7 +434,7 @@ public final class ShipFilterVisualBaseline {
             selectTab(tabs, "Primary Ships");
             List<JList> lists = children((Container) tabs.getSelectedComponent(), JList.class);
             verify(lists.size() == 2, "Primary Ships must show Active and Maintenance together");
-            JList<?> active = lists.get(0);
+            JList<?> active = lists.getFirst();
             JList<?> maintenance = lists.get(1);
             RosterCard original = (RosterCard) active.getModel().getElementAt(0);
             doubleClick(active, 0);

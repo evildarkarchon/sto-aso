@@ -21,7 +21,7 @@ import java.io.Serial;
 /**
  * Reports a checked failure while loading application state during startup.
  */
-public class AppBootstrapException extends Exception {
+public final class AppBootstrapException extends Exception {
 
     @Serial
     private static final long serialVersionUID = 1L;

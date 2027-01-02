@@ -74,44 +74,44 @@ public final class RosterView {
         this.activeCardsInRosterOrder = immutableCopy(activeCardsInRosterOrder);
         this.maintenanceCardsInRosterOrder = immutableCopy(maintenanceCardsInRosterOrder);
         this.oneTimeCardsInRosterOrder = immutableCopy(oneTimeCardsInRosterOrder);
-        List<RosterCard> reusableCardSnapshot = new ArrayList<RosterCard>(
+        List<RosterCard> reusableCardSnapshot = new ArrayList<>(
                 activeCards.size() + maintenanceCards.size());
         reusableCardSnapshot.addAll(activeCards);
         reusableCardSnapshot.addAll(maintenanceCards);
-        reusableCards = Collections.unmodifiableList(reusableCardSnapshot);
+        reusableCards = List.copyOf(reusableCardSnapshot);
 
-        List<RosterCard> completeCards = new ArrayList<RosterCard>(
+        List<RosterCard> completeCards = new ArrayList<>(
                 reusableCardSnapshot.size() + oneTimeCards.size());
         completeCards.addAll(reusableCardSnapshot);
         completeCards.addAll(oneTimeCards);
-        cards = Collections.unmodifiableList(completeCards);
+        cards = List.copyOf(completeCards);
 
-        List<RosterCard> reusableFirst = new ArrayList<RosterCard>(activeCards.size() + oneTimeCards.size());
+        List<RosterCard> reusableFirst = new ArrayList<>(activeCards.size() + oneTimeCards.size());
         reusableFirst.addAll(activeCards);
         reusableFirst.addAll(oneTimeCards);
-        reusableFirstDeployableCards = Collections.unmodifiableList(reusableFirst);
+        reusableFirstDeployableCards = List.copyOf(reusableFirst);
 
-        List<RosterCard> oneTimeFirst = new ArrayList<RosterCard>(activeCards.size() + oneTimeCards.size());
+        List<RosterCard> oneTimeFirst = new ArrayList<>(activeCards.size() + oneTimeCards.size());
         oneTimeFirst.addAll(oneTimeCards);
         oneTimeFirst.addAll(activeCards);
-        oneTimeFirstDeployableCards = Collections.unmodifiableList(oneTimeFirst);
+        oneTimeFirstDeployableCards = List.copyOf(oneTimeFirst);
 
-        Map<String, RosterState> reusableStates = new HashMap<String, RosterState>();
+        Map<String, RosterState> reusableStates = new HashMap<>();
         for (RosterCard card : reusableCardSnapshot) {
             reusableStates.put(card.getShip().getName(), card.getState());
         }
-        reusableStatesByShipName = Collections.unmodifiableMap(reusableStates);
+        reusableStatesByShipName = Map.copyOf(reusableStates);
 
-        Map<String, Integer> quantities = new HashMap<String, Integer>();
+        Map<String, Integer> quantities = new HashMap<>();
         for (RosterCard card : oneTimeCards) {
             String shipName = card.getShip().getName();
             quantities.put(shipName, quantities.getOrDefault(shipName, 0) + 1);
         }
-        oneTimeQuantitiesByShipName = Collections.unmodifiableMap(quantities);
+        oneTimeQuantitiesByShipName = Map.copyOf(quantities);
     }
 
     private static List<RosterCard> immutableCopy(List<RosterCard> cards) {
-        return Collections.unmodifiableList(new ArrayList<RosterCard>(cards));
+        return List.copyOf(cards);
     }
 
     /**

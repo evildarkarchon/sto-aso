@@ -119,10 +119,10 @@ class ShipArtworkMigrationTest {
             assertEquals(1, outcome.unreadable());
             assertEquals(0, outcome.unmatched());
             assertEquals(2, outcome.details().size());
-            assertEquals("Class_F_Shuttle.png", outcome.details().get(0).filename());
-            assertEquals("Class F Shuttle", outcome.details().get(0).shipName());
-            assertEquals(LegacyArtworkMigration.Disposition.MATCHED, outcome.details().get(0).disposition());
-            assertEquals(LegacyArtworkMigration.Reason.MIGRATED, outcome.details().get(0).reason());
+            assertEquals("Class_F_Shuttle.png", outcome.details().getFirst().filename());
+            assertEquals("Class F Shuttle", outcome.details().getFirst().shipName());
+            assertEquals(LegacyArtworkMigration.Disposition.MATCHED, outcome.details().getFirst().disposition());
+            assertEquals(LegacyArtworkMigration.Reason.MIGRATED, outcome.details().getFirst().reason());
             assertEquals("Broken_Artwork.png", outcome.details().get(1).filename());
             assertEquals(LegacyArtworkMigration.Disposition.UNREADABLE, outcome.details().get(1).disposition());
             assertEquals(LegacyArtworkMigration.Reason.UNREADABLE_IMAGE, outcome.details().get(1).reason());

@@ -122,9 +122,9 @@ class ShipArtworkAcquisitionTest {
             ImageIcon last = artwork.forShip(ships.get(6), ShipArtwork.Presentation.SPECIFIC);
             requests.get(1).accept(source());
             assertEquals(4, requests.size());
-            requests.get(0).accept(null);
+            requests.getFirst().accept(null);
             assertEquals(5, requests.size());
-            requests.get(0).accept(source());
+            requests.getFirst().accept(source());
             assertEquals(5, requests.size(), "Duplicate completion must not free another slot");
             requests.get(2).accept(null);
             assertEquals(6, requests.size());

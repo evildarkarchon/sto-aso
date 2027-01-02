@@ -20,10 +20,8 @@ import java.util.*;
 
 final class Solver {
 
-    private static final Comparator<AssignmentCandidate> ASSIGNMENT_COMPARATOR = (left,
-                                                                                  right) -> compareAssignmentCandidates(left, right);
-    private static final Comparator<CompositeCandidate> COMPOSITE_COMPARATOR = (left,
-                                                                                right) -> compareCompositeCandidates(left, right);
+    private static final Comparator<AssignmentCandidate> ASSIGNMENT_COMPARATOR = Solver::compareAssignmentCandidates;
+    private static final Comparator<CompositeCandidate> COMPOSITE_COMPARATOR = Solver::compareCompositeCandidates;
     //private static final double WEIGHT_POSITIVE = 1.0d;
     //private static final double WEIGHT_NEGATIVE = 3.0d;
 
@@ -54,12 +52,12 @@ final class Solver {
         if (planningRevision < 0L) {
             throw new IllegalArgumentException("Planning revision must be non-negative");
         }
-        List<Assignment> validatedAssignments = new ArrayList<Assignment>(assignments.size());
+        List<Assignment> validatedAssignments = new ArrayList<>(assignments.size());
         for (Assignment assignment : assignments) {
             validatedAssignments.add(Objects.requireNonNull(assignment, "assignments contains null"));
         }
-        List<Ship> ships = new ArrayList<Ship>(rosterCards.size());
-        Set<RosterCardId> cardIds = new HashSet<RosterCardId>();
+        List<Ship> ships = new ArrayList<>(rosterCards.size());
+        Set<RosterCardId> cardIds = new HashSet<>();
         for (RosterCard rosterCard : rosterCards) {
             Objects.requireNonNull(rosterCard, "rosterCards contains null");
             // Solver uses candidate indexes for collision checks, so each index must
@@ -74,7 +72,7 @@ final class Solver {
                 ships,
                 numSolutions,
                 planningRevision);
-        List<CompositeSolution> solutions = new ArrayList<CompositeSolution>(candidates.size());
+        List<CompositeSolution> solutions = new ArrayList<>(candidates.size());
         for (CompositeCandidate candidate : candidates) {
             // Only retained choices resolve indexes; discarded candidates never
             // acquire or expose Roster-card references.
@@ -98,14 +96,14 @@ final class Solver {
             List<Ship> ships,
             int numSolutions,
             long planningRevision) {
-        Assignment assignment1 = assignments.size() > 0 ? assignments.get(0) : null;
+        Assignment assignment1 = !assignments.isEmpty() ? assignments.getFirst() : null;
         Assignment assignment2 = assignments.size() > 1 ? assignments.get(1) : null;
         Assignment assignment3 = assignments.size() > 2 ? assignments.get(2) : null;
         List<AssignmentCandidate> candidates1 = solveAssignment(assignment1, ships, numSolutions, planningRevision);
         List<AssignmentCandidate> candidates2 = solveAssignment(assignment2, ships, numSolutions, planningRevision);
         List<AssignmentCandidate> candidates3 = solveAssignment(assignment3, ships, numSolutions, planningRevision);
 
-        TreeSet<CompositeCandidate> candidates = new TreeSet<CompositeCandidate>(COMPOSITE_COMPARATOR);
+        TreeSet<CompositeCandidate> candidates = new TreeSet<>(COMPOSITE_COMPARATOR);
         for (int index1 = 0; index1 < candidates1.size(); index1++) {
             AssignmentCandidate candidate1 = candidates1.get(index1);
 
@@ -173,7 +171,7 @@ final class Solver {
      */
     private static <S> List<S> getTopCandidates(SortedSet<S> candidates, int numSolutions) {
         int num = Math.min(numSolutions, candidates.size());
-        List<S> top = new ArrayList<S>(candidates);
+        List<S> top = new ArrayList<>(candidates);
         candidates.clear();
         return top.subList(0, num);
     }
@@ -194,10 +192,10 @@ final class Solver {
             int numSolutions,
             long planningRevision) {
         if (assignment == null)
-            return Collections.emptyList();
+            return List.of();
 
         int numShips = ships.size();
-        TreeSet<AssignmentCandidate> candidates = new TreeSet<AssignmentCandidate>(ASSIGNMENT_COMPARATOR);
+        TreeSet<AssignmentCandidate> candidates = new TreeSet<>(ASSIGNMENT_COMPARATOR);
         for (int slot3 = -1; slot3 < numShips; slot3++) {
             // Ship ship3 = slot3 < 0 ? null : ships.get(slot3);
             for (int slot2 = -1; slot2 < numShips; slot2++) {

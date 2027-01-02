@@ -21,8 +21,7 @@ final class ArtworkPng {
 
     /** Requires the complete zlib stream and checksum even when ImageIO stops after the last pixel. */
     private static void validateCompressedPixels(byte[] bytes, int width, int height) throws IOException {
-        var inflater = new Inflater();
-        try {
+        try (var inflater = new Inflater()) {
             inflater.setInput(bytes);
             byte[] buffer = new byte[8192];
             long decoded = 0;
@@ -38,8 +37,6 @@ final class ArtworkPng {
             if (inflater.getRemaining() != 0) throw new IOException("Trailing compressed data");
         } catch (DataFormatException invalid) {
             throw new IOException("Invalid compressed pixels", invalid);
-        } finally {
-            inflater.end();
         }
     }
 

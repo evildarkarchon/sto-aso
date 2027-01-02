@@ -197,6 +197,35 @@ class DomainEnumsTest {
     }
 
     /**
+     * Verifies every EventReward constant exposes its exact canonical label,
+     * including explicit {@code "None"} labels for maintenance-reduction values.
+     */
+    @Test
+    void eventRewardToStringPreservesCanonicalLabels() {
+        Map<EventReward, String> expected = new LinkedHashMap<>();
+        expected.put(EventReward.None, "None");
+        expected.put(EventReward.EcS, "Small Energy Credit Package");
+        expected.put(EventReward.EcM, "Medium Energy Credit Package");
+        expected.put(EventReward.EcL, "Large Energy Credit Package");
+        expected.put(EventReward.DilithiumS, "Small Dilithium Ore Package");
+        expected.put(EventReward.DilithiumM, "Medium Dilithium Ore Package");
+        expected.put(EventReward.DilithiumL, "Large Dilithium Ore Package");
+        expected.put(EventReward.ResearchC, "Common R&D Materials Crate");
+        expected.put(EventReward.ResearchU, "Uncommon R&D Materials Crate");
+        expected.put(EventReward.ResearchR, "Rare R&D Materials Crate");
+        expected.put(EventReward.ResearchVR, "Very Rare R&D Materials Crate");
+        expected.put(EventReward.ResearchE, "Epic R&D Materials Crate");
+        expected.put(EventReward.Maintenance50, "None");
+        expected.put(EventReward.Maintenance100, "None");
+
+        assertEquals(expected.size(), EventReward.values().length);
+        for (Map.Entry<EventReward, String> entry : expected.entrySet()) {
+            assertEquals(entry.getValue(), entry.getKey().toString(),
+                    () -> "Unexpected toString() for " + entry.getKey().name());
+        }
+    }
+
+    /**
      * Verifies ShipSortOrder and ShipUsageSortOrder preserve their exact
      * ordered token sets.
      */

@@ -237,11 +237,14 @@ class StarshipTraitCellRendererTest {
      */
     @Test
     void markdownFeaturesCompileIntoStructuredHtml() throws Exception {
-        String description = "First paragraph with **bold** and *italic* emphasis.\n\n"
-                + "Second paragraph describing trigger cadence.\n\n"
-                + "##Applies Enhanced Power Condensers:\n"
-                + " * +5 Max All Power Subsystems for 15 sec\n"
-                + " * +10% Maximum Shield Capacity for 15 sec";
+        String description = """
+                First paragraph with **bold** and *italic* emphasis.
+
+                Second paragraph describing trigger cadence.
+
+                ##Applies Enhanced Power Condensers:
+                 * +5 Max All Power Subsystems for 15 sec
+                 * +10% Maximum Shield Capacity for 15 sec""";
         StarshipTrait trait = new StarshipTrait("Enhanced Power Condensers", "", description);
         Ship ship = ship("Sutherland Research Science Vessel", trait);
 

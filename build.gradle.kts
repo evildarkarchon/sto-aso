@@ -45,15 +45,11 @@ sourceSets {
 }
 
 dependencies {
-    implementation("jakarta.xml.bind:jakarta.xml.bind-api:2.3.3")
-    implementation("org.glassfish.jaxb:jaxb-runtime:2.3.9")
-    implementation("org.apache.commons:commons-csv:1.3")
+    implementation("jakarta.xml.bind:jakarta.xml.bind-api:4.0.6")
+    runtimeOnly("org.glassfish.jaxb:jaxb-runtime:4.0.10")
+    implementation("org.apache.commons:commons-csv:1.14.1")
     implementation("org.swinglabs.swingx:swingx-all:1.6.4")
     implementation("com.github.rjeschke:txtmark:0.13")
-
-    constraints {
-        implementation("commons-codec:commons-codec:1.17.2")
-    }
 
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.12.2")
@@ -195,13 +191,15 @@ val verifyThinJar = tasks.register("verifyThinJar") {
     val intendedResources = fileTree("src/com") {
         exclude("**/*.java", "**/graphify-out/**")
     }
+    val srcDirectory = layout.projectDirectory.dir("src").asFile
+    val obsoleteSourceManifest = layout.projectDirectory.file("src/META-INF/MANIFEST.MF").asFile
     inputs.file(archiveFile)
     inputs.files(intendedResources)
 
     doLast {
         val expectedMainClass = "com.kor.admiralty.ui.AdmiraltyConsole"
         val expectedResources = intendedResources.files
-            .map { it.relativeTo(file("src")).invariantSeparatorsPath }
+            .map { it.relativeTo(srcDirectory).invariantSeparatorsPath }
             .toSet()
 
         JarFile(archiveFile.get().asFile).use { archive ->
@@ -243,7 +241,7 @@ val verifyThinJar = tasks.register("verifyThinJar") {
             }
         }
 
-        check(!file("src/META-INF/MANIFEST.MF").exists()) {
+        check(!obsoleteSourceManifest.exists()) {
             "The obsolete source manifest still exists; Gradle must own the JAR manifest directly."
         }
     }
@@ -294,16 +292,15 @@ val verifyPackagedBootstrap = tasks.register<JavaExec>("verifyPackagedBootstrap"
         languageVersion = JavaLanguageVersion.of(25)
     }
     mainClass = "com.kor.admiralty.ui.BuildArtifactBootstrapProbe"
+    val installationDirectory = packagedBootstrapDirectory.get().asFile
+    val packagedJar = packagedBootstrapDirectory.zip(tasks.jar.flatMap { it.archiveFileName }) { dir, jarName ->
+        dir.file(jarName)
+    }
+    // Dependencies stay external: the probe classpath supplies them without changing the thin JAR.
+    classpath = files(sourceSets.test.get().output, packagedJar, configurations.runtimeClasspath)
     systemProperty("java.awt.headless", "true")
     workingDir = rootProject.projectDir
-
-    doFirst {
-        val installationDirectory = packagedBootstrapDirectory.get().asFile
-        val packagedJar = installationDirectory.resolve(tasks.jar.get().archiveFileName.get())
-        // Dependencies stay external: the probe classpath supplies them without changing the thin JAR.
-        classpath = files(sourceSets.test.get().output, packagedJar, configurations.runtimeClasspath)
-        setArgs(listOf(installationDirectory.absolutePath, installationDirectory.absolutePath))
-    }
+    args(installationDirectory.absolutePath, installationDirectory.absolutePath)
 }
 
 tasks.check {

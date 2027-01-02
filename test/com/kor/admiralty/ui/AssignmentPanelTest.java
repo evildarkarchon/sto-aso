@@ -280,15 +280,15 @@ class AssignmentPanelTest {
             if (!component.isVisible()) {
                 continue;
             }
-            if (component instanceof JLabel label) {
-                values.add(label.getText());
-                values.add(label.getIcon());
-            } else if (component instanceof JFormattedTextField field) {
-                values.add(field.getValue());
-            } else if (component instanceof JSlider slider) {
-                values.add(slider.getValue());
-            } else if (component instanceof JComboBox<?> combo) {
-                values.add(combo.getSelectedItem());
+            switch (component) {
+                case JLabel label -> {
+                    values.add(label.getText());
+                    values.add(label.getIcon());
+                }
+                case JFormattedTextField field -> values.add(field.getValue());
+                case JSlider slider -> values.add(slider.getValue());
+                case JComboBox<?> combo -> values.add(combo.getSelectedItem());
+                case null, default -> {}
             }
             if (component instanceof Container child) {
                 values.addAll(presentation(child));
@@ -482,7 +482,7 @@ class AssignmentPanelTest {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
             List<JComboBox> combos = components(editor, JComboBox.class);
             assertEquals(2, combos.size());
-            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> assignmentCombo = combos.getFirst();
             JComboBox<?> eventCombo = combos.get(1);
 
             assertEquals("~~ Select Assignment ~~", assignmentCombo.getItemAt(0).toString());
@@ -546,7 +546,7 @@ class AssignmentPanelTest {
         withRecordingLookAndFeel(feedback -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
             List<JComboBox> combos = components(editor, JComboBox.class);
-            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> assignmentCombo = combos.getFirst();
             JComboBox<?> eventCombo = combos.get(1);
             JTextComponent assignmentField = editorComponent(assignmentCombo);
             JTextComponent eventField = editorComponent(eventCombo);
@@ -622,7 +622,7 @@ class AssignmentPanelTest {
         withRecordingLookAndFeel(feedback -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
             List<JComboBox> combos = components(editor, JComboBox.class);
-            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> assignmentCombo = combos.getFirst();
             JComboBox<?> eventCombo = combos.get(1);
             JTextComponent assignmentField = editorComponent(assignmentCombo);
             JTextComponent eventField = editorComponent(eventCombo);
@@ -776,7 +776,7 @@ class AssignmentPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
             List<JComboBox> combos = components(editor, JComboBox.class);
-            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> assignmentCombo = combos.getFirst();
             JComboBox<?> eventCombo = combos.get(1);
             JTextComponent assignmentField = editorComponent(assignmentCombo);
             JTextComponent eventField = editorComponent(eventCombo);
@@ -834,7 +834,7 @@ class AssignmentPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
             List<JComboBox> combos = components(editor, JComboBox.class);
-            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> assignmentCombo = combos.getFirst();
             JComboBox<?> eventCombo = combos.get(1);
             JTextComponent assignmentField = editorComponent(assignmentCombo);
             JTextComponent eventField = editorComponent(eventCombo);
@@ -892,7 +892,7 @@ class AssignmentPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
             List<JComboBox> combos = components(editor, JComboBox.class);
-            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> assignmentCombo = combos.getFirst();
             JComboBox<?> eventCombo = combos.get(1);
             JSlider slider = components(editor, JSlider.class).getFirst();
 
@@ -940,7 +940,7 @@ class AssignmentPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
             List<JComboBox> combos = components(editor, JComboBox.class);
-            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> assignmentCombo = combos.getFirst();
             JComboBox<?> eventCombo = combos.get(1);
             JSlider slider = components(editor, JSlider.class).getFirst();
 
@@ -990,7 +990,7 @@ class AssignmentPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
             List<JComboBox> combos = components(editor, JComboBox.class);
-            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> assignmentCombo = combos.getFirst();
             JComboBox<?> eventCombo = combos.get(1);
             JTextComponent assignmentField = editorComponent(assignmentCombo);
             JTextComponent eventField = editorComponent(eventCombo);
@@ -1063,7 +1063,7 @@ class AssignmentPanelTest {
         withRecordingLookAndFeel(feedback -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
             List<JComboBox> combos = components(editor, JComboBox.class);
-            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> assignmentCombo = combos.getFirst();
             JComboBox<?> eventCombo = combos.get(1);
             JTextComponent assignmentField = editorComponent(assignmentCombo);
             JTextComponent eventField = editorComponent(eventCombo);
@@ -1121,7 +1121,7 @@ class AssignmentPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
             List<JComboBox> combos = components(editor, JComboBox.class);
-            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> assignmentCombo = combos.getFirst();
             JComboBox<?> eventCombo = combos.get(1);
             JTextComponent assignmentField = editorComponent(assignmentCombo);
             JTextComponent eventField = editorComponent(eventCombo);
@@ -1182,7 +1182,7 @@ class AssignmentPanelTest {
         SwingUtilities.invokeAndWait(() -> {
             AssignmentPanel editor = new AssignmentPanel(gameData, artwork(gameData));
             List<JComboBox> combos = components(editor, JComboBox.class);
-            JComboBox<?> assignmentCombo = combos.get(0);
+            JComboBox<?> assignmentCombo = combos.getFirst();
             JComboBox<?> eventCombo = combos.get(1);
             JTextComponent assignmentField = editorComponent(assignmentCombo);
             JTextComponent eventField = editorComponent(eventCombo);

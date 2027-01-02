@@ -236,7 +236,7 @@ class ShipUsagePanelTest {
                     button(panel, LabelLeastUsed).doClick();
                     button(panel, "Small Craft").doClick();
                     selector.setSelectedIndex(5);
-                    Admiral fedAdmiral = admirals.getAdmirals().get(0);
+                    Admiral fedAdmiral = admirals.getAdmirals().getFirst();
                     publications.clear();
 
                     admirals.removeAdmiral(fedAdmiral);
@@ -299,7 +299,7 @@ class ShipUsagePanelTest {
                     button(panel, "Small Craft").doClick();
                     selector.setSelectedIndex(5);
                     Object selectedScope = selector.getSelectedItem();
-                    Admiral selectedAdmiral = admirals.getAdmirals().get(0);
+                    Admiral selectedAdmiral = admirals.getAdmirals().getFirst();
                     Admiral otherAdmiral = admirals.getAdmirals().get(1);
 
                     publications.clear();
@@ -335,7 +335,7 @@ class ShipUsagePanelTest {
                 try {
                     JComboBox<?> selector = children(panel, JComboBox.class).getFirst();
                     List<List<ShipUsageRow>> publications = observe(panel);
-                    Admiral fedAdmiral = admirals.getAdmirals().get(0); // count 1, Federation
+                    Admiral fedAdmiral = admirals.getAdmirals().getFirst(); // count 1, Federation
 
                     // Selected: All Admirals -> zero publications on faction change.
                     publications.clear();
