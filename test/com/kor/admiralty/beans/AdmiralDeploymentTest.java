@@ -20,6 +20,7 @@ import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
 import org.junit.jupiter.api.Test;
 
+import java.beans.PropertyChangeEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -198,6 +199,110 @@ class AdmiralDeploymentTest {
     }
 
     /**
+     * Verifies committed deployment delivers {@code RosterChange} first and
+     * {@code PROP_USAGE} second with immutable before/after snapshots while
+     * both listener sets observe committed Roster, usage, and planningRevision.
+     */
+    @Test
+    void deploySolutionPublishesRosterChangeBeforeImmutablePropUsageAfterCommit() {
+        Ship sharedShip = ship("Ordered Deployment Ship");
+        Ship priorShip = ship("Prior Usage Ship");
+        GameData gameData = GameData.builder().ships(List.of(sharedShip, priorShip)).build();
+        Admiral admiral = Admiral.restore(
+                gameData,
+                "Ordered Admiral",
+                PlayerFaction.Federation,
+                List.of(sharedShip),
+                List.of(),
+                List.of(sharedShip, sharedShip),
+                Map.of(priorShip, 5, sharedShip, 2),
+                true);
+        admiral.setAssignmentCount(3);
+        for (int index = 0; index < 3; index++) {
+            configureAssignment(admiral, index);
+        }
+        CompositeSolution solution = admiral.solveAssignments().getFirst();
+        long planningRevisionBefore = admiral.getPlanningRevision();
+
+        List<String> deliveryOrder = new ArrayList<String>();
+        List<RosterChange> rosterEvents = new ArrayList<RosterChange>();
+        List<PropertyChangeEvent> propertyEvents = new ArrayList<PropertyChangeEvent>();
+        List<RosterView> observedRosters = new ArrayList<RosterView>();
+        List<Map<String, Integer>> observedUsage = new ArrayList<Map<String, Integer>>();
+        List<Long> observedRevisions = new ArrayList<Long>();
+
+        admiral.addRosterChangeListener(change -> {
+            deliveryOrder.add("roster");
+            rosterEvents.add(change);
+            observedRosters.add(admiral.getRoster());
+            observedUsage.add(Map.copyOf(admiral.getUsageCounts()));
+            observedRevisions.add(admiral.getPlanningRevision());
+        });
+        admiral.addPropertyChangeListener(event -> {
+            deliveryOrder.add("property:" + event.getPropertyName());
+            propertyEvents.add(event);
+            observedRosters.add(admiral.getRoster());
+            observedUsage.add(Map.copyOf(admiral.getUsageCounts()));
+            observedRevisions.add(admiral.getPlanningRevision());
+        });
+
+        Deployment deployment = assertInstanceOf(Deployment.class, admiral.deploySolution(solution));
+
+        Map<String, Integer> expectedBefore = Map.of(priorShip.getName(), 5, sharedShip.getName(), 2);
+        Map<String, Integer> expectedAfter = Map.of(priorShip.getName(), 5, sharedShip.getName(), 5);
+        assertEquals(List.of("roster", "property:" + Admiral.PROP_USAGE), deliveryOrder);
+        assertEquals(List.of(deployment.getRosterChange()), rosterEvents);
+        assertEquals(1, propertyEvents.size());
+        assertEquals(2, observedRosters.size());
+        assertSame(deployment.getRosterChange().getAfter(), observedRosters.get(0));
+        assertSame(deployment.getRosterChange().getAfter(), observedRosters.get(1));
+        assertEquals(List.of(expectedAfter, expectedAfter), observedUsage);
+        assertEquals(List.of(planningRevisionBefore + 1, planningRevisionBefore + 1), observedRevisions);
+
+        PropertyChangeEvent usageEvent = propertyEvents.getFirst();
+        assertSame(admiral, usageEvent.getSource());
+        assertEquals(Admiral.PROP_USAGE, usageEvent.getPropertyName());
+        Map<String, Integer> oldUsage = AdmiralTestSupport.assertUnmodifiableUsageMap(usageEvent.getOldValue());
+        Map<String, Integer> newUsage = AdmiralTestSupport.assertUnmodifiableUsageMap(usageEvent.getNewValue());
+        assertEquals(expectedBefore, oldUsage);
+        assertEquals(expectedAfter, newUsage);
+
+        // Subsequent clearUsage must not mutate previously delivered deployment snapshots.
+        admiral.clearUsage();
+        assertEquals(expectedBefore, oldUsage);
+        assertEquals(expectedAfter, newUsage);
+    }
+
+    /**
+     * Verifies deployment from initially empty usage delivers an immutable
+     * empty previous map and immutable incremented next map after RosterChange.
+     */
+    @Test
+    void deploySolutionFromEmptyUsagePublishesImmutableEmptyOldMapAndUpdatedNewMap() {
+        Ship ship = ship("First Usage Deployment Ship");
+        Admiral admiral = new Admiral(GameData.builder().ships(List.of(ship)).build());
+        admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
+        configureAssignment(admiral, 0);
+        CompositeSolution solution = admiral.solveAssignments().getFirst();
+
+        List<String> deliveryOrder = new ArrayList<String>();
+        List<PropertyChangeEvent> propertyEvents = new ArrayList<PropertyChangeEvent>();
+        admiral.addRosterChangeListener(change -> deliveryOrder.add("roster"));
+        admiral.addPropertyChangeListener(event -> {
+            deliveryOrder.add(event.getPropertyName());
+            propertyEvents.add(event);
+        });
+
+        assertInstanceOf(Deployment.class, admiral.deploySolution(solution));
+
+        assertEquals(List.of("roster", Admiral.PROP_USAGE), deliveryOrder);
+        assertEquals(1, propertyEvents.size());
+        assertEquals(Map.of(), AdmiralTestSupport.assertUnmodifiableUsageMap(propertyEvents.getFirst().getOldValue()));
+        assertEquals(Map.of(ship.getName(), 1),
+                AdmiralTestSupport.assertUnmodifiableUsageMap(propertyEvents.getFirst().getNewValue()));
+    }
+
+    /**
      * Verifies a Solution calculated before a planning change is rejected without
      * touching Roster or usage.
      */
@@ -212,7 +317,9 @@ class AdmiralDeploymentTest {
         RosterView before = admiral.getRoster();
         Map<String, Integer> usageBefore = Map.copyOf(admiral.getUsageCounts());
         List<RosterChange> rejectedChanges = new ArrayList<RosterChange>();
+        List<PropertyChangeEvent> rejectedPropertyEvents = new ArrayList<PropertyChangeEvent>();
         admiral.addRosterChangeListener(rejectedChanges::add);
+        admiral.addPropertyChangeListener(rejectedPropertyEvents::add);
 
         long currentPlanningRevision = admiral.getPlanningRevision();
         DeploymentRejection.StaleSolution rejection = assertInstanceOf(
@@ -225,6 +332,7 @@ class AdmiralDeploymentTest {
         assertSame(before, admiral.getRoster());
         assertEquals(usageBefore, admiral.getUsageCounts());
         assertEquals(List.of(), rejectedChanges);
+        assertEquals(List.of(), rejectedPropertyEvents);
     }
 
     /**
@@ -243,11 +351,17 @@ class AdmiralDeploymentTest {
                 foreign.getPlanningRevision(), foreign.getRoster().getActiveCards());
         configureAssignment(local, 0);
         RosterView before = local.getRoster();
+        List<RosterChange> rejectedChanges = new ArrayList<RosterChange>();
+        List<PropertyChangeEvent> rejectedPropertyEvents = new ArrayList<PropertyChangeEvent>();
+        local.addRosterChangeListener(rejectedChanges::add);
+        local.addPropertyChangeListener(rejectedPropertyEvents::add);
 
         assertNotEquals(foreignSolution.getPlanningRevision(), local.getPlanningRevision());
         assertThrows(IllegalArgumentException.class, () -> local.deploySolution(foreignSolution));
         assertSame(before, local.getRoster());
         assertEquals(Map.of(), local.getUsageCounts());
+        assertEquals(List.of(), rejectedChanges);
+        assertEquals(List.of(), rejectedPropertyEvents);
     }
 
     /**
@@ -295,7 +409,9 @@ class AdmiralDeploymentTest {
                 List.of(alphaCard, unavailableBetaCard));
         RosterView before = admiral.getRoster();
         List<RosterChange> rejectedChanges = new ArrayList<RosterChange>();
+        List<PropertyChangeEvent> rejectedPropertyEvents = new ArrayList<PropertyChangeEvent>();
         admiral.addRosterChangeListener(rejectedChanges::add);
+        admiral.addPropertyChangeListener(rejectedPropertyEvents::add);
 
         long planningRevisionBefore = admiral.getPlanningRevision();
         DeploymentRejection.UnavailableCard rejection = assertInstanceOf(
@@ -310,6 +426,7 @@ class AdmiralDeploymentTest {
         assertEquals(RosterState.MAINTENANCE, admiral.getRoster().getReusableState(beta));
         assertEquals(Map.of(), admiral.getUsageCounts());
         assertEquals(List.of(), rejectedChanges);
+        assertEquals(List.of(), rejectedPropertyEvents);
     }
 
     /**
@@ -333,7 +450,9 @@ class AdmiralDeploymentTest {
 
         long planningRevisionBefore = admiral.getPlanningRevision();
         List<RosterChange> rejectedChanges = new ArrayList<RosterChange>();
+        List<PropertyChangeEvent> rejectedPropertyEvents = new ArrayList<PropertyChangeEvent>();
         admiral.addRosterChangeListener(rejectedChanges::add);
+        admiral.addPropertyChangeListener(rejectedPropertyEvents::add);
 
         DeploymentRejection.DuplicateCard sameAssignmentRejection = assertInstanceOf(
                 DeploymentRejection.DuplicateCard.class,
@@ -351,6 +470,7 @@ class AdmiralDeploymentTest {
         assertEquals(RosterState.ACTIVE, admiral.getRoster().getReusableState(ship));
         assertEquals(Map.of(), admiral.getUsageCounts());
         assertEquals(List.of(), rejectedChanges);
+        assertEquals(List.of(), rejectedPropertyEvents);
     }
 
     /**
@@ -369,7 +489,9 @@ class AdmiralDeploymentTest {
 
         long planningRevisionBefore = admiral.getPlanningRevision();
         List<RosterChange> rejectedChanges = new ArrayList<RosterChange>();
+        List<PropertyChangeEvent> rejectedPropertyEvents = new ArrayList<PropertyChangeEvent>();
         admiral.addRosterChangeListener(rejectedChanges::add);
+        admiral.addPropertyChangeListener(rejectedPropertyEvents::add);
 
         DeploymentRejection.InsufficientOneTimeQuantity rejection = assertInstanceOf(
                 DeploymentRejection.InsufficientOneTimeQuantity.class,
@@ -383,6 +505,7 @@ class AdmiralDeploymentTest {
         assertEquals(1, admiral.getRoster().getOneTimeQuantity(ship));
         assertEquals(Map.of(), admiral.getUsageCounts());
         assertEquals(List.of(), rejectedChanges);
+        assertEquals(List.of(), rejectedPropertyEvents);
     }
 
     /**
@@ -399,7 +522,9 @@ class AdmiralDeploymentTest {
         RosterView before = local.getRoster();
         long planningRevisionBefore = local.getPlanningRevision();
         List<RosterChange> rejectedChanges = new ArrayList<RosterChange>();
+        List<PropertyChangeEvent> rejectedPropertyEvents = new ArrayList<PropertyChangeEvent>();
         local.addRosterChangeListener(rejectedChanges::add);
+        local.addPropertyChangeListener(rejectedPropertyEvents::add);
         CompositeSolution foreignSolution = solution(
                 local.getPlanningRevision(),
                 foreign.getRoster().getActiveCards());
@@ -412,10 +537,12 @@ class AdmiralDeploymentTest {
         assertEquals(RosterState.ACTIVE, local.getRoster().getReusableState(ship));
         assertEquals(Map.of(), local.getUsageCounts());
         assertEquals(List.of(), rejectedChanges);
+        assertEquals(List.of(), rejectedPropertyEvents);
     }
 
     /**
-     * Verifies usage overflow is detected before the Roster transaction commits.
+     * Verifies usage overflow is detected before the Roster transaction commits
+     * and emits neither Roster nor property notifications.
      */
     @Test
     void usageOverflowFailsBeforeRosterMutation() {
@@ -434,12 +561,48 @@ class AdmiralDeploymentTest {
         configureAssignment(admiral, 0);
         CompositeSolution solution = admiral.solveAssignments().getFirst();
         RosterView before = admiral.getRoster();
+        long planningRevisionBefore = admiral.getPlanningRevision();
+        List<RosterChange> rejectedChanges = new ArrayList<RosterChange>();
+        List<PropertyChangeEvent> rejectedPropertyEvents = new ArrayList<PropertyChangeEvent>();
+        admiral.addRosterChangeListener(rejectedChanges::add);
+        admiral.addPropertyChangeListener(rejectedPropertyEvents::add);
 
         assertThrows(ArithmeticException.class, () -> admiral.deploySolution(solution));
 
         assertSame(before, admiral.getRoster());
+        assertEquals(planningRevisionBefore, admiral.getPlanningRevision());
         assertEquals(RosterState.ACTIVE, admiral.getRoster().getReusableState(ship));
         assertEquals(Map.of(ship.getName(), Integer.MAX_VALUE), admiral.getUsageCounts());
+        assertEquals(List.of(), rejectedChanges);
+        assertEquals(List.of(), rejectedPropertyEvents);
+    }
+
+    /**
+     * Verifies planning-revision overflow fails before mutating Roster or usage
+     * and emits neither Roster nor property notifications.
+     */
+    @Test
+    void planningRevisionOverflowFailsBeforeRosterOrUsageMutation() throws Exception {
+        Ship ship = ship("Revision Overflow Deployment Ship");
+        Admiral admiral = new Admiral(GameData.builder().ships(List.of(ship)).build());
+        admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
+        configureAssignment(admiral, 0);
+        AdmiralTestSupport.setPlanningRevision(admiral, Long.MAX_VALUE);
+        CompositeSolution solution = admiral.solveAssignments().getFirst();
+        RosterView before = admiral.getRoster();
+        List<RosterChange> rejectedChanges = new ArrayList<RosterChange>();
+        List<PropertyChangeEvent> rejectedPropertyEvents = new ArrayList<PropertyChangeEvent>();
+        admiral.addRosterChangeListener(rejectedChanges::add);
+        admiral.addPropertyChangeListener(rejectedPropertyEvents::add);
+
+        assertThrows(ArithmeticException.class, () -> admiral.deploySolution(solution));
+
+        assertSame(before, admiral.getRoster());
+        assertEquals(Long.MAX_VALUE, admiral.getPlanningRevision());
+        assertEquals(RosterState.ACTIVE, admiral.getRoster().getReusableState(ship));
+        assertEquals(Map.of(), admiral.getUsageCounts());
+        assertEquals(List.of(), rejectedChanges);
+        assertEquals(List.of(), rejectedPropertyEvents);
     }
 
     /** Verifies mixed planning revisions are rejected during construction. */

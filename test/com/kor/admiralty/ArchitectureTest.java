@@ -79,6 +79,102 @@ class ArchitectureTest {
     }
 
     /**
+     * Locks {@code Admiral.PROP_USAGE} as a {@code public static final String}
+     * constant over {@code Admiral}'s existing {@code PropertyChangeListener}
+     * seam, keeps {@code Admiral} and {@code RosterChange} free of UI/Swing/AWT
+     * imports, rejects any separate usage-listener interface or registration
+     * methods, and keeps {@code RosterChange} unchanged without an
+     * {@code Admiral} accessor.
+     *
+     * @throws IOException            if production sources cannot be scanned
+     * @throws ReflectiveOperationException if {@code Admiral.PROP_USAGE} cannot be inspected
+     */
+    @Test
+    void admiralPublishesPropUsageThroughPropertyChangeSeamWithoutUsageListenerOrUiImports()
+            throws IOException, ReflectiveOperationException {
+        Class<?> admiral = com.kor.admiralty.beans.Admiral.class;
+        Class<?> rosterChange = com.kor.admiralty.beans.RosterChange.class;
+        java.lang.reflect.Field propUsage = admiral.getDeclaredField("PROP_USAGE");
+        int propUsageModifiers = propUsage.getModifiers();
+
+        Set<String> declaredListenerMethods = Arrays.stream(admiral.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .map(method -> method.getName())
+                .filter(name -> name.toLowerCase(Locale.ROOT).contains("listener"))
+                .collect(Collectors.toSet());
+        Set<String> expectedListenerMethods = Set.of(
+                "addPropertyChangeListener",
+                "removePropertyChangeListener",
+                "addRosterChangeListener",
+                "removeRosterChangeListener");
+        Set<String> exposedUsageMethods = Arrays.stream(admiral.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .filter(method -> Modifier.isPublic(method.getModifiers())
+                        || Modifier.isProtected(method.getModifiers()))
+                .map(method -> method.getName())
+                .filter(name -> name.toLowerCase(Locale.ROOT).contains("usage"))
+                .collect(Collectors.toSet());
+
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        Path beansRoot = sourceRoot.resolve("beans");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
+        List<Path> usageListenerFiles = productionSources.stream()
+                .filter(path -> {
+                    String fileName = path.getFileName().toString().toLowerCase(Locale.ROOT);
+                    return fileName.contains("usage") && fileName.contains("listener");
+                })
+                .toList();
+        Pattern usageListenerDeclaration = Pattern.compile(
+                "\\b(?:class|@?interface|record|enum)\\s+\\w*Usage\\w*Listener\\w*\\b",
+                Pattern.CASE_INSENSITIVE);
+        List<Path> usageListenerDeclarations = new ArrayList<>();
+        for (Path source : productionSources) {
+            if (usageListenerDeclaration.matcher(codeTokensOnly(Files.readString(source))).find()) {
+                usageListenerDeclarations.add(source);
+            }
+        }
+
+        int rosterChangeModifiers = rosterChange.getModifiers();
+        List<String> rosterChangePublicMethods = declaredPublicMethods(rosterChange);
+        List<String> rosterChangeProtectedMethods = declaredProtectedMethods(rosterChange);
+        List<String> rosterChangeExposedFields = exposedFields(rosterChange);
+
+        assertAll(
+                () -> assertTrue(Modifier.isPublic(propUsageModifiers),
+                        "Admiral.PROP_USAGE must be public"),
+                () -> assertTrue(Modifier.isStatic(propUsageModifiers),
+                        "Admiral.PROP_USAGE must be static"),
+                () -> assertTrue(Modifier.isFinal(propUsageModifiers),
+                        "Admiral.PROP_USAGE must be final"),
+                () -> assertSame(String.class, propUsage.getType(),
+                        "Admiral.PROP_USAGE must be a String constant"),
+                () -> assertEquals("usage", propUsage.get(null),
+                        "Admiral.PROP_USAGE must equal \"usage\""),
+                () -> assertEquals(expectedListenerMethods, declaredListenerMethods,
+                        "Admiral must not introduce any separate usage-listener registration methods"),
+                () -> assertEquals(Set.of("clearUsage", "getUsageCounts"), exposedUsageMethods,
+                        "Admiral usage surface must remain clearUsage and getUsageCounts"),
+                () -> assertEquals(List.of(), usageListenerFiles,
+                        "Production sources must not introduce a separate usage-listener file"),
+                () -> assertEquals(List.of(), usageListenerDeclarations,
+                        "Production sources must not declare a separate usage-listener type"),
+                () -> assertTrue(Modifier.isPublic(rosterChangeModifiers),
+                        "RosterChange must remain public"),
+                () -> assertTrue(Modifier.isFinal(rosterChangeModifiers),
+                        "RosterChange must remain final"),
+                () -> assertEquals(List.of(), exposedConstructors(rosterChange),
+                        "RosterChange must not expose public or protected constructors"),
+                () -> assertEquals(List.of("getAfter", "getBefore"), rosterChangePublicMethods,
+                        "RosterChange must remain unchanged without an Admiral accessor"),
+                () -> assertEquals(List.of(), rosterChangeProtectedMethods,
+                        "RosterChange must not expose protected methods"),
+                () -> assertEquals(List.of(), rosterChangeExposedFields,
+                        "RosterChange must not expose public or protected fields"));
+
+        assertNoUiImports(beansRoot, List.of("Admiral.java", "RosterChange.java"));
+    }
+
+    /**
      * Keeps the editor final, non-listening, and limited to complete Assignment
      * and Solution projection plus binding-state inspection.
      */
@@ -474,6 +570,70 @@ class ArchitectureTest {
     }
 
     /**
+     * Lists non-synthetic declared public method names on one type in sorted
+     * order.
+     *
+     * @param type class or interface to inspect
+     * @return sorted public method names
+     */
+    private static List<String> declaredPublicMethods(Class<?> type) {
+        return Arrays.stream(type.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic() && Modifier.isPublic(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+    }
+
+    /**
+     * Lists non-synthetic declared protected method names on one type in sorted
+     * order.
+     *
+     * @param type class or interface to inspect
+     * @return sorted protected method names
+     */
+    private static List<String> declaredProtectedMethods(Class<?> type) {
+        return Arrays.stream(type.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic() && Modifier.isProtected(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+    }
+
+    /**
+     * Lists non-synthetic public or protected declared field names on one type
+     * in sorted order.
+     *
+     * @param type class or interface to inspect
+     * @return sorted exposed field names
+     */
+    private static List<String> exposedFields(Class<?> type) {
+        return Arrays.stream(type.getDeclaredFields())
+                .filter(field -> !field.isSynthetic()
+                        && (Modifier.isPublic(field.getModifiers())
+                                || Modifier.isProtected(field.getModifiers())))
+                .map(field -> field.getName())
+                .sorted()
+                .toList();
+    }
+
+    /**
+     * Lists non-synthetic public or protected declared nested type simple names
+     * on one type in sorted order.
+     *
+     * @param type class or interface to inspect
+     * @return sorted exposed nested type simple names
+     */
+    private static List<String> exposedNestedTypes(Class<?> type) {
+        return Arrays.stream(type.getDeclaredClasses())
+                .filter(nested -> !nested.isSynthetic()
+                        && (Modifier.isPublic(nested.getModifiers())
+                                || Modifier.isProtected(nested.getModifiers())))
+                .map(Class::getSimpleName)
+                .sorted()
+                .toList();
+    }
+
+    /**
      * Lists non-synthetic declared methods matching one simple name.
      *
      * @param type       class or interface to inspect
@@ -549,32 +709,10 @@ class ArchitectureTest {
         List<String> expectedPublicMethods = allowedPublicMethods.stream()
                 .sorted()
                 .toList();
-        List<String> declaredPublicMethods = Arrays.stream(type.getDeclaredMethods())
-                .filter(method -> !method.isSynthetic())
-                .filter(method -> Modifier.isPublic(method.getModifiers()))
-                .map(method -> method.getName())
-                .sorted()
-                .toList();
-        List<String> declaredProtectedMethods = Arrays.stream(type.getDeclaredMethods())
-                .filter(method -> !method.isSynthetic())
-                .filter(method -> Modifier.isProtected(method.getModifiers()))
-                .map(method -> method.getName())
-                .sorted()
-                .toList();
-        List<String> exposedFields = Arrays.stream(type.getDeclaredFields())
-                .filter(field -> !field.isSynthetic())
-                .filter(field -> Modifier.isPublic(field.getModifiers())
-                        || Modifier.isProtected(field.getModifiers()))
-                .map(field -> field.getName())
-                .sorted()
-                .toList();
-        List<String> exposedNestedTypes = Arrays.stream(type.getDeclaredClasses())
-                .filter(nested -> !nested.isSynthetic())
-                .filter(nested -> Modifier.isPublic(nested.getModifiers())
-                        || Modifier.isProtected(nested.getModifiers()))
-                .map(Class::getSimpleName)
-                .sorted()
-                .toList();
+        List<String> declaredPublicMethods = declaredPublicMethods(type);
+        List<String> declaredProtectedMethods = declaredProtectedMethods(type);
+        List<String> exposedFields = exposedFields(type);
+        List<String> exposedNestedTypes = exposedNestedTypes(type);
         assertAll(
                 () -> assertFalse(type.isInterface(),
                         () -> typeName + " must remain a concrete class"),
@@ -2429,8 +2567,9 @@ class ArchitectureTest {
 
     /**
      * Keeps Admirals free of retired name-lookup, faction-query, and array
-     * helpers, and keeps ShipUsagePanel final, package-private, and free of
-     * retired forwarding methods.
+     * helpers, and keeps ShipUsagePanel final, package-private, non-implementing
+     * of domain listener interfaces, and free of retired forwarding and refresh
+     * methods.
      *
      * @throws ClassNotFoundException if ShipUsagePanel cannot be loaded
      */
@@ -2455,6 +2594,7 @@ class ArchitectureTest {
                 .toList();
 
         Set<String> retiredUsagePanelMethods = Set.of(
+                "refresh",
                 "setShipViewAll",
                 "setShipViewFederation",
                 "setShipViewKlingon",
@@ -2471,59 +2611,72 @@ class ArchitectureTest {
                 .sorted()
                 .toList();
 
-        List<String> exposedConstructors = Arrays.stream(usagePanel.getDeclaredConstructors())
-                .filter(constructor -> !constructor.isSynthetic())
-                .filter(constructor -> Modifier.isPublic(constructor.getModifiers())
-                        || Modifier.isProtected(constructor.getModifiers()))
-                .map(constructor -> constructor.toGenericString())
-                .sorted()
-                .toList();
-        List<String> exposedMethods = Arrays.stream(usagePanel.getDeclaredMethods())
-                .filter(method -> !method.isSynthetic())
-                .filter(method -> Modifier.isPublic(method.getModifiers())
-                        || Modifier.isProtected(method.getModifiers()))
-                .map(method -> method.getName())
-                .sorted()
-                .toList();
-        List<String> exposedFields = Arrays.stream(usagePanel.getDeclaredFields())
-                .filter(field -> !field.isSynthetic())
-                .filter(field -> Modifier.isPublic(field.getModifiers())
-                        || Modifier.isProtected(field.getModifiers()))
-                .map(field -> field.getName())
-                .sorted()
-                .toList();
-        List<String> exposedNestedTypes = Arrays.stream(usagePanel.getDeclaredClasses())
-                .filter(type -> Modifier.isPublic(type.getModifiers())
-                        || Modifier.isProtected(type.getModifiers()))
-                .map(Class::getSimpleName)
-                .sorted()
-                .toList();
         Map<String, Class<?>> nestedTypes = Arrays.stream(usagePanel.getDeclaredClasses())
                 .collect(Collectors.toMap(Class::getSimpleName, type -> type));
-        int panelModifiers = usagePanel.getModifiers();
 
         assertAll(
                 () -> assertEquals(List.of(), declaredRetiredAdmiralsMethods,
                         "Admirals must not declare retired lookup, faction-query, or array helpers"),
-                () -> assertTrue(Modifier.isFinal(panelModifiers),
-                        "ShipUsagePanel must remain final"),
-                () -> assertFalse(Modifier.isPublic(panelModifiers),
-                        "ShipUsagePanel must remain package-private"),
-                () -> assertFalse(Modifier.isProtected(panelModifiers),
-                        "ShipUsagePanel must remain package-private"),
-                () -> assertFalse(Modifier.isPrivate(panelModifiers),
-                        "ShipUsagePanel must remain package-private"),
-                () -> assertEquals(List.of(), exposedConstructors,
-                        "ShipUsagePanel must not expose public or protected constructors"),
-                () -> assertEquals(List.of(), exposedMethods,
-                        "ShipUsagePanel must not expose public or protected methods"),
-                () -> assertEquals(List.of(), exposedFields,
-                        "ShipUsagePanel must not expose public or protected fields"),
-                () -> assertEquals(List.of(), exposedNestedTypes,
-                        "ShipUsagePanel must not expose public or protected nested types"),
+                () -> assertPackagePrivateFinalType(usagePanel),
+                () -> assertFalse(java.beans.PropertyChangeListener.class.isAssignableFrom(usagePanel),
+                        "ShipUsagePanel must not implement PropertyChangeListener"),
+                () -> assertFalse(com.kor.admiralty.beans.RosterChangeListener.class.isAssignableFrom(usagePanel),
+                        "ShipUsagePanel must not implement RosterChangeListener"),
                 () -> assertPackagePrivateNestedType(nestedTypes, "ClearUsageConfirmation"),
                 () -> assertEquals(List.of(), declaredRetiredUsagePanelMethods,
-                        "ShipUsagePanel must not declare retired forwarding methods"));
+                        "ShipUsagePanel must not declare retired forwarding or refresh methods"));
+    }
+
+    /**
+     * Locks {@code ShipUsageFrame} as {@code public final} exposing only
+     * {@code toggleVisibility()} and {@code dispose()} as public methods,
+     * keeping its domain constructor package-private, and keeping the retired
+     * {@code ComponentListener}/{@code componentShown} refresh workaround absent.
+     *
+     * @throws IOException if {@code ShipUsageFrame.java} cannot be read
+     */
+    @Test
+    void shipUsageFrameExposesOnlyToggleVisibilityAndDisposeWithoutComponentShownWorkaround()
+            throws IOException {
+        Class<?> usageFrame = com.kor.admiralty.ui.ShipUsageFrame.class;
+        int frameModifiers = usageFrame.getModifiers();
+        List<java.lang.reflect.Constructor<?>> constructors = Arrays.stream(usageFrame.getDeclaredConstructors())
+                .filter(constructor -> !constructor.isSynthetic())
+                .toList();
+        List<String> publicMethods = declaredPublicMethods(usageFrame);
+        List<String> protectedMethods = declaredProtectedMethods(usageFrame);
+        List<String> exposedFields = exposedFields(usageFrame);
+        List<String> exposedNestedTypes = exposedNestedTypes(usageFrame);
+        String code = codeTokensOnly(Files.readString(
+                Path.of("src", "com", "kor", "admiralty", "ui", "ShipUsageFrame.java")));
+
+        assertAll(
+                () -> assertTrue(Modifier.isPublic(frameModifiers),
+                        "ShipUsageFrame must remain public"),
+                () -> assertTrue(Modifier.isFinal(frameModifiers),
+                        "ShipUsageFrame must remain final"),
+                () -> assertFalse(java.awt.event.ComponentListener.class.isAssignableFrom(usageFrame),
+                        "ShipUsageFrame must not implement ComponentListener"),
+                () -> assertEquals(1, constructors.size(),
+                        "ShipUsageFrame must declare exactly one constructor"),
+                () -> assertEquals(List.of(), exposedConstructors(usageFrame),
+                        "ShipUsageFrame constructor must remain package-private"),
+                () -> assertEquals(List.of("dispose", "toggleVisibility"), publicMethods,
+                        "ShipUsageFrame must expose only dispose() and toggleVisibility() as public methods"),
+                () -> assertEquals(List.of(), protectedMethods,
+                        "ShipUsageFrame must not declare protected methods"),
+                () -> assertEquals(List.of(), exposedFields,
+                        "ShipUsageFrame must not expose public or protected fields"),
+                () -> assertEquals(List.of(), exposedNestedTypes,
+                        "ShipUsageFrame must not expose public or protected nested types"),
+                () -> assertFalse(Pattern.compile("\\bComponentListener\\b").matcher(code).find(),
+                        "ShipUsageFrame must not reference ComponentListener"),
+                () -> assertFalse(Pattern.compile("\\bComponentAdapter\\b").matcher(code).find(),
+                        "ShipUsageFrame must not reference ComponentAdapter"),
+                () -> assertFalse(Pattern.compile("\\baddComponentListener\\b").matcher(code).find(),
+                        "ShipUsageFrame must not call addComponentListener"),
+                () -> assertFalse(Pattern.compile("\\bcomponentShown\\b").matcher(code).find(),
+                        "ShipUsageFrame must not declare componentShown"));
     }
 
     /**

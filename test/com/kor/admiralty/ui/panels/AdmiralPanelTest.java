@@ -2355,6 +2355,118 @@ class AdmiralPanelTest {
     }
 
     /**
+     * Verifies {@code Admiral.PROP_USAGE} short-circuits inside
+     * {@link AdmiralPanel} after EDT and disposal checks: {@code clearUsage()}
+     * performs zero workspace projections, emits zero Ship Filter
+     * {@code ListDataEvent}s and zero spurious header {@code ActionEvent}s,
+     * keeps displayed Solutions visible and deployable, {@code deploySolution()}
+     * projects only once (from {@code RosterChange}), and off-EDT
+     * {@code clearUsage()} still fails EDT confinement loudly.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void clearUsageAndDeploymentShortCircuitPropUsageWithoutRedundantProjection() throws Exception {
+        Ship priorShip = ship("Usage Prior Ship");
+        Ship activeShip = new Ship(
+                ShipFaction.Federation,
+                Tier.Tier6,
+                Rarity.Epic,
+                Role.Tac,
+                "Usage Active Trait Ship",
+                10,
+                20,
+                30,
+                SpecialAbility.none(),
+                StarshipTrait.named("Usage Active Trait"));
+        Ship oneTimeShip = ship("Usage One-Time Ship");
+        GameData gameData = GameData.builder()
+                .ships(List.of(priorShip, activeShip, oneTimeShip))
+                .build();
+        TrackingAdmiral admiral = new TrackingAdmiral(gameData);
+        admiral.addReusableShips(List.of(priorShip), RosterState.ACTIVE);
+        admiral.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
+        assertInstanceOf(Deployment.class, admiral.deploySolution(admiral.solveAssignments().getFirst()));
+        admiral.addReusableShips(List.of(activeShip), RosterState.ACTIVE);
+        admiral.adjustOneTimeShipQuantity(oneTimeShip, 1);
+
+        RecordingAssignmentMessageDialog messageDialog = new RecordingAssignmentMessageDialog();
+        AdmiralPanel root = createRootOnEventThread(
+                admiral,
+                gameData,
+                testArtwork(gameData),
+                messageDialog);
+        ShipRosterPanel rosterPanel = child(root, ShipRosterPanel.class);
+        OneTimeShipPanel oneTimePanel = child(root, OneTimeShipPanel.class);
+        StarshipTraitsPanel traitsPanel = child(root, StarshipTraitsPanel.class);
+        AssignmentSelectionPanel assignments = child(root, AssignmentSelectionPanel.class);
+
+        AtomicInteger activeEvents = new AtomicInteger();
+        AtomicInteger maintenanceEvents = new AtomicInteger();
+        AtomicInteger oneTimeEvents = new AtomicInteger();
+        AtomicInteger traitsEvents = new AtomicInteger();
+        AtomicInteger factionActionEvents = new AtomicInteger();
+        AtomicInteger priorityActionEvents = new AtomicInteger();
+        JLabel unslottedSlot1Summary = summaryEngLabel(assignments.pnlAssignments[1]);
+
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                buttonWithDescription(assignments, DescPlanAssignments).doClick();
+                assertFalse(assignments.solutions.isEmpty());
+                assertTrue(hasLabel(assignments.pnlAssignments[0], activeShip.getName()));
+                unslottedSlot1Summary.setText("UNTOUCHED_SENTINEL");
+
+                rosterList(rosterPanel, 0).getModel().addListDataListener(countingModelListener(activeEvents));
+                rosterList(rosterPanel, 1).getModel().addListDataListener(countingModelListener(maintenanceEvents));
+                rosterList(oneTimePanel, 0).getModel().addListDataListener(countingModelListener(oneTimeEvents));
+                rosterList(traitsPanel, 0).getModel().addListDataListener(countingModelListener(traitsEvents));
+                root.cbxFaction.addActionListener(event -> factionActionEvents.incrementAndGet());
+                root.cbxShipPriority.addActionListener(event -> priorityActionEvents.incrementAndGet());
+
+                admiral.workspacePropertyReads = 0;
+                admiral.assignmentSnapshotReads = 0;
+                admiral.clearUsage();
+
+                assertAll(
+                        () -> assertEquals(Map.of(), admiral.getUsageCounts()),
+                        () -> assertEquals(0, admiral.workspacePropertyReads,
+                                "clearUsage() must short-circuit PROP_USAGE without re-projecting the workspace"),
+                        () -> assertEquals(0, activeEvents.get()),
+                        () -> assertEquals(0, maintenanceEvents.get()),
+                        () -> assertEquals(0, oneTimeEvents.get()),
+                        () -> assertEquals(0, traitsEvents.get()),
+                        () -> assertEquals(0, factionActionEvents.get()),
+                        () -> assertEquals(0, priorityActionEvents.get()),
+                        () -> assertEquals("UNTOUCHED_SENTINEL", unslottedSlot1Summary.getText()),
+                        () -> assertTrue(hasLabel(assignments.pnlAssignments[0], activeShip.getName())));
+
+                // Displayed Solution remains deployable after clearUsage() and projects once
+                // from RosterChange without a redundant second projection on PROP_USAGE.
+                admiral.workspacePropertyReads = 0;
+                admiral.assignmentSnapshotReads = 0;
+                buttonWithDescription(assignments, DescDeployShips).doClick();
+
+                assertAll(
+                        () -> assertEquals(RosterState.MAINTENANCE, admiral.getRoster().getReusableState(activeShip)),
+                        () -> assertEquals(Map.of(activeShip.getName(), 1), admiral.getUsageCounts()),
+                        () -> assertEquals(1, messageDialog.messages.size()),
+                        () -> assertEquals(1, admiral.assignmentSnapshotReads,
+                                "deploySolution() must project once for RosterChange and skip PROP_USAGE"),
+                        () -> assertEquals(0, factionActionEvents.get()),
+                        () -> assertEquals(0, priorityActionEvents.get()),
+                        () -> assertEquals("UNTOUCHED_SENTINEL", unslottedSlot1Summary.getText()));
+            });
+
+            // Off-EDT clearUsage() with non-empty usage still triggers EDT enforcement
+            // before the PROP_USAGE short-circuit returns.
+            assertFalse(SwingUtilities.isEventDispatchThread());
+            assertThrows(IllegalStateException.class, admiral::clearUsage);
+        } finally {
+            SwingUtilities.invokeAndWait(root::dispose);
+        }
+    }
+
+    /**
      * Verifies editing a single Assignment slot re-projects only that slot while
      * leaving sibling Assignment editors and all four Ship Filter lists untouched,
      * and partial active Clear re-projects only changed active slots while leaving
@@ -3012,6 +3124,8 @@ class AdmiralPanelTest {
         private int rosterListenerAdds;
         private int rosterListenerRemoves;
         private int assignmentUpdates;
+        private int workspacePropertyReads;
+        private int assignmentSnapshotReads;
 
         /**
          * Creates a listener-observable Admiral over the supplied reference data.
@@ -3063,6 +3177,52 @@ class AdmiralPanelTest {
         public void setAssignment(int index, Assignment assignment) {
             assignmentUpdates++;
             super.setAssignment(index, assignment);
+        }
+
+        /**
+         * Records one workspace name read.
+         */
+        @Override
+        public String getName() {
+            workspacePropertyReads++;
+            return super.getName();
+        }
+
+        /**
+         * Records one workspace faction read.
+         */
+        @Override
+        public PlayerFaction getFaction() {
+            workspacePropertyReads++;
+            return super.getFaction();
+        }
+
+        /**
+         * Records one workspace Ship-priority read.
+         */
+        @Override
+        public boolean getPrioritizeActive() {
+            workspacePropertyReads++;
+            return super.getPrioritizeActive();
+        }
+
+        /**
+         * Records one workspace active Assignment-count read.
+         */
+        @Override
+        public int getAssignmentCount() {
+            workspacePropertyReads++;
+            return super.getAssignmentCount();
+        }
+
+        /**
+         * Records one workspace Assignment-snapshot read.
+         */
+        @Override
+        public List<Assignment> getAssignments() {
+            workspacePropertyReads++;
+            assignmentSnapshotReads++;
+            return super.getAssignments();
         }
     }
 }

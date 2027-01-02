@@ -21,7 +21,6 @@ import com.kor.admiralty.io.GameData;
 import org.junit.jupiter.api.Test;
 
 import java.beans.PropertyChangeEvent;
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -36,13 +35,6 @@ class AdmiralAssignmentTest {
     /** Creates an Admiral backed by empty canonical GameData. */
     private static Admiral emptyAdmiral() {
         return new Admiral(GameData.builder().build());
-    }
-
-    /** Sets an Admiral's planning revision to verify overflow prevalidation. */
-    private static void setPlanningRevision(Admiral admiral, long revision) throws Exception {
-        Field field = Admiral.class.getDeclaredField("planningRevision");
-        field.setAccessible(true);
-        field.setLong(admiral, revision);
     }
 
     /** Asserts that a list exposed through the seam rejects structural mutation. */
@@ -227,7 +219,7 @@ class AdmiralAssignmentTest {
         Admiral admiral = emptyAdmiral();
         Assignment populated = new Assignment(15, 10, 5, 0, 0, 0, 0, 0, 30);
         admiral.setAssignment(0, populated);
-        setPlanningRevision(admiral, Long.MAX_VALUE);
+        AdmiralTestSupport.setPlanningRevision(admiral, Long.MAX_VALUE);
         List<Assignment> before = admiral.getAssignments();
         List<PropertyChangeEvent> events = new ArrayList<PropertyChangeEvent>();
         admiral.addPropertyChangeListener(events::add);

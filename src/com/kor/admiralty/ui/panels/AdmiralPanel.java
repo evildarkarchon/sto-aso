@@ -337,7 +337,8 @@ public final class AdmiralPanel extends JPanel {
     }
 
     /**
-     * Renders one synchronous Admiral property change on the Swing event thread.
+     * Renders one synchronous Admiral property change on the Swing event thread,
+     * short-circuiting usage-only notifications that do not affect workspace controls.
      *
      * @param e committed Admiral property change
      * @throws IllegalStateException if invoked outside the Swing event thread
@@ -348,6 +349,9 @@ public final class AdmiralPanel extends JPanel {
             return;
         }
         String property = e.getPropertyName();
+        if (Admiral.PROP_USAGE.equals(property)) {
+            return;
+        }
         if (Admiral.PROP_ASSIGNMENTS.equals(property)) {
             // Solutions retain exact Assignment facts and identities from their planning
             // revision, so an Assignment replacement or field edit invalidates them.
