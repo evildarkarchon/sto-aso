@@ -32,6 +32,7 @@ import java.io.Serial;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Consumer;
 
 import static com.kor.admiralty.ui.resources.Strings.AdmiralPanel.*;
 import static com.kor.admiralty.ui.resources.Strings.Empty;
@@ -49,10 +50,12 @@ final class AssignmentSelectionPanel extends JPanel {
     private final Action actionDeployShips = new DeployShipsAction();
     private final GameData gameData;
     private final ShipArtwork shipArtwork;
-    private final Actions actions;
     private final AdmiralWorkspaceDialogs dialogs;
-    RosterView rosterView;
+    private final AdmiralWorkspaceActions actions;
+    private final List<Consumer<Assignment>> assignmentIntents;
+    private final JToggleButton[] assignmentCountButtons = new JToggleButton[Globals.MAX_ASSIGNMENTS];
     private List<Assignment> assignments = List.of();
+    private int projectedAssignmentCount = -1;
     List<CompositeSolution> solutions = new ArrayList<CompositeSolution>();
     int solutionIndex = -1;
     private JPanel pnlAssignmentButtons;
@@ -64,24 +67,30 @@ final class AssignmentSelectionPanel extends JPanel {
     private JButton btnNext;
 
     /**
-     * Creates Assignment planning with explicit lookup, Ship artwork, root-owned
-     * intent, and modal dialog dependencies.
+     * Creates Assignment planning with explicit lookup, Ship artwork, modal dialog,
+     * and root-owned intent dependencies.
      *
      * @param gameData    reference data used by Assignment and Event lookup
      * @param shipArtwork shared artwork used by Ship cards in displayed Solutions
-     * @param actions     root-owned boundary for planning and deployment intent
      * @param dialogs     consolidated modal message boundary
+     * @param actions     root-owned boundary for planning and deployment intent
      * @throws NullPointerException if a dependency is {@code null}
      */
     AssignmentSelectionPanel(
             GameData gameData,
             ShipArtwork shipArtwork,
-            Actions actions,
-            AdmiralWorkspaceDialogs dialogs) {
+            AdmiralWorkspaceDialogs dialogs,
+            AdmiralWorkspaceActions actions) {
         this.gameData = Objects.requireNonNull(gameData, "gameData");
         this.shipArtwork = Objects.requireNonNull(shipArtwork, "shipArtwork");
-        this.actions = Objects.requireNonNull(actions, "actions");
         this.dialogs = Objects.requireNonNull(dialogs, "dialogs");
+        this.actions = Objects.requireNonNull(actions, "actions");
+        List<Consumer<Assignment>> intents = new ArrayList<Consumer<Assignment>>(Globals.MAX_ASSIGNMENTS);
+        for (int i = 0; i < Globals.MAX_ASSIGNMENTS; i++) {
+            int assignmentIndex = i;
+            intents.add(intendedAssignment -> this.actions.updateAssignment(assignmentIndex, intendedAssignment));
+        }
+        this.assignmentIntents = List.copyOf(intents);
         setLayout(new BorderLayout(0, 0));
 
         JPanel pnlTop = new JPanel();
@@ -230,6 +239,7 @@ final class AssignmentSelectionPanel extends JPanel {
             // Create toggle button
             JToggleButton toggle = new JToggleButton(new AssignmentNumberAction(i + 1));
             toggle.setSelected(i == 0);
+            assignmentCountButtons[i] = toggle;
             pnlAssignmentButtons.add(toggle);
             buttonGroup.add(toggle);
 
@@ -243,33 +253,62 @@ final class AssignmentSelectionPanel extends JPanel {
     }
 
     /**
-     * Renders the fixed Admiral's immutable Assignment and Roster state from one
-     * root-supplied workspace projection.
+     * Renders the fixed Admiral's immutable Assignment state from one root-supplied
+     * workspace projection, skipping unchanged Assignment slots so sibling editors
+     * and non-Assignment workspace edits do not trigger redundant re-projection,
+     * and synchronizing active editor visibility, enabled state, and the 1 / 2 / 3
+     * count toggle buttons only when {@code assignmentCount} changes.
      *
      * @param view complete immutable workspace projection
-     * @throws IllegalArgumentException if fewer than the supported number are supplied
-     * @throws NullPointerException     if {@code view} or an Assignment is {@code null}
-     * @throws IllegalStateException    if called outside the Swing event thread
+     * @throws NullPointerException  if {@code view} is {@code null}
+     * @throws IllegalStateException if called outside the Swing event thread
      */
     void render(AdmiralWorkspaceView view) {
         Swing.requireEventDispatchThread("project Assignment workspace state");
         Objects.requireNonNull(view, "view");
-        assignments = view.assignments();
-        rosterView = view.roster();
-        if (assignments.size() < Globals.MAX_ASSIGNMENTS) {
-            throw new IllegalArgumentException("Expected " + Globals.MAX_ASSIGNMENTS + " Assignment slots");
+        List<Assignment> previousAssignments = assignments;
+        List<Assignment> nextAssignments = view.assignments();
+        // AdmiralWorkspaceView copies via List.copyOf, preserving Admiral's exact
+        // unmodifiable list reference on unchanged Assignments for an O(1) skip.
+        if (!allEditorsBound() || nextAssignments != previousAssignments) {
+            assignments = nextAssignments;
+            for (int i = 0; i < Globals.MAX_ASSIGNMENTS; i++) {
+                Assignment nextAssignment = nextAssignments.get(i);
+                if (!pnlAssignments[i].hasAssignment()
+                        || previousAssignments.size() != Globals.MAX_ASSIGNMENTS
+                        || !nextAssignment.equals(previousAssignments.get(i))) {
+                    pnlAssignments[i].setAssignment(nextAssignment, assignmentIntents.get(i));
+                }
+            }
         }
-        for (int i = 0; i < Globals.MAX_ASSIGNMENTS; i++) {
-            int assignmentIndex = i;
-            Assignment assignment = Objects.requireNonNull(
-                    assignments.get(i),
-                    "assignments contains null");
-            pnlAssignments[i].setAssignment(
-                    assignment,
-                    intendedAssignment -> actions.updateAssignment(assignmentIndex, intendedAssignment));
-            pnlAssignments[i].setVisible(i < view.assignmentCount());
-            pnlAssignments[i].setEnabled(i < view.assignmentCount());
+        int assignmentCount = view.assignmentCount();
+        if (assignmentCount != projectedAssignmentCount) {
+            projectedAssignmentCount = assignmentCount;
+            for (int i = 0; i < Globals.MAX_ASSIGNMENTS; i++) {
+                boolean active = i < assignmentCount;
+                pnlAssignments[i].setVisible(active);
+                pnlAssignments[i].setEnabled(active);
+            }
+            JToggleButton activeToggle = assignmentCountButtons[assignmentCount - 1];
+            if (!activeToggle.isSelected()) {
+                // ButtonGroup.setSelected updates ToggleButtonModel directly without
+                // firing ActionEvent, keeping toggle synchronization silent and free
+                // of duplicate PROP_ASSIGNMENTCOUNT notifications.
+                buttonGroup.setSelected(activeToggle.getModel(), true);
+            }
         }
+    }
+
+    /**
+     * Returns whether every Assignment editor currently holds a bound Assignment.
+     */
+    private boolean allEditorsBound() {
+        for (AssignmentPanel assignmentPanel : pnlAssignments) {
+            if (!assignmentPanel.hasAssignment()) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -285,9 +324,13 @@ final class AssignmentSelectionPanel extends JPanel {
 
     /**
      * Clears every retained Solution and removes its selected cards from the
-     * Assignment presentation.
+     * Assignment presentation. No-ops when no Solutions are retained so
+     * unslotted Assignment edits do not redundantly reset sibling editors.
      */
     void clearSolutions() {
+        if (solutions.isEmpty() && solutionIndex == -1) {
+            return;
+        }
         this.solutions.clear();
         setSolutionIndex(-1);
     }
@@ -331,10 +374,11 @@ final class AssignmentSelectionPanel extends JPanel {
     }
 
     /**
-     * Clears identity-bearing Solutions, then releases every editor Assignment and
-     * callback during root disposal. The root detaches its listeners first and
-     * disables controls only after unbinding, so synchronous disable events cannot
-     * reach a former owner. Repeated disposal is safe.
+     * Clears identity-bearing Solutions, releases every editor Assignment and
+     * callback, and resets retained projection tracking during root disposal.
+     * The root detaches its listeners first and disables controls only after
+     * unbinding, so synchronous disable events cannot reach a former owner.
+     * Repeated disposal is safe.
      *
      * @throws IllegalStateException if called outside the Swing event thread
      */
@@ -343,37 +387,8 @@ final class AssignmentSelectionPanel extends JPanel {
         for (AssignmentPanel assignmentPanel : pnlAssignments) {
             assignmentPanel.setAssignment(null, null);
         }
-    }
-
-    /**
-     * Receives Assignment and Solution intent without exposing the bound Admiral.
-     */
-    interface Actions {
-
-        /**
-         * Applies one complete immutable user-intended Assignment state.
-         */
-        void updateAssignment(int assignmentIndex, Assignment intendedAssignment);
-
-        /**
-         * Selects how many Assignment slots participate in planning.
-         */
-        void setAssignmentCount(int assignmentCount);
-
-        /**
-         * Calculates ordered Solutions for the root's current projection.
-         */
-        List<CompositeSolution> solveAssignments();
-
-        /**
-         * Clears every currently participating Assignment.
-         */
-        void clearAssignments();
-
-        /**
-         * Deploys one identity-bearing Solution through the fixed Admiral.
-         */
-        DeploymentOutcome deploySolution(CompositeSolution solution);
+        assignments = List.of();
+        projectedAssignmentCount = -1;
     }
 
     private class AssignmentNumberAction extends AbstractAction {

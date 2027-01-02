@@ -8,6 +8,7 @@
  */
 package com.kor.admiralty.ui.panels;
 
+import com.kor.admiralty.Globals;
 import com.kor.admiralty.beans.*;
 import com.kor.admiralty.beans.Event;
 import com.kor.admiralty.enums.*;
@@ -17,14 +18,15 @@ import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
 import com.kor.admiralty.ui.renderers.ShipCellRenderer;
 import com.kor.admiralty.ui.resources.Images;
-import com.kor.admiralty.ui.util.TextFileFilter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.swing.*;
 import javax.swing.event.ListDataEvent;
 import javax.swing.event.ListDataListener;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.text.JTextComponent;
 import java.awt.*;
 import java.awt.event.AdjustmentEvent;
@@ -153,6 +155,52 @@ class AdmiralPanelTest {
             }
         }
         return matches;
+    }
+
+    /**
+     * Finds the ENG summary label inside an Assignment editor.
+     * On an unslotted editor, {@link AssignmentPanel#setAssignment} resets this
+     * label unconditionally, letting workspace tests verify untouched slots
+     * without production test hooks.
+     *
+     * @param editor Assignment editor subtree
+     * @return ENG summary label
+     * @throws java.util.NoSuchElementException if the label is absent
+     */
+    private static JLabel summaryEngLabel(AssignmentPanel editor) {
+        return components(editor, JLabel.class).stream()
+                .filter(label -> label.getText() != null && label.getText().startsWith("<html>ENG:"))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    /**
+     * Verifies the 1 / 2 / 3 Assignment count toggle buttons and Assignment
+     * editor visibility and enabled state match the expected active count.
+     *
+     * @param assignments   Assignment selection panel under test
+     * @param toggles       1 / 2 / 3 count toggle buttons in display order
+     * @param expectedCount expected active Assignment count
+     */
+    private static void assertActiveAssignmentSlots(
+            AssignmentSelectionPanel assignments,
+            List<JToggleButton> toggles,
+            int expectedCount) {
+        assertEquals(Globals.MAX_ASSIGNMENTS, toggles.size());
+        assertEquals(Globals.MAX_ASSIGNMENTS, assignments.pnlAssignments.length);
+        List<Executable> checks = new ArrayList<>();
+        for (int index = 0; index < Globals.MAX_ASSIGNMENTS; index++) {
+            int slot = index;
+            boolean expectedSelected = slot == expectedCount - 1;
+            boolean expectedActive = slot < expectedCount;
+            checks.add(() -> assertEquals(expectedSelected, toggles.get(slot).isSelected(),
+                    () -> "Unexpected toggle selection at slot " + slot));
+            checks.add(() -> assertEquals(expectedActive, assignments.pnlAssignments[slot].isVisible(),
+                    () -> "Unexpected editor visibility at slot " + slot));
+            checks.add(() -> assertEquals(expectedActive, assignments.pnlAssignments[slot].isEnabled(),
+                    () -> "Unexpected editor enabled state at slot " + slot));
+        }
+        assertAll(checks);
     }
 
     /**
@@ -670,17 +718,24 @@ class AdmiralPanelTest {
         OneTimeShipPanel oneTime = child(root, OneTimeShipPanel.class);
         AssignmentSelectionPanel assignments = child(root, AssignmentSelectionPanel.class);
         StarshipTraitsPanel traits = child(root, StarshipTraitsPanel.class);
+        JLabel slot0Summary = summaryEngLabel(assignments.pnlAssignments[0]);
 
-        SwingUtilities.invokeAndWait(() -> admiral.moveReusableCards(
-                List.of(activeCard),
-                RosterState.MAINTENANCE));
+        SwingUtilities.invokeAndWait(() -> {
+            slot0Summary.setText("UNTOUCHED_SENTINEL");
+            admiral.moveReusableCards(
+                    List.of(activeCard),
+                    RosterState.MAINTENANCE);
+        });
         RosterView after = committedView.get();
 
         assertAll(
                 () -> assertSame(after, primary.rosterView),
                 () -> assertSame(after, oneTime.rosterView),
-                () -> assertSame(after, assignments.rosterView),
                 () -> assertSame(after, traits.rosterView),
+                () -> assertThrows(
+                        NoSuchFieldException.class,
+                        () -> AssignmentSelectionPanel.class.getDeclaredField("rosterView")),
+                () -> assertEquals("UNTOUCHED_SENTINEL", slot0Summary.getText()),
                 () -> assertEquals(0, rosterList(primary, 0).getModel().getSize()),
                 () -> assertSame(
                         after.getMaintenanceCards().getFirst(),
@@ -1475,6 +1530,10 @@ class AdmiralPanelTest {
         admiral.addReusableShips(List.of(exportedMaintenance), RosterState.MAINTENANCE);
         admiral.adjustOneTimeShipQuantity(oneTimeOnly, 1);
         Path defaultRosterFile = tempDir.resolve(admiral.getName() + ".txt");
+        Path rosterSubdirectory = Files.createDirectory(tempDir.resolve("nested-rosters"));
+        File uppercaseTextFile = tempDir.resolve("EXPORTED.TXT").toFile();
+        File xmlFile = tempDir.resolve("admirals.xml").toFile();
+        File extensionlessFile = tempDir.resolve("roster").toFile();
         Path exportedFile = tempDir.resolve("exported.txt");
         Path noImportFile = tempDir.resolve("unknown.txt");
         Path missingFile = tempDir.resolve("missing.txt");
@@ -1526,6 +1585,14 @@ class AdmiralPanelTest {
                 () -> assertEquals(5, fileDialog.choosers.size()),
                 () -> assertEquals(
                         List.of(
+                                TitleExportShips,
+                                TitleExportShips,
+                                TitleImportShips,
+                                TitleImportShips,
+                                TitleImportShips),
+                        fileDialog.choosers.stream().map(JFileChooser::getDialogTitle).toList()),
+                () -> assertEquals(
+                        List.of(
                                 JFileChooser.SAVE_DIALOG,
                                 JFileChooser.SAVE_DIALOG,
                                 JFileChooser.OPEN_DIALOG,
@@ -1536,8 +1603,22 @@ class AdmiralPanelTest {
                         .allMatch(chooser -> tempDir.toFile().equals(chooser.getCurrentDirectory()))),
                 () -> assertTrue(fileDialog.choosers.stream()
                         .allMatch(chooser -> defaultRosterFile.toFile().equals(chooser.getSelectedFile()))),
-                () -> assertTrue(fileDialog.choosers.stream()
-                        .allMatch(chooser -> chooser.getFileFilter() == TextFileFilter.SINGLETON)),
+                () -> assertAll(fileDialog.choosers.stream().map(chooser -> () -> {
+                    FileNameExtensionFilter filter = assertInstanceOf(
+                            FileNameExtensionFilter.class,
+                            chooser.getFileFilter());
+                    assertAll(
+                            () -> assertEquals("Text files", filter.getDescription()),
+                            () -> assertArrayEquals(new String[]{"txt"}, filter.getExtensions()),
+                            () -> assertTrue(chooser.isAcceptAllFileFilterUsed()),
+                            () -> assertTrue(List.of(chooser.getChoosableFileFilters())
+                                    .contains(chooser.getAcceptAllFileFilter())),
+                            () -> assertTrue(filter.accept(rosterSubdirectory.toFile())),
+                            () -> assertTrue(filter.accept(defaultRosterFile.toFile())),
+                            () -> assertTrue(filter.accept(uppercaseTextFile)),
+                            () -> assertFalse(filter.accept(xmlFile)),
+                            () -> assertFalse(filter.accept(extensionlessFile)));
+                })),
                 () -> assertEquals(
                         List.of(
                                 LabelExportShips,
@@ -1980,6 +2061,774 @@ class AdmiralPanelTest {
     @Test
     void swingWorkspaceDialogsRequireShipArtwork() {
         assertThrows(NullPointerException.class, () -> AdmiralWorkspaceDialogs.swing(null));
+    }
+
+    /**
+     * Verifies initial empty-Roster projection formats all zero-count HTML headers
+     * and subsequent Roster mutations re-project only the affected Ship Filter
+     * slices while preserving exact post-commit card identities.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void rosterEditsReprojectOnlyAffectedShipFilterSlicesAndFormatInitialEmptyLabels() throws Exception {
+        Ship activeTraitShip = new Ship(
+                ShipFaction.Federation,
+                Tier.Tier6,
+                Rarity.Epic,
+                Role.Tac,
+                "Slice Active Trait Ship",
+                10,
+                20,
+                30,
+                SpecialAbility.none(),
+                StarshipTrait.named("Slice Active Trait"));
+        Ship extraActiveShip = ship("Slice Extra Active Ship");
+        Ship maintenanceShip = ship("Slice Maintenance Ship");
+        Ship oneTimeShip = ship("Slice One-Time Ship");
+        GameData gameData = GameData.builder()
+                .ships(List.of(activeTraitShip, extraActiveShip, maintenanceShip, oneTimeShip))
+                .build();
+        Admiral admiral = new Admiral(gameData);
+        AdmiralPanel root = createRootOnEventThread(
+                admiral,
+                gameData,
+                testArtwork(gameData),
+                new RecordingAssignmentMessageDialog());
+        ShipRosterPanel rosterPanel = child(root, ShipRosterPanel.class);
+        OneTimeShipPanel oneTimePanel = child(root, OneTimeShipPanel.class);
+        StarshipTraitsPanel traitsPanel = child(root, StarshipTraitsPanel.class);
+
+        AtomicInteger activeEvents = new AtomicInteger();
+        AtomicInteger maintenanceEvents = new AtomicInteger();
+        AtomicInteger oneTimeEvents = new AtomicInteger();
+        AtomicInteger traitsEvents = new AtomicInteger();
+
+        SwingUtilities.invokeAndWait(() -> {
+            assertAll(
+                    () -> assertTrue(hasLabel(rosterPanel, String.format(HtmlActiveShips, 0))),
+                    () -> assertTrue(hasLabel(rosterPanel, String.format(HtmlMaintenanceShips, 0))),
+                    () -> assertTrue(hasLabel(oneTimePanel, String.format(HtmlOneTimeShips, 0))));
+
+            rosterList(rosterPanel, 0).getModel().addListDataListener(countingModelListener(activeEvents));
+            rosterList(rosterPanel, 1).getModel().addListDataListener(countingModelListener(maintenanceEvents));
+            rosterList(oneTimePanel, 0).getModel().addListDataListener(countingModelListener(oneTimeEvents));
+            rosterList(traitsPanel, 0).getModel().addListDataListener(countingModelListener(traitsEvents));
+
+            // One-Time Ship edits update only OneTimeShipPanel.
+            admiral.adjustOneTimeShipQuantity(oneTimeShip, 2);
+            RosterView afterOneTimeAdd = admiral.getRoster();
+            assertAll(
+                    () -> assertEquals(0, activeEvents.get()),
+                    () -> assertEquals(0, maintenanceEvents.get()),
+                    () -> assertEquals(1, oneTimeEvents.get()),
+                    () -> assertEquals(0, traitsEvents.get()),
+                    () -> assertTrue(hasLabel(oneTimePanel, String.format(HtmlOneTimeShips, 2))),
+                    () -> assertSame(afterOneTimeAdd, rosterPanel.rosterView),
+                    () -> assertSame(afterOneTimeAdd, oneTimePanel.rosterView),
+                    () -> assertSame(afterOneTimeAdd, traitsPanel.rosterView));
+
+            admiral.adjustOneTimeShipQuantity(oneTimeShip, -1);
+            assertAll(
+                    () -> assertEquals(0, activeEvents.get()),
+                    () -> assertEquals(0, maintenanceEvents.get()),
+                    () -> assertEquals(2, oneTimeEvents.get()),
+                    () -> assertEquals(0, traitsEvents.get()),
+                    () -> assertTrue(hasLabel(oneTimePanel, String.format(HtmlOneTimeShips, 1))));
+
+            // Active-only additions and removals update only Active and Starship Traits.
+            admiral.addReusableShips(List.of(activeTraitShip), RosterState.ACTIVE);
+            assertAll(
+                    () -> assertEquals(1, activeEvents.get()),
+                    () -> assertEquals(0, maintenanceEvents.get()),
+                    () -> assertEquals(2, oneTimeEvents.get()),
+                    () -> assertEquals(1, traitsEvents.get()),
+                    () -> assertTrue(hasLabel(rosterPanel, String.format(HtmlActiveShips, 1))),
+                    () -> assertTrue(hasLabel(rosterPanel, String.format(HtmlMaintenanceShips, 0))));
+
+            admiral.addReusableShips(List.of(extraActiveShip), RosterState.ACTIVE);
+            RosterCard extraCard = admiral.getRoster().getActiveCards().stream()
+                    .filter(card -> card.getShip() == extraActiveShip)
+                    .findFirst()
+                    .orElseThrow();
+            admiral.removeReusableCards(List.of(extraCard));
+            assertAll(
+                    () -> assertEquals(3, activeEvents.get()),
+                    () -> assertEquals(0, maintenanceEvents.get()),
+                    () -> assertEquals(2, oneTimeEvents.get()),
+                    () -> assertEquals(3, traitsEvents.get()),
+                    () -> assertTrue(hasLabel(rosterPanel, String.format(HtmlActiveShips, 1))));
+
+            // Maintenance-only add updates only Maintenance and Starship Traits.
+            admiral.addReusableShips(List.of(maintenanceShip), RosterState.MAINTENANCE);
+            assertAll(
+                    () -> assertEquals(3, activeEvents.get()),
+                    () -> assertEquals(1, maintenanceEvents.get()),
+                    () -> assertEquals(2, oneTimeEvents.get()),
+                    () -> assertEquals(4, traitsEvents.get()),
+                    () -> assertTrue(hasLabel(rosterPanel, String.format(HtmlMaintenanceShips, 1))));
+
+            // Active-to-Maintenance move updates Active, Maintenance, and Starship Traits with
+            // exact new card identities while leaving One-Time Ships untouched.
+            RosterCard activeTraitCard = admiral.getRoster().getActiveCards().getFirst();
+            admiral.moveReusableCards(List.of(activeTraitCard), RosterState.MAINTENANCE);
+            RosterView afterMove = admiral.getRoster();
+            RosterCard movedTraitCard = afterMove.getMaintenanceCards().stream()
+                    .filter(card -> card.getShip() == activeTraitShip)
+                    .findFirst()
+                    .orElseThrow();
+            assertAll(
+                    () -> assertEquals(4, activeEvents.get()),
+                    () -> assertEquals(2, maintenanceEvents.get()),
+                    () -> assertEquals(2, oneTimeEvents.get()),
+                    () -> assertEquals(5, traitsEvents.get()),
+                    () -> assertTrue(hasLabel(rosterPanel, String.format(HtmlActiveShips, 0))),
+                    () -> assertTrue(hasLabel(rosterPanel, String.format(HtmlMaintenanceShips, 2))),
+                    () -> assertEquals(0, rosterList(rosterPanel, 0).getModel().getSize()),
+                    () -> assertNotSame(activeTraitCard, movedTraitCard),
+                    () -> assertSame(movedTraitCard, rosterList(rosterPanel, 1).getModel().getElementAt(0)),
+                    () -> assertSame(movedTraitCard, rosterList(traitsPanel, 0).getModel().getElementAt(0)));
+        });
+    }
+
+    /**
+     * Verifies editing Admiral name, faction, or Ship priority emits zero
+     * {@code ListDataEvent}s across all four Ship Filter lists, emits zero
+     * spurious header combo {@code ActionEvent}s, keeps displayed Solutions
+     * intact, and still feeds updated name and faction values to Export/Import
+     * and Add Ship dialogs.
+     *
+     * @throws Exception if file setup or Swing event-thread dispatch fails
+     */
+    @Test
+    void headerEditsSkipUnchangedControlsAndRosterListsWhileUpdatingDialogMetadata() throws Exception {
+        Ship activeShip = new Ship(
+                ShipFaction.Federation,
+                Tier.Tier6,
+                Rarity.Epic,
+                Role.Tac,
+                "Header Active Trait Ship",
+                10,
+                20,
+                30,
+                SpecialAbility.none(),
+                StarshipTrait.named("Header Active Trait"));
+        Ship maintenanceShip = ship("Header Maintenance Ship");
+        Ship oneTimeShip = ship("Header One-Time Ship");
+        GameData gameData = GameData.builder()
+                .ships(List.of(activeShip, maintenanceShip, oneTimeShip))
+                .build();
+        Admiral admiral = new Admiral(gameData);
+        admiral.setName("Original Admiral");
+        admiral.addReusableShips(List.of(activeShip), RosterState.ACTIVE);
+        admiral.addReusableShips(List.of(maintenanceShip), RosterState.MAINTENANCE);
+        admiral.adjustOneTimeShipQuantity(oneTimeShip, 1);
+        admiral.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
+
+        List<JFileChooser> recordedChoosers = new ArrayList<JFileChooser>();
+        List<PlayerFaction> reusableDialogFactions = new ArrayList<PlayerFaction>();
+        List<PlayerFaction> oneTimeDialogFactions = new ArrayList<PlayerFaction>();
+        AdmiralWorkspaceDialogs dialogs = new FailFastWorkspaceDialogs() {
+            @Override
+            public File chooseFile(Window owner, JFileChooser chooser, String approveLabel) {
+                recordedChoosers.add(chooser);
+                return null;
+            }
+
+            @Override
+            public List<Ship> chooseReusableShips(
+                    Window owner,
+                    PlayerFaction faction,
+                    Collection<Ship> candidates) {
+                reusableDialogFactions.add(faction);
+                return List.of();
+            }
+
+            @Override
+            public List<Ship> chooseOneTimeShips(
+                    Window owner,
+                    PlayerFaction faction,
+                    Collection<Ship> candidates) {
+                oneTimeDialogFactions.add(faction);
+                return List.of();
+            }
+        };
+
+        AdmiralPanel root = createRootOnEventThread(
+                admiral,
+                gameData,
+                testArtwork(gameData),
+                dialogs);
+        ShipRosterPanel rosterPanel = child(root, ShipRosterPanel.class);
+        OneTimeShipPanel oneTimePanel = child(root, OneTimeShipPanel.class);
+        StarshipTraitsPanel traitsPanel = child(root, StarshipTraitsPanel.class);
+        AssignmentSelectionPanel assignments = child(root, AssignmentSelectionPanel.class);
+
+        AtomicInteger activeEvents = new AtomicInteger();
+        AtomicInteger maintenanceEvents = new AtomicInteger();
+        AtomicInteger oneTimeEvents = new AtomicInteger();
+        AtomicInteger traitsEvents = new AtomicInteger();
+        AtomicInteger factionActionEvents = new AtomicInteger();
+        AtomicInteger priorityActionEvents = new AtomicInteger();
+
+        Path renamedRosterFile = tempDir.resolve("Renamed Admiral.txt");
+        Files.writeString(renamedRosterFile, activeShip.getName() + "\n");
+        JLabel unslottedSlot1Summary = summaryEngLabel(assignments.pnlAssignments[1]);
+
+        SwingUtilities.invokeAndWait(() -> {
+            buttonWithDescription(assignments, DescPlanAssignments).doClick();
+            assertFalse(assignments.solutions.isEmpty());
+            assertTrue(hasLabel(assignments.pnlAssignments[0], activeShip.getName()));
+            unslottedSlot1Summary.setText("UNTOUCHED_SENTINEL");
+
+            rosterList(rosterPanel, 0).getModel().addListDataListener(countingModelListener(activeEvents));
+            rosterList(rosterPanel, 1).getModel().addListDataListener(countingModelListener(maintenanceEvents));
+            rosterList(oneTimePanel, 0).getModel().addListDataListener(countingModelListener(oneTimeEvents));
+            rosterList(traitsPanel, 0).getModel().addListDataListener(countingModelListener(traitsEvents));
+            root.cbxFaction.addActionListener(event -> factionActionEvents.incrementAndGet());
+            root.cbxShipPriority.addActionListener(event -> priorityActionEvents.incrementAndGet());
+
+            root.txtName.setText("Renamed Admiral");
+            assertAll(
+                    () -> assertEquals(0, activeEvents.get()),
+                    () -> assertEquals(0, maintenanceEvents.get()),
+                    () -> assertEquals(0, oneTimeEvents.get()),
+                    () -> assertEquals(0, traitsEvents.get()),
+                    () -> assertEquals(0, factionActionEvents.get()),
+                    () -> assertEquals(0, priorityActionEvents.get()),
+                    () -> assertEquals("UNTOUCHED_SENTINEL", unslottedSlot1Summary.getText()),
+                    () -> assertTrue(hasLabel(assignments.pnlAssignments[0], activeShip.getName())));
+
+            buttonWithDescription(rosterPanel, DescExportShips).doClick();
+            buttonWithDescription(rosterPanel, DescImportShips).doClick();
+            assertAll(
+                    () -> assertEquals(2, recordedChoosers.size()),
+                    () -> assertEquals(renamedRosterFile.toFile(), recordedChoosers.get(0).getSelectedFile()),
+                    () -> assertEquals(renamedRosterFile.toFile(), recordedChoosers.get(1).getSelectedFile()));
+
+            root.cbxFaction.setSelectedItem(PlayerFaction.Klingon);
+            assertAll(
+                    () -> assertEquals(PlayerFaction.Klingon, admiral.getFaction()),
+                    () -> assertEquals(0, activeEvents.get()),
+                    () -> assertEquals(0, maintenanceEvents.get()),
+                    () -> assertEquals(0, oneTimeEvents.get()),
+                    () -> assertEquals(0, traitsEvents.get()),
+                    () -> assertEquals(1, factionActionEvents.get()),
+                    () -> assertEquals(0, priorityActionEvents.get()),
+                    () -> assertEquals("UNTOUCHED_SENTINEL", unslottedSlot1Summary.getText()),
+                    () -> assertTrue(hasLabel(assignments.pnlAssignments[0], activeShip.getName())));
+
+            buttonWithDescription(rosterPanel, DescAddActiveShips).doClick();
+            buttonWithDescription(oneTimePanel, DescAddOneTimeShips).doClick();
+            assertAll(
+                    () -> assertEquals(List.of(PlayerFaction.Klingon), reusableDialogFactions),
+                    () -> assertEquals(List.of(PlayerFaction.Klingon), oneTimeDialogFactions));
+
+            root.cbxShipPriority.setSelectedItem(ShipPriority.OneTime);
+            assertAll(
+                    () -> assertFalse(admiral.getPrioritizeActive()),
+                    () -> assertEquals(0, activeEvents.get()),
+                    () -> assertEquals(0, maintenanceEvents.get()),
+                    () -> assertEquals(0, oneTimeEvents.get()),
+                    () -> assertEquals(0, traitsEvents.get()),
+                    () -> assertEquals(1, factionActionEvents.get()),
+                    () -> assertEquals(1, priorityActionEvents.get()),
+                    () -> assertEquals("UNTOUCHED_SENTINEL", unslottedSlot1Summary.getText()),
+                    () -> assertTrue(hasLabel(assignments.pnlAssignments[0], activeShip.getName())));
+
+            admiral.setName("Programmatic Name");
+            admiral.setFaction(PlayerFaction.RomulanKDF);
+            admiral.setPrioritizeActive(true);
+            assertAll(
+                    () -> assertEquals("Programmatic Name", root.txtName.getText()),
+                    () -> assertEquals(PlayerFaction.RomulanKDF, root.cbxFaction.getSelectedItem()),
+                    () -> assertEquals(ShipPriority.Active, root.cbxShipPriority.getSelectedItem()),
+                    () -> assertEquals(0, activeEvents.get()),
+                    () -> assertEquals(0, maintenanceEvents.get()),
+                    () -> assertEquals(0, oneTimeEvents.get()),
+                    () -> assertEquals(0, traitsEvents.get()),
+                    () -> assertEquals(2, factionActionEvents.get()),
+                    () -> assertEquals(2, priorityActionEvents.get()),
+                    () -> assertEquals("UNTOUCHED_SENTINEL", unslottedSlot1Summary.getText()),
+                    () -> assertTrue(hasLabel(assignments.pnlAssignments[0], activeShip.getName())));
+        });
+    }
+
+    /**
+     * Verifies editing a single Assignment slot re-projects only that slot while
+     * leaving sibling Assignment editors and all four Ship Filter lists untouched,
+     * and partial active Clear re-projects only changed active slots while leaving
+     * already-empty active slots and inactive slots untouched.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void assignmentSlotEditsAndPartialActiveClearReprojectOnlyChangedSlots() throws Exception {
+        Ship activeShip = new Ship(
+                ShipFaction.Federation,
+                Tier.Tier6,
+                Rarity.Epic,
+                Role.Tac,
+                "Assignment Slice Trait Ship",
+                10,
+                20,
+                30,
+                SpecialAbility.none(),
+                StarshipTrait.named("Assignment Slice Trait"));
+        Ship oneTimeShip = ship("Assignment Slice One-Time Ship");
+        AssignmentTemplate firstTemplate = new AssignmentTemplate(
+                "Slot Zero Recon", Rarity.Rare, 45, 40, 65, 2, 30);
+        AssignmentTemplate inactiveTemplate = new AssignmentTemplate(
+                "Slot Two Patrol", Rarity.VeryRare, 71, 72, 73, 1, 15);
+        Event firstEvent = new Event("Slot Zero Ion Storm", -10, 15, -5, 10, EventReward.DilithiumS);
+        Event inactiveEvent = new Event("Slot Two Ambush", 0, 75, 0, 100, EventReward.EcL);
+        GameData gameData = GameData.builder()
+                .ships(List.of(activeShip, oneTimeShip))
+                .assignmentTemplates(List.of(firstTemplate, inactiveTemplate))
+                .events(List.of(firstEvent, inactiveEvent))
+                .build();
+        Admiral admiral = new Admiral(gameData);
+        admiral.addReusableShips(List.of(activeShip), RosterState.ACTIVE);
+        admiral.adjustOneTimeShipQuantity(oneTimeShip, 1);
+        admiral.setAssignmentCount(3);
+        AdmiralPanel root = createRootOnEventThread(
+                admiral,
+                gameData,
+                testArtwork(gameData),
+                new RecordingAssignmentMessageDialog());
+        ShipRosterPanel rosterPanel = child(root, ShipRosterPanel.class);
+        OneTimeShipPanel oneTimePanel = child(root, OneTimeShipPanel.class);
+        StarshipTraitsPanel traitsPanel = child(root, StarshipTraitsPanel.class);
+        AssignmentSelectionPanel assignments = child(root, AssignmentSelectionPanel.class);
+
+        AtomicInteger rosterEvents = new AtomicInteger();
+        ListDataListener rosterMonitor = countingModelListener(rosterEvents);
+        JLabel slot0Summary = summaryEngLabel(assignments.pnlAssignments[0]);
+        JLabel slot1Summary = summaryEngLabel(assignments.pnlAssignments[1]);
+        JLabel slot2Summary = summaryEngLabel(assignments.pnlAssignments[2]);
+
+        SwingUtilities.invokeAndWait(() -> {
+            selectComboLabel(assignments.pnlAssignments[2], inactiveTemplate.name());
+            selectComboLabel(assignments.pnlAssignments[2], inactiveEvent.name());
+            formattedFieldAt(assignments.pnlAssignments[1], 1, 3).setValue(33);
+
+            rosterList(rosterPanel, 0).getModel().addListDataListener(rosterMonitor);
+            rosterList(rosterPanel, 1).getModel().addListDataListener(rosterMonitor);
+            rosterList(oneTimePanel, 0).getModel().addListDataListener(rosterMonitor);
+            rosterList(traitsPanel, 0).getModel().addListDataListener(rosterMonitor);
+
+            // Template selection on slot 0 re-projects slot 0 only.
+            slot0Summary.setText("UNTOUCHED_0");
+            slot1Summary.setText("UNTOUCHED_1");
+            slot2Summary.setText("UNTOUCHED_2");
+            selectComboLabel(assignments.pnlAssignments[0], firstTemplate.name());
+            assertAll(
+                    () -> assertTrue(slot0Summary.getText().startsWith("<html>ENG:")),
+                    () -> assertEquals("UNTOUCHED_1", slot1Summary.getText()),
+                    () -> assertEquals("UNTOUCHED_2", slot2Summary.getText()),
+                    () -> assertEquals(0, rosterEvents.get()));
+
+            // Event selection on slot 0 re-projects slot 0 only.
+            slot0Summary.setText("UNTOUCHED_0");
+            selectComboLabel(assignments.pnlAssignments[0], firstEvent.name());
+            assertAll(
+                    () -> assertTrue(slot0Summary.getText().startsWith("<html>ENG:")),
+                    () -> assertEquals("UNTOUCHED_1", slot1Summary.getText()),
+                    () -> assertEquals("UNTOUCHED_2", slot2Summary.getText()),
+                    () -> assertEquals(0, rosterEvents.get()));
+
+            // Manual stat entry on slot 0 re-projects slot 0 only.
+            slot0Summary.setText("UNTOUCHED_0");
+            formattedFieldAt(assignments.pnlAssignments[0], 1, 3).setValue(88);
+            assertAll(
+                    () -> assertTrue(slot0Summary.getText().startsWith("<html>ENG:")),
+                    () -> assertEquals("UNTOUCHED_1", slot1Summary.getText()),
+                    () -> assertEquals("UNTOUCHED_2", slot2Summary.getText()),
+                    () -> assertEquals(0, rosterEvents.get()));
+
+            // Critical-chance slider edit on slot 0 re-projects slot 0 only.
+            slot0Summary.setText("UNTOUCHED_0");
+            child(assignments.pnlAssignments[0], JSlider.class).setValue(40);
+            assertAll(
+                    () -> assertTrue(slot0Summary.getText().startsWith("<html>ENG:")),
+                    () -> assertEquals("UNTOUCHED_1", slot1Summary.getText()),
+                    () -> assertEquals("UNTOUCHED_2", slot2Summary.getText()),
+                    () -> assertEquals(0, rosterEvents.get()));
+
+            // Partial active Clear: slot 0 non-empty, slot 1 already empty, slot 2 inactive non-empty.
+            admiral.setAssignment(1, Assignment.empty());
+            admiral.setAssignmentCount(2);
+            rosterEvents.set(0);
+            slot0Summary.setText("UNTOUCHED_0");
+            slot1Summary.setText("UNTOUCHED_1");
+            slot2Summary.setText("UNTOUCHED_2");
+
+            buttonWithDescription(assignments, DescClearAssignments).doClick();
+            List<JComboBox> slot2Combos = components(assignments.pnlAssignments[2], JComboBox.class);
+            assertAll(
+                    () -> assertEquals(Assignment.empty(), admiral.getAssignment(0)),
+                    () -> assertEquals(Assignment.empty(), admiral.getAssignment(1)),
+                    () -> assertEquals(71, admiral.getAssignment(2).requiredEng()),
+                    () -> assertTrue(slot0Summary.getText().startsWith("<html>ENG:")),
+                    () -> assertEquals("UNTOUCHED_1", slot1Summary.getText()),
+                    () -> assertEquals("UNTOUCHED_2", slot2Summary.getText()),
+                    () -> assertEquals(inactiveTemplate.name(), slot2Combos.get(0).getSelectedItem().toString()),
+                    () -> assertEquals(inactiveEvent.name(), slot2Combos.get(1).getSelectedItem().toString()),
+                    () -> assertEquals(0, rosterEvents.get()));
+
+            root.dispose();
+            for (AssignmentPanel editor : assignments.pnlAssignments) {
+                assertFalse(editor.hasAssignment());
+            }
+        });
+    }
+
+    /**
+     * Verifies the 1 / 2 / 3 Assignment count toggle buttons synchronize with
+     * {@code assignmentCount} at startup (for counts 2 and 3) and on programmatic
+     * {@code setAssignmentCount(...)} updates without emitting duplicate
+     * {@code PROP_ASSIGNMENTCOUNT} events, toggle {@code ActionEvent}s, Ship Filter
+     * list events, or redundant Assignment editor re-projections.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void assignmentCountToggleButtonsSynchronizeOnStartupAndProgrammaticChangesWithoutDuplicateEvents()
+            throws Exception {
+        Ship activeShip = new Ship(
+                ShipFaction.Federation,
+                Tier.Tier6,
+                Rarity.Epic,
+                Role.Tac,
+                "Toggle Sync Trait Ship",
+                10,
+                20,
+                30,
+                SpecialAbility.none(),
+                StarshipTrait.named("Toggle Sync Trait"));
+        Ship oneTimeShip = ship("Toggle Sync One-Time Ship");
+        GameData gameData = GameData.builder()
+                .ships(List.of(activeShip, oneTimeShip))
+                .build();
+
+        // Startup synchronization when Admiral begins with 2 active Assignments.
+        Admiral twoSlotAdmiral = new Admiral(gameData);
+        twoSlotAdmiral.setAssignmentCount(2);
+        AdmiralPanel twoSlotRoot = createRootOnEventThread(
+                twoSlotAdmiral,
+                gameData,
+                testArtwork(gameData),
+                new RecordingAssignmentMessageDialog());
+        AssignmentSelectionPanel twoSlotAssignments = child(twoSlotRoot, AssignmentSelectionPanel.class);
+        SwingUtilities.invokeAndWait(() -> {
+            List<JToggleButton> toggles = components(twoSlotAssignments, JToggleButton.class);
+            assertActiveAssignmentSlots(twoSlotAssignments, toggles, 2);
+            twoSlotRoot.dispose();
+        });
+
+        // Startup synchronization when Admiral begins with 3 active Assignments, followed by
+        // programmatic and user-clicked count transitions.
+        Admiral threeSlotAdmiral = new Admiral(gameData);
+        threeSlotAdmiral.addReusableShips(List.of(activeShip), RosterState.ACTIVE);
+        threeSlotAdmiral.adjustOneTimeShipQuantity(oneTimeShip, 1);
+        threeSlotAdmiral.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
+        threeSlotAdmiral.setAssignmentCount(3);
+        AdmiralPanel root = createRootOnEventThread(
+                threeSlotAdmiral,
+                gameData,
+                testArtwork(gameData),
+                new RecordingAssignmentMessageDialog());
+        ShipRosterPanel rosterPanel = child(root, ShipRosterPanel.class);
+        OneTimeShipPanel oneTimePanel = child(root, OneTimeShipPanel.class);
+        StarshipTraitsPanel traitsPanel = child(root, StarshipTraitsPanel.class);
+        AssignmentSelectionPanel assignments = child(root, AssignmentSelectionPanel.class);
+
+        AtomicInteger countEvents = new AtomicInteger();
+        AtomicInteger toggleActionEvents = new AtomicInteger();
+        AtomicInteger rosterEvents = new AtomicInteger();
+        ListDataListener rosterMonitor = countingModelListener(rosterEvents);
+        JLabel slot1Summary = summaryEngLabel(assignments.pnlAssignments[1]);
+        JLabel slot2Summary = summaryEngLabel(assignments.pnlAssignments[2]);
+
+        SwingUtilities.invokeAndWait(() -> {
+            List<JToggleButton> toggles = components(assignments, JToggleButton.class);
+            assertActiveAssignmentSlots(assignments, toggles, 3);
+
+            // Plan with 1 active Assignment so slot 0 displays a retained Solution while slots 1 and 2 stay unslotted.
+            threeSlotAdmiral.setAssignmentCount(1);
+            buttonWithDescription(assignments, DescPlanAssignments).doClick();
+            assertFalse(assignments.solutions.isEmpty());
+            assertTrue(hasLabel(assignments.pnlAssignments[0], activeShip.getName()));
+
+            threeSlotAdmiral.addPropertyChangeListener(event -> {
+                if (Admiral.PROP_ASSIGNMENTCOUNT.equals(event.getPropertyName())) {
+                    countEvents.incrementAndGet();
+                }
+            });
+            for (JToggleButton toggle : toggles) {
+                toggle.addActionListener(event -> toggleActionEvents.incrementAndGet());
+            }
+            rosterList(rosterPanel, 0).getModel().addListDataListener(rosterMonitor);
+            rosterList(rosterPanel, 1).getModel().addListDataListener(rosterMonitor);
+            rosterList(oneTimePanel, 0).getModel().addListDataListener(rosterMonitor);
+            rosterList(traitsPanel, 0).getModel().addListDataListener(rosterMonitor);
+            slot1Summary.setText("UNTOUCHED_1");
+            slot2Summary.setText("UNTOUCHED_2");
+
+            threeSlotAdmiral.setAssignmentCount(3);
+            assertAll(
+                    () -> assertEquals(1, countEvents.get()),
+                    () -> assertEquals(0, toggleActionEvents.get()),
+                    () -> assertEquals(0, rosterEvents.get()),
+                    () -> assertActiveAssignmentSlots(assignments, toggles, 3),
+                    () -> assertTrue(hasLabel(assignments.pnlAssignments[0], activeShip.getName())),
+                    () -> assertEquals("UNTOUCHED_1", slot1Summary.getText()),
+                    () -> assertEquals("UNTOUCHED_2", slot2Summary.getText()));
+
+            threeSlotAdmiral.setAssignmentCount(2);
+            assertAll(
+                    () -> assertEquals(2, countEvents.get()),
+                    () -> assertEquals(0, toggleActionEvents.get()),
+                    () -> assertEquals(0, rosterEvents.get()),
+                    () -> assertActiveAssignmentSlots(assignments, toggles, 2),
+                    () -> assertTrue(hasLabel(assignments.pnlAssignments[0], activeShip.getName())),
+                    () -> assertEquals("UNTOUCHED_1", slot1Summary.getText()),
+                    () -> assertEquals("UNTOUCHED_2", slot2Summary.getText()));
+
+            toggles.get(0).doClick();
+            assertAll(
+                    () -> assertEquals(1, threeSlotAdmiral.getAssignmentCount()),
+                    () -> assertEquals(3, countEvents.get()),
+                    () -> assertEquals(1, toggleActionEvents.get()),
+                    () -> assertEquals(0, rosterEvents.get()),
+                    () -> assertActiveAssignmentSlots(assignments, toggles, 1),
+                    () -> assertTrue(hasLabel(assignments.pnlAssignments[0], activeShip.getName())),
+                    () -> assertEquals("UNTOUCHED_1", slot1Summary.getText()),
+                    () -> assertEquals("UNTOUCHED_2", slot2Summary.getText()));
+            root.dispose();
+        });
+    }
+
+    /**
+     * Verifies {@link AdmiralWorkspaceView} validates non-null inputs, fixed
+     * Assignment slot length, and active Assignment count bounds at construction,
+     * while defensively copying mutable Assignment lists.
+     */
+    @Test
+    void workspaceViewRejectsNullInputsInvalidAssignmentCountAndWrongSlotLength() {
+        GameData gameData = GameData.builder().build();
+        RosterView roster = new Admiral(gameData).getRoster();
+        Assignment empty = Assignment.empty();
+        List<Assignment> validSlots = new ArrayList<Assignment>(List.of(empty, empty, empty));
+        List<Assignment> slotsWithNull = new ArrayList<Assignment>();
+        slotsWithNull.add(empty);
+        slotsWithNull.add(null);
+        slotsWithNull.add(empty);
+
+        assertAll(
+                () -> assertThrows(NullPointerException.class, () -> new AdmiralWorkspaceView(
+                        null, PlayerFaction.Federation, true, 1, validSlots, roster)),
+                () -> assertThrows(NullPointerException.class, () -> new AdmiralWorkspaceView(
+                        "Admiral", null, true, 1, validSlots, roster)),
+                () -> assertThrows(NullPointerException.class, () -> new AdmiralWorkspaceView(
+                        "Admiral", PlayerFaction.Federation, true, 1, null, roster)),
+                () -> assertThrows(NullPointerException.class, () -> new AdmiralWorkspaceView(
+                        "Admiral", PlayerFaction.Federation, true, 1, slotsWithNull, roster)),
+                () -> assertThrows(NullPointerException.class, () -> new AdmiralWorkspaceView(
+                        "Admiral", PlayerFaction.Federation, true, 1, validSlots, null)),
+                () -> assertThrows(IllegalArgumentException.class, () -> new AdmiralWorkspaceView(
+                        "Admiral", PlayerFaction.Federation, true, 0, validSlots, roster)),
+                () -> assertThrows(IllegalArgumentException.class, () -> new AdmiralWorkspaceView(
+                        "Admiral", PlayerFaction.Federation, true, -1, validSlots, roster)),
+                () -> assertThrows(IllegalArgumentException.class, () -> new AdmiralWorkspaceView(
+                        "Admiral", PlayerFaction.Federation, true, Globals.MAX_ASSIGNMENTS + 1, validSlots, roster)),
+                () -> assertThrows(IllegalArgumentException.class, () -> new AdmiralWorkspaceView(
+                        "Admiral", PlayerFaction.Federation, true, 1, List.of(), roster)),
+                () -> assertThrows(IllegalArgumentException.class, () -> new AdmiralWorkspaceView(
+                        "Admiral", PlayerFaction.Federation, true, 1, List.of(empty, empty), roster)),
+                () -> assertThrows(IllegalArgumentException.class, () -> new AdmiralWorkspaceView(
+                        "Admiral", PlayerFaction.Federation, true, 1, List.of(empty, empty, empty, empty), roster)));
+
+        AdmiralWorkspaceView minCount = new AdmiralWorkspaceView(
+                "Admiral", PlayerFaction.Federation, true, 1, validSlots, roster);
+        AdmiralWorkspaceView maxCount = new AdmiralWorkspaceView(
+                "Admiral", PlayerFaction.Klingon, false, Globals.MAX_ASSIGNMENTS, validSlots, roster);
+        validSlots.set(0, empty.withRequiredEng(99));
+
+        assertAll(
+                () -> assertEquals(1, minCount.assignmentCount()),
+                () -> assertEquals(Globals.MAX_ASSIGNMENTS, maxCount.assignmentCount()),
+                () -> assertEquals(empty, minCount.assignments().getFirst()),
+                () -> assertThrows(UnsupportedOperationException.class, () -> minCount.assignments().add(empty)));
+    }
+
+    /**
+     * Verifies the workspace intent seam rejects null Admiral or lifecycle-gate
+     * dependencies at construction.
+     */
+    @Test
+    void workspaceActionsRejectNullDependencies() {
+        Admiral admiral = new Admiral(GameData.builder().build());
+
+        assertAll(
+                () -> assertThrows(NullPointerException.class, () -> new AdmiralWorkspaceActions(null, () -> true)),
+                () -> assertThrows(NullPointerException.class, () -> new AdmiralWorkspaceActions(admiral, null)));
+    }
+
+    /**
+     * Verifies every workspace intent honors a rejected lifecycle gate on the Swing
+     * event thread: the seven void intents are silent no-ops, planning returns an
+     * empty list, and deployment throws an {@link IllegalStateException}.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void workspaceActionsGateAllOperationsWhenIntentIsRejected() throws Exception {
+        WorkspaceActionsFixture fixture = WorkspaceActionsFixture.create("Gated");
+        AdmiralWorkspaceActions actions = new AdmiralWorkspaceActions(fixture.admiral(), () -> false);
+
+        SwingUtilities.invokeAndWait(() -> {
+            actions.moveReusableCards(List.of(fixture.activeCard()), RosterState.MAINTENANCE);
+            actions.addReusableShips(List.of(fixture.addedShip()), RosterState.ACTIVE);
+            actions.removeReusableCards(List.of(fixture.activeCard()));
+            actions.adjustOneTimeShipQuantities(List.of(fixture.oneTimeShip()), 2);
+            actions.updateAssignment(0, Assignment.empty().withRequiredEng(99));
+            actions.setAssignmentCount(3);
+            actions.clearAssignments();
+
+            List<CompositeSolution> solutions = actions.solveAssignments();
+            IllegalStateException deployFailure = assertThrows(
+                    IllegalStateException.class,
+                    () -> actions.deploySolution(fixture.plannedSolution()));
+
+            assertAll(
+                    () -> assertEquals(List.of(), solutions),
+                    () -> assertEquals("Cannot deploy from a disposed Admiral workspace", deployFailure.getMessage()),
+                    fixture::assertStateUnchanged);
+        });
+    }
+
+    /**
+     * Verifies every workspace intent enforces the Swing event thread directly
+     * before evaluating the lifecycle gate or touching the bound Admiral.
+     */
+    @Test
+    void workspaceActionsRejectOffEventThreadCallsAcrossAllOperations() {
+        assertFalse(SwingUtilities.isEventDispatchThread());
+        WorkspaceActionsFixture fixture = WorkspaceActionsFixture.create("Off-EDT");
+
+        AtomicInteger gateEvaluations = new AtomicInteger();
+        AdmiralWorkspaceActions acceptingActions = new AdmiralWorkspaceActions(fixture.admiral(), () -> {
+            gateEvaluations.incrementAndGet();
+            return true;
+        });
+        AdmiralWorkspaceActions rejectingActions = new AdmiralWorkspaceActions(fixture.admiral(), () -> {
+            gateEvaluations.incrementAndGet();
+            return false;
+        });
+
+        for (AdmiralWorkspaceActions actions : List.of(acceptingActions, rejectingActions)) {
+            assertAll(
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            () -> actions.moveReusableCards(List.of(fixture.activeCard()), RosterState.MAINTENANCE))
+                            .getMessage().contains("Swing event thread")),
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            () -> actions.addReusableShips(List.of(fixture.addedShip()), RosterState.ACTIVE))
+                            .getMessage().contains("Swing event thread")),
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            () -> actions.removeReusableCards(List.of(fixture.activeCard())))
+                            .getMessage().contains("Swing event thread")),
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            () -> actions.adjustOneTimeShipQuantities(List.of(fixture.oneTimeShip()), 1))
+                            .getMessage().contains("Swing event thread")),
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            () -> actions.updateAssignment(0, Assignment.empty().withRequiredEng(77)))
+                            .getMessage().contains("Swing event thread")),
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            () -> actions.setAssignmentCount(2))
+                            .getMessage().contains("Swing event thread")),
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            actions::solveAssignments)
+                            .getMessage().contains("Swing event thread")),
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            actions::clearAssignments)
+                            .getMessage().contains("Swing event thread")),
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            () -> actions.deploySolution(fixture.plannedSolution()))
+                            .getMessage().contains("Swing event thread")));
+        }
+
+        assertAll(
+                () -> assertEquals(0, gateEvaluations.get()),
+                fixture::assertStateUnchanged);
+    }
+
+    /**
+     * Captures a prepared Admiral planning state and pre-action snapshots for
+     * {@link AdmiralWorkspaceActions} contract tests.
+     */
+    private record WorkspaceActionsFixture(
+            Admiral admiral,
+            RosterCard activeCard,
+            Ship addedShip,
+            Ship oneTimeShip,
+            CompositeSolution plannedSolution,
+            RosterView beforeRoster,
+            List<Assignment> beforeAssignments,
+            int beforeAssignmentCount,
+            Map<String, Integer> beforeUsageCounts) {
+
+        /**
+         * Builds a fixture with one active reusable Ship, one planned Solution,
+         * and snapshots of all mutable Admiral state.
+         *
+         * @param shipPrefix prefix distinguishing Ship names per test scenario
+         * @return prepared fixture for AdmiralWorkspaceActions tests
+         */
+        private static WorkspaceActionsFixture create(String shipPrefix) {
+            Ship activeShip = ship(shipPrefix + " Active Ship");
+            Ship addedShip = ship(shipPrefix + " Added Ship");
+            Ship oneTimeShip = ship(shipPrefix + " One-Time Ship");
+            GameData gameData = GameData.builder()
+                    .ships(List.of(activeShip, addedShip, oneTimeShip))
+                    .build();
+            Admiral admiral = new Admiral(gameData);
+            admiral.addReusableShips(List.of(activeShip), RosterState.ACTIVE);
+            admiral.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
+            CompositeSolution plannedSolution = admiral.solveAssignments().getFirst();
+            RosterView beforeRoster = admiral.getRoster();
+            return new WorkspaceActionsFixture(
+                    admiral,
+                    beforeRoster.getActiveCards().getFirst(),
+                    addedShip,
+                    oneTimeShip,
+                    plannedSolution,
+                    beforeRoster,
+                    admiral.getAssignments(),
+                    admiral.getAssignmentCount(),
+                    admiral.getUsageCounts());
+        }
+
+        /**
+         * Asserts that Roster, Assignments, active Assignment count, and Ship
+         * usage counts remain unchanged since fixture capture.
+         */
+        private void assertStateUnchanged() {
+            assertAll(
+                    () -> assertSame(beforeRoster, admiral.getRoster()),
+                    () -> assertEquals(beforeAssignments, admiral.getAssignments()),
+                    () -> assertEquals(beforeAssignmentCount, admiral.getAssignmentCount()),
+                    () -> assertEquals(beforeUsageCounts, admiral.getUsageCounts()));
+        }
     }
 
     /**

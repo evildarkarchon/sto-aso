@@ -33,7 +33,6 @@ import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.io.Serial;
 import java.nio.file.Path;
-import java.util.List;
 import java.util.Objects;
 
 import static com.kor.admiralty.ui.resources.Strings.AdmiralPanel.*;
@@ -214,26 +213,30 @@ public final class AdmiralPanel extends JPanel {
         JTabbedPane tabAdmiral = new JTabbedPane(JTabbedPane.TOP);
         add(tabAdmiral, BorderLayout.CENTER);
 
+        AdmiralWorkspaceActions actions = new AdmiralWorkspaceActions(
+                this.admiral,
+                this::acceptsUserIntent);
+
         pnlPrimaryShips = new ShipRosterPanel(
                 gameData,
                 dataDirectory,
                 shipArtwork,
                 dialogs,
-                createRosterActions());
+                actions);
         tabAdmiral.addTab(TabPrimary, null, pnlPrimaryShips, null);
 
         pnlOneTime = new OneTimeShipPanel(
                 gameData,
                 shipArtwork,
                 dialogs,
-                createOneTimeActions());
+                actions);
         tabAdmiral.addTab(LabelOneTimeShips, null, pnlOneTime, null);
 
         pnlAssignments = new AssignmentSelectionPanel(
                 gameData,
                 shipArtwork,
-                createAssignmentActions(),
-                dialogs);
+                dialogs,
+                actions);
         tabAdmiral.addTab(TabAssignments, null, pnlAssignments, null);
 
         pnlStarshipTraits = new StarshipTraitsPanel(shipArtwork);
@@ -304,6 +307,8 @@ public final class AdmiralPanel extends JPanel {
     /**
      * Projects one internally coherent immutable workspace view to the root controls
      * and every internal panel.
+     * Unchanged header controls are skipped so projection emits no spurious Swing
+     * {@link ActionEvent}s.
      *
      * @param view complete workspace projection
      */
@@ -314,9 +319,14 @@ public final class AdmiralPanel extends JPanel {
             if (!view.name().equals(txtName.getText())) {
                 txtName.setText(view.name());
             }
-            cbxFaction.setSelectedItem(view.faction());
-            cbxShipPriority.setSelectedItem(
-                    view.prioritizeActive() ? ShipPriority.Active : ShipPriority.OneTime);
+            // Guard combo selections to suppress redundant Swing ActionEvents when unchanged.
+            if (!Objects.equals(view.faction(), cbxFaction.getSelectedItem())) {
+                cbxFaction.setSelectedItem(view.faction());
+            }
+            ShipPriority priority = view.prioritizeActive() ? ShipPriority.Active : ShipPriority.OneTime;
+            if (!Objects.equals(priority, cbxShipPriority.getSelectedItem())) {
+                cbxShipPriority.setSelectedItem(priority);
+            }
         } finally {
             projecting = false;
         }
@@ -381,88 +391,6 @@ public final class AdmiralPanel extends JPanel {
         admiral.removeRosterChangeListener(rosterChangeListener);
         pnlAssignments.dispose();
         disableComponentTree(this);
-    }
-
-    /**
-     * Creates the narrow reusable-Roster intent boundary owned by this root.
-     */
-    private ShipRosterPanel.Actions createRosterActions() {
-        return new ShipRosterPanel.Actions() {
-
-            @Override
-            public void moveReusableCards(List<RosterCard> cards, RosterState destination) {
-                if (acceptsUserIntent()) {
-                    admiral.moveReusableCards(cards, destination);
-                }
-            }
-
-            @Override
-            public void addReusableShips(List<Ship> ships, RosterState destination) {
-                if (acceptsUserIntent()) {
-                    admiral.addReusableShips(ships, destination);
-                }
-            }
-
-            @Override
-            public void removeReusableCards(List<RosterCard> cards) {
-                if (acceptsUserIntent()) {
-                    admiral.removeReusableCards(cards);
-                }
-            }
-        };
-    }
-
-    /**
-     * Creates the narrow One-Time Ship intent boundary owned by this root.
-     */
-    private OneTimeShipPanel.Actions createOneTimeActions() {
-        return (ships, adjustmentPerOccurrence) -> {
-            if (acceptsUserIntent()) {
-                admiral.adjustOneTimeShipQuantities(ships, adjustmentPerOccurrence);
-            }
-        };
-    }
-
-    /**
-     * Creates the narrow Assignment and Solution intent boundary owned by this root.
-     */
-    private AssignmentSelectionPanel.Actions createAssignmentActions() {
-        return new AssignmentSelectionPanel.Actions() {
-
-            @Override
-            public void updateAssignment(int assignmentIndex, Assignment intendedAssignment) {
-                if (acceptsUserIntent()) {
-                    admiral.setAssignment(assignmentIndex, intendedAssignment);
-                }
-            }
-
-            @Override
-            public void setAssignmentCount(int assignmentCount) {
-                if (acceptsUserIntent()) {
-                    admiral.setAssignmentCount(assignmentCount);
-                }
-            }
-
-            @Override
-            public List<CompositeSolution> solveAssignments() {
-                return acceptsUserIntent() ? admiral.solveAssignments() : List.of();
-            }
-
-            @Override
-            public void clearAssignments() {
-                if (acceptsUserIntent()) {
-                    admiral.clearActiveAssignments();
-                }
-            }
-
-            @Override
-            public DeploymentOutcome deploySolution(CompositeSolution solution) {
-                if (!acceptsUserIntent()) {
-                    throw new IllegalStateException("Cannot deploy from a disposed Admiral workspace");
-                }
-                return admiral.deploySolution(solution);
-            }
-        };
     }
 
 }

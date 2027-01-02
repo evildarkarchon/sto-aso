@@ -30,9 +30,10 @@ import com.kor.admiralty.ui.resources.Images;
 import com.kor.admiralty.ui.resources.Swing;
 import com.kor.admiralty.ui.shipfilter.ShipFilterView;
 import com.kor.admiralty.ui.shipfilter.ShipFilterViews;
-import com.kor.admiralty.ui.util.TextFileFilter;
 
 import javax.swing.*;
+import javax.swing.filechooser.FileFilter;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.io.File;
@@ -54,6 +55,8 @@ final class ShipRosterPanel extends JPanel {
     @Serial
     private static final long serialVersionUID = -6255733882357549115L;
     private static final Logger LOGGER = Logger.getLogger(ShipRosterPanel.class.getName());
+    // Shared JDK filter accepts directories for folder navigation alongside case-insensitive .txt files.
+    private static final FileFilter TEXT_FILE_FILTER = new FileNameExtensionFilter("Text files", "txt");
     private final Action actionAllMaintenanceToActive = new AllMaintenanceToActiveAction();
     private final Action actionAllActiveToMaintenance = new AllActiveToMaintenanceAction();
     private final Action actionMaintenanceToActive = new MaintenanceToActiveAction();
@@ -65,7 +68,7 @@ final class ShipRosterPanel extends JPanel {
     private final GameData gameData;
     private final Path dataDirectory;
     private final AdmiralWorkspaceDialogs dialogs;
-    private final Actions actions;
+    private final AdmiralWorkspaceActions actions;
     private final ShipFilterView<RosterCard, ShipSortOrder> activeView;
     private final ShipFilterView<RosterCard, ShipSortOrder> maintenanceView;
     private String admiralName;
@@ -90,7 +93,7 @@ final class ShipRosterPanel extends JPanel {
             Path dataDirectory,
             ShipArtwork shipArtwork,
             AdmiralWorkspaceDialogs dialogs,
-            Actions actions) {
+            AdmiralWorkspaceActions actions) {
         this.gameData = Objects.requireNonNull(gameData, "gameData");
         this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
         Objects.requireNonNull(shipArtwork, "shipArtwork");
@@ -257,6 +260,11 @@ final class ShipRosterPanel extends JPanel {
     /**
      * Applies one root-supplied identity and Roster projection without selecting or
      * subscribing to an Admiral.
+     * Lightweight name and faction metadata are refreshed before checking Roster
+     * identity so Export/Import filenames and Add Ship dialogs stay current without
+     * re-sorting unchanged Ship Filter views. When the Roster revision changes,
+     * Active and Maintenance lists re-project independently only if their card
+     * lists changed (or on the initial projection).
      *
      * @param view complete immutable workspace projection
      * @throws NullPointerException  if {@code view} is {@code null}
@@ -265,15 +273,30 @@ final class ShipRosterPanel extends JPanel {
     void render(AdmiralWorkspaceView view) {
         Swing.requireEventDispatchThread("project reusable Roster state");
         Objects.requireNonNull(view, "view");
+        // Refresh lightweight dialog metadata before the O(1) Roster identity return
+        // so renaming or faction changes never leave Export/Import or Add Ship stale.
         admiralName = view.name();
         faction = view.faction();
-        rosterView = view.roster();
-        List<RosterCard> activeCards = rosterView.getActiveCards();
-        List<RosterCard> maintenanceCards = rosterView.getMaintenanceCards();
-        activeView.present(activeCards);
-        maintenanceView.present(maintenanceCards);
-        lblActive.setText(String.format(HtmlActiveShips, activeCards.size()));
-        lblMaintenance.setText(String.format(HtmlMaintenanceShips, maintenanceCards.size()));
+        RosterView previousRoster = rosterView;
+        RosterView nextRoster = view.roster();
+        if (nextRoster == previousRoster) {
+            return;
+        }
+        rosterView = nextRoster;
+        // RosterCard uses identity equality and Roster preserves identical instances for
+        // unchanged cards while allocating new instances on state moves, so List.equals
+        // detects exact card-identity and state transitions without scanning unchanged views.
+        // Treat the initial null prior view as changed so empty Rosters still format HTML counts.
+        List<RosterCard> activeCards = nextRoster.getActiveCards();
+        if (previousRoster == null || !activeCards.equals(previousRoster.getActiveCards())) {
+            activeView.present(activeCards);
+            lblActive.setText(String.format(HtmlActiveShips, activeCards.size()));
+        }
+        List<RosterCard> maintenanceCards = nextRoster.getMaintenanceCards();
+        if (previousRoster == null || !maintenanceCards.equals(previousRoster.getMaintenanceCards())) {
+            maintenanceView.present(maintenanceCards);
+            lblMaintenance.setText(String.format(HtmlMaintenanceShips, maintenanceCards.size()));
+        }
     }
 
     /**
@@ -312,7 +335,7 @@ final class ShipRosterPanel extends JPanel {
         JFileChooser fileChooser = new JFileChooser(dataDirectory.toFile());
         fileChooser.setDialogTitle(title);
         fileChooser.setDialogType(dialogType);
-        fileChooser.setFileFilter(TextFileFilter.SINGLETON);
+        fileChooser.setFileFilter(TEXT_FILE_FILTER);
         return fileChooser;
     }
 
@@ -374,27 +397,6 @@ final class ShipRosterPanel extends JPanel {
                 RosterFileOutcome.Type.SUCCESS,
                 String.format(MsgImportSuccessful, importedShips.size(), filename),
                 TitleImportShips);
-    }
-
-    /**
-     * Receives reusable-Roster intent without exposing Admiral.
-     */
-    interface Actions {
-
-        /**
-         * Moves exact reusable card identities to one destination.
-         */
-        void moveReusableCards(List<RosterCard> cards, RosterState destination);
-
-        /**
-         * Adds canonical reusable Ships to one destination.
-         */
-        void addReusableShips(List<Ship> ships, RosterState destination);
-
-        /**
-         * Removes exact reusable card identities.
-         */
-        void removeReusableCards(List<RosterCard> cards);
     }
 
     private class ExportShipsAction extends AbstractAction {

@@ -134,16 +134,16 @@ class ArchitectureTest {
     }
 
     /**
-     * Enforces retirement of public {@code ui.util.AutoCompletion}, keeps
-     * {@code AssignmentPanel} free of {@code com.kor.admiralty.ui.util} imports,
-     * preserves {@code TextFileFilter}, and locks {@code ComboBoxAutoCompletion}
-     * as a package-private {@code final} helper in {@code com.kor.admiralty.ui}.
+     * Enforces permanent retirement of {@code com.kor.admiralty.ui.util}
+     * ({@code AutoCompletion} and {@code TextFileFilter}) across all production
+     * sources and locks {@code ComboBoxAutoCompletion} as a package-private
+     * {@code final} helper in {@code com.kor.admiralty.ui}.
      *
      * @throws IOException            if production sources cannot be scanned
      * @throws ClassNotFoundException if {@code ComboBoxAutoCompletion} is missing
      */
     @Test
-    void comboBoxAutoCompletionIsInternalizedAndRetiredUtilAutoCompletionIsAbsent()
+    void comboBoxAutoCompletionIsInternalizedAndUiUtilPackageIsRetired()
             throws IOException, ClassNotFoundException {
         Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
         List<Path> productionSources = javaSourcesUnder(sourceRoot);
@@ -152,6 +152,11 @@ class ArchitectureTest {
                 .count();
         long retiredAutoCompletionDeclarations = countSourcesDeclaringType(
                 productionSources, "AutoCompletion");
+        long retiredTextFileFilterFiles = productionSources.stream()
+                .filter(path -> path.getFileName().toString().equals("TextFileFilter.java"))
+                .count();
+        long retiredTextFileFilterDeclarations = countSourcesDeclaringType(
+                productionSources, "TextFileFilter");
 
         Class<?> autoCompletion = Class.forName("com.kor.admiralty.ui.ComboBoxAutoCompletion");
         int modifiers = autoCompletion.getModifiers();
@@ -195,10 +200,16 @@ class ArchitectureTest {
                         "Retired AutoCompletion.java file must not return anywhere"),
                 () -> assertEquals(0L, retiredAutoCompletionDeclarations,
                         "Retired AutoCompletion type must not return"),
-                () -> assertTrue(Files.exists(sourceRoot.resolve("ui/util/TextFileFilter.java")),
-                        "TextFileFilter must remain in com.kor.admiralty.ui.util"),
-                () -> assertNoImport(sourceRoot.resolve("ui/AssignmentPanel.java"),
-                        "com.kor.admiralty.ui.util"),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/util/TextFileFilter.java")),
+                        "Retired ui.util.TextFileFilter source must remain deleted"),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/util")),
+                        "Retired ui.util package directory must remain deleted"),
+                () -> assertEquals(0L, retiredTextFileFilterFiles,
+                        "Retired TextFileFilter.java file must not return anywhere"),
+                () -> assertEquals(0L, retiredTextFileFilterDeclarations,
+                        "Retired TextFileFilter type must not return"),
+                () -> assertNoImport(sourceRoot, "com.kor.admiralty.ui.util"),
+                () -> assertNoTypeReference(sourceRoot, "TextFileFilter"),
                 () -> assertFalse(Modifier.isPublic(modifiers),
                         "ComboBoxAutoCompletion must not be public"),
                 () -> assertFalse(Modifier.isProtected(modifiers),
@@ -414,6 +425,58 @@ class ArchitectureTest {
                 () -> assertFalse(Modifier.isPublic(modifiers), () -> typeName + " must not be public"),
                 () -> assertFalse(Modifier.isProtected(modifiers), () -> typeName + " must not be protected"),
                 () -> assertFalse(Modifier.isPrivate(modifiers), () -> typeName + " must not be private"));
+    }
+
+    /**
+     * Verifies a concrete type remains package-private and {@code final}
+     * without exposing public or protected constructors, methods, fields, or
+     * nested types.
+     *
+     * @param type class to inspect
+     */
+    private static void assertPackagePrivateFinalType(Class<?> type) {
+        String typeName = type.getSimpleName();
+        int modifiers = type.getModifiers();
+        List<String> exposedMethods = Arrays.stream(type.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .filter(method -> Modifier.isPublic(method.getModifiers())
+                        || Modifier.isProtected(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> exposedFields = Arrays.stream(type.getDeclaredFields())
+                .filter(field -> !field.isSynthetic())
+                .filter(field -> Modifier.isPublic(field.getModifiers())
+                        || Modifier.isProtected(field.getModifiers()))
+                .map(field -> field.getName())
+                .sorted()
+                .toList();
+        List<String> exposedNestedTypes = Arrays.stream(type.getDeclaredClasses())
+                .filter(nested -> !nested.isSynthetic())
+                .filter(nested -> Modifier.isPublic(nested.getModifiers())
+                        || Modifier.isProtected(nested.getModifiers()))
+                .map(Class::getSimpleName)
+                .sorted()
+                .toList();
+        assertAll(
+                () -> assertFalse(type.isInterface(),
+                        () -> typeName + " must remain a concrete class"),
+                () -> assertTrue(Modifier.isFinal(modifiers),
+                        () -> typeName + " must remain final"),
+                () -> assertFalse(Modifier.isPublic(modifiers),
+                        () -> typeName + " must remain package-private"),
+                () -> assertFalse(Modifier.isProtected(modifiers),
+                        () -> typeName + " must remain package-private"),
+                () -> assertFalse(Modifier.isPrivate(modifiers),
+                        () -> typeName + " must remain package-private"),
+                () -> assertEquals(List.of(), exposedConstructors(type),
+                        () -> typeName + " must not expose public or protected constructors"),
+                () -> assertEquals(List.of(), exposedMethods,
+                        () -> typeName + " must not expose public or protected methods"),
+                () -> assertEquals(List.of(), exposedFields,
+                        () -> typeName + " must not expose public or protected fields"),
+                () -> assertEquals(List.of(), exposedNestedTypes,
+                        () -> typeName + " must not expose public or protected nested types"));
     }
 
     /**
@@ -2045,9 +2108,11 @@ class ArchitectureTest {
     /**
      * Enforces the consolidated {@code ui.panels} seam: {@code AdmiralPanel} is
      * the sole public type and exposes only its public constructor and
-     * {@code dispose()}, child panels and {@code AdmiralWorkspaceDialogs} remain
-     * package-private, legacy {@code Beans.isDesignTime()} checks are absent, and
-     * retired UI types remain deleted.
+     * {@code dispose()}, child panels, {@code AdmiralWorkspaceDialogs}, and
+     * {@code AdmiralWorkspaceActions} remain package-private without nested
+     * {@code Actions} interfaces on child panels, legacy
+     * {@code Beans.isDesignTime()} checks are absent, and retired UI types
+     * remain deleted.
      *
      * @throws IOException            if production sources cannot be scanned
      * @throws ClassNotFoundException if an expected workspace panel type cannot be loaded
@@ -2063,6 +2128,7 @@ class ArchitectureTest {
 
         Class<?> admiralPanel = com.kor.admiralty.ui.panels.AdmiralPanel.class;
         Class<?> workspaceDialogs = Class.forName("com.kor.admiralty.ui.panels.AdmiralWorkspaceDialogs");
+        Class<?> workspaceActions = Class.forName("com.kor.admiralty.ui.panels.AdmiralWorkspaceActions");
         int admiralPanelModifiers = admiralPanel.getModifiers();
         int dialogsModifiers = workspaceDialogs.getModifiers();
 
@@ -2128,59 +2194,46 @@ class ArchitectureTest {
                 () -> assertFalse(Modifier.isProtected(dialogsModifiers),
                         "AdmiralWorkspaceDialogs must remain package-private"),
                 () -> assertFalse(Modifier.isPrivate(dialogsModifiers),
-                        "AdmiralWorkspaceDialogs must remain package-private"));
+                        "AdmiralWorkspaceDialogs must remain package-private"),
+                () -> assertPackagePrivateFinalType(workspaceActions));
 
+        Set<String> interactiveChildPanels = Set.of(
+                "ShipRosterPanel",
+                "OneTimeShipPanel",
+                "AssignmentSelectionPanel");
         for (String childName : List.of(
                 "ShipRosterPanel",
                 "OneTimeShipPanel",
                 "AssignmentSelectionPanel",
                 "StarshipTraitsPanel")) {
             Class<?> childPanel = Class.forName("com.kor.admiralty.ui.panels." + childName);
-            int childModifiers = childPanel.getModifiers();
-            List<String> exposedConstructors = Arrays.stream(childPanel.getDeclaredConstructors())
-                    .filter(constructor -> !constructor.isSynthetic())
-                    .filter(constructor -> Modifier.isPublic(constructor.getModifiers())
-                            || Modifier.isProtected(constructor.getModifiers()))
-                    .map(constructor -> constructor.toGenericString())
-                    .sorted()
-                    .toList();
-            List<String> exposedMethods = Arrays.stream(childPanel.getDeclaredMethods())
-                    .filter(method -> !method.isSynthetic())
-                    .filter(method -> Modifier.isPublic(method.getModifiers())
-                            || Modifier.isProtected(method.getModifiers()))
-                    .map(method -> method.getName())
-                    .sorted()
-                    .toList();
-            List<String> exposedFields = Arrays.stream(childPanel.getDeclaredFields())
-                    .filter(field -> !field.isSynthetic())
-                    .filter(field -> Modifier.isPublic(field.getModifiers())
-                            || Modifier.isProtected(field.getModifiers()))
-                    .map(field -> field.getName())
-                    .sorted()
-                    .toList();
-            List<String> exposedNestedTypes = Arrays.stream(childPanel.getDeclaredClasses())
-                    .filter(type -> Modifier.isPublic(type.getModifiers())
-                            || Modifier.isProtected(type.getModifiers()))
+            List<String> nestedActionsTypes = Arrays.stream(childPanel.getDeclaredClasses())
                     .map(Class::getSimpleName)
-                    .sorted()
+                    .filter("Actions"::equals)
                     .toList();
             assertAll(
-                    () -> assertTrue(Modifier.isFinal(childModifiers),
-                            () -> childName + " must remain final"),
-                    () -> assertFalse(Modifier.isPublic(childModifiers),
-                            () -> childName + " must remain package-private"),
-                    () -> assertFalse(Modifier.isProtected(childModifiers),
-                            () -> childName + " must remain package-private"),
-                    () -> assertFalse(Modifier.isPrivate(childModifiers),
-                            () -> childName + " must remain package-private"),
-                    () -> assertEquals(List.of(), exposedConstructors,
-                            () -> childName + " must not expose public or protected constructors"),
-                    () -> assertEquals(List.of(), exposedMethods,
-                            () -> childName + " must not expose public or protected methods"),
-                    () -> assertEquals(List.of(), exposedFields,
-                            () -> childName + " must not expose public or protected fields"),
-                    () -> assertEquals(List.of(), exposedNestedTypes,
-                            () -> childName + " must not expose public or protected nested types"));
+                    () -> assertPackagePrivateFinalType(childPanel),
+                    () -> assertEquals(List.of(), nestedActionsTypes,
+                            () -> childName + " must not declare a nested Actions type"));
+
+            if (interactiveChildPanels.contains(childName)) {
+                List<java.lang.reflect.Constructor<?>> childConstructors = Arrays.stream(
+                                childPanel.getDeclaredConstructors())
+                        .filter(constructor -> !constructor.isSynthetic())
+                        .toList();
+                assertAll(
+                        () -> assertEquals(1, childConstructors.size(),
+                                () -> childName + " must declare one constructor"),
+                        () -> {
+                            Class<?>[] parameterTypes = childConstructors.getFirst().getParameterTypes();
+                            assertTrue(parameterTypes.length >= 2,
+                                    () -> childName + " constructor must accept dialogs and actions");
+                            assertEquals(workspaceDialogs, parameterTypes[parameterTypes.length - 2],
+                                    () -> childName + " must accept AdmiralWorkspaceDialogs as penultimate parameter");
+                            assertEquals(workspaceActions, parameterTypes[parameterTypes.length - 1],
+                                    () -> childName + " must accept AdmiralWorkspaceActions as final parameter");
+                        });
+            }
         }
 
         assertNoImport(panelsRoot, "java.beans.Beans");
