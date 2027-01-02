@@ -17,7 +17,6 @@ import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
 import com.kor.admiralty.ui.renderers.ShipCellRenderer;
 import com.kor.admiralty.ui.resources.Images;
-import com.kor.admiralty.ui.util.TextFileFilter;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -25,6 +24,7 @@ import org.junit.jupiter.api.io.TempDir;
 import javax.swing.*;
 import javax.swing.event.ListDataEvent;
 import javax.swing.event.ListDataListener;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import javax.swing.text.JTextComponent;
 import java.awt.*;
 import java.awt.event.AdjustmentEvent;
@@ -1475,6 +1475,10 @@ class AdmiralPanelTest {
         admiral.addReusableShips(List.of(exportedMaintenance), RosterState.MAINTENANCE);
         admiral.adjustOneTimeShipQuantity(oneTimeOnly, 1);
         Path defaultRosterFile = tempDir.resolve(admiral.getName() + ".txt");
+        Path rosterSubdirectory = Files.createDirectory(tempDir.resolve("nested-rosters"));
+        File uppercaseTextFile = tempDir.resolve("EXPORTED.TXT").toFile();
+        File xmlFile = tempDir.resolve("admirals.xml").toFile();
+        File extensionlessFile = tempDir.resolve("roster").toFile();
         Path exportedFile = tempDir.resolve("exported.txt");
         Path noImportFile = tempDir.resolve("unknown.txt");
         Path missingFile = tempDir.resolve("missing.txt");
@@ -1526,6 +1530,14 @@ class AdmiralPanelTest {
                 () -> assertEquals(5, fileDialog.choosers.size()),
                 () -> assertEquals(
                         List.of(
+                                TitleExportShips,
+                                TitleExportShips,
+                                TitleImportShips,
+                                TitleImportShips,
+                                TitleImportShips),
+                        fileDialog.choosers.stream().map(JFileChooser::getDialogTitle).toList()),
+                () -> assertEquals(
+                        List.of(
                                 JFileChooser.SAVE_DIALOG,
                                 JFileChooser.SAVE_DIALOG,
                                 JFileChooser.OPEN_DIALOG,
@@ -1536,8 +1548,22 @@ class AdmiralPanelTest {
                         .allMatch(chooser -> tempDir.toFile().equals(chooser.getCurrentDirectory()))),
                 () -> assertTrue(fileDialog.choosers.stream()
                         .allMatch(chooser -> defaultRosterFile.toFile().equals(chooser.getSelectedFile()))),
-                () -> assertTrue(fileDialog.choosers.stream()
-                        .allMatch(chooser -> chooser.getFileFilter() == TextFileFilter.SINGLETON)),
+                () -> assertAll(fileDialog.choosers.stream().map(chooser -> () -> {
+                    FileNameExtensionFilter filter = assertInstanceOf(
+                            FileNameExtensionFilter.class,
+                            chooser.getFileFilter());
+                    assertAll(
+                            () -> assertEquals("Text files", filter.getDescription()),
+                            () -> assertArrayEquals(new String[]{"txt"}, filter.getExtensions()),
+                            () -> assertTrue(chooser.isAcceptAllFileFilterUsed()),
+                            () -> assertTrue(List.of(chooser.getChoosableFileFilters())
+                                    .contains(chooser.getAcceptAllFileFilter())),
+                            () -> assertTrue(filter.accept(rosterSubdirectory.toFile())),
+                            () -> assertTrue(filter.accept(defaultRosterFile.toFile())),
+                            () -> assertTrue(filter.accept(uppercaseTextFile)),
+                            () -> assertFalse(filter.accept(xmlFile)),
+                            () -> assertFalse(filter.accept(extensionlessFile)));
+                })),
                 () -> assertEquals(
                         List.of(
                                 LabelExportShips,

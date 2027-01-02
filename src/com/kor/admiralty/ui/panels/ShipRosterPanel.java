@@ -30,9 +30,10 @@ import com.kor.admiralty.ui.resources.Images;
 import com.kor.admiralty.ui.resources.Swing;
 import com.kor.admiralty.ui.shipfilter.ShipFilterView;
 import com.kor.admiralty.ui.shipfilter.ShipFilterViews;
-import com.kor.admiralty.ui.util.TextFileFilter;
 
 import javax.swing.*;
+import javax.swing.filechooser.FileFilter;
+import javax.swing.filechooser.FileNameExtensionFilter;
 import java.awt.*;
 import java.awt.event.ActionEvent;
 import java.io.File;
@@ -54,6 +55,8 @@ final class ShipRosterPanel extends JPanel {
     @Serial
     private static final long serialVersionUID = -6255733882357549115L;
     private static final Logger LOGGER = Logger.getLogger(ShipRosterPanel.class.getName());
+    // Shared JDK filter accepts directories for folder navigation alongside case-insensitive .txt files.
+    private static final FileFilter TEXT_FILE_FILTER = new FileNameExtensionFilter("Text files", "txt");
     private final Action actionAllMaintenanceToActive = new AllMaintenanceToActiveAction();
     private final Action actionAllActiveToMaintenance = new AllActiveToMaintenanceAction();
     private final Action actionMaintenanceToActive = new MaintenanceToActiveAction();
@@ -312,7 +315,7 @@ final class ShipRosterPanel extends JPanel {
         JFileChooser fileChooser = new JFileChooser(dataDirectory.toFile());
         fileChooser.setDialogTitle(title);
         fileChooser.setDialogType(dialogType);
-        fileChooser.setFileFilter(TextFileFilter.SINGLETON);
+        fileChooser.setFileFilter(TEXT_FILE_FILTER);
         return fileChooser;
     }
 
