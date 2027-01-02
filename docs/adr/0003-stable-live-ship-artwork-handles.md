@@ -4,6 +4,8 @@ status: accepted
 
 # Use stable live ImageIcon handles for Ship Artwork
 
+> Superseded for the JavaFX modernization target by [ADR-0008](0008-javafx-ship-artwork-seam.md); retained while the Swing application remains active on `master` and scheduled for deletion at Swing cutover.
+
 The Ship Artwork module returns one immediate, stable, read-only `ImageIcon` for
 a canonical Ship and generic-or-specific presentation. The handle privately
 advances from generic or stale pixels to fresh artwork and arranges targeted
