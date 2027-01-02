@@ -2045,9 +2045,11 @@ class ArchitectureTest {
     /**
      * Enforces the consolidated {@code ui.panels} seam: {@code AdmiralPanel} is
      * the sole public type and exposes only its public constructor and
-     * {@code dispose()}, child panels and {@code AdmiralWorkspaceDialogs} remain
-     * package-private, legacy {@code Beans.isDesignTime()} checks are absent, and
-     * retired UI types remain deleted.
+     * {@code dispose()}, child panels, {@code AdmiralWorkspaceDialogs}, and
+     * {@code AdmiralWorkspaceActions} remain package-private without nested
+     * {@code Actions} interfaces on child panels, legacy
+     * {@code Beans.isDesignTime()} checks are absent, and retired UI types
+     * remain deleted.
      *
      * @throws IOException            if production sources cannot be scanned
      * @throws ClassNotFoundException if an expected workspace panel type cannot be loaded
@@ -2063,8 +2065,37 @@ class ArchitectureTest {
 
         Class<?> admiralPanel = com.kor.admiralty.ui.panels.AdmiralPanel.class;
         Class<?> workspaceDialogs = Class.forName("com.kor.admiralty.ui.panels.AdmiralWorkspaceDialogs");
+        Class<?> workspaceActions = Class.forName("com.kor.admiralty.ui.panels.AdmiralWorkspaceActions");
         int admiralPanelModifiers = admiralPanel.getModifiers();
         int dialogsModifiers = workspaceDialogs.getModifiers();
+        int actionsModifiers = workspaceActions.getModifiers();
+        List<String> exposedActionsConstructors = Arrays.stream(workspaceActions.getDeclaredConstructors())
+                .filter(constructor -> !constructor.isSynthetic())
+                .filter(constructor -> Modifier.isPublic(constructor.getModifiers())
+                        || Modifier.isProtected(constructor.getModifiers()))
+                .map(constructor -> constructor.toGenericString())
+                .sorted()
+                .toList();
+        List<String> exposedActionsMethods = Arrays.stream(workspaceActions.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .filter(method -> Modifier.isPublic(method.getModifiers())
+                        || Modifier.isProtected(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> exposedActionsFields = Arrays.stream(workspaceActions.getDeclaredFields())
+                .filter(field -> !field.isSynthetic())
+                .filter(field -> Modifier.isPublic(field.getModifiers())
+                        || Modifier.isProtected(field.getModifiers()))
+                .map(field -> field.getName())
+                .sorted()
+                .toList();
+        List<String> exposedActionsNestedTypes = Arrays.stream(workspaceActions.getDeclaredClasses())
+                .filter(type -> Modifier.isPublic(type.getModifiers())
+                        || Modifier.isProtected(type.getModifiers()))
+                .map(Class::getSimpleName)
+                .sorted()
+                .toList();
 
         List<java.lang.reflect.Constructor<?>> admiralPanelConstructors = Arrays.stream(
                         admiralPanel.getDeclaredConstructors())
@@ -2128,8 +2159,30 @@ class ArchitectureTest {
                 () -> assertFalse(Modifier.isProtected(dialogsModifiers),
                         "AdmiralWorkspaceDialogs must remain package-private"),
                 () -> assertFalse(Modifier.isPrivate(dialogsModifiers),
-                        "AdmiralWorkspaceDialogs must remain package-private"));
+                        "AdmiralWorkspaceDialogs must remain package-private"),
+                () -> assertFalse(workspaceActions.isInterface(),
+                        "AdmiralWorkspaceActions must remain a concrete class"),
+                () -> assertTrue(Modifier.isFinal(actionsModifiers),
+                        "AdmiralWorkspaceActions must remain final"),
+                () -> assertFalse(Modifier.isPublic(actionsModifiers),
+                        "AdmiralWorkspaceActions must remain package-private"),
+                () -> assertFalse(Modifier.isProtected(actionsModifiers),
+                        "AdmiralWorkspaceActions must remain package-private"),
+                () -> assertFalse(Modifier.isPrivate(actionsModifiers),
+                        "AdmiralWorkspaceActions must remain package-private"),
+                () -> assertEquals(List.of(), exposedActionsConstructors,
+                        "AdmiralWorkspaceActions must not expose public or protected constructors"),
+                () -> assertEquals(List.of(), exposedActionsMethods,
+                        "AdmiralWorkspaceActions must not expose public or protected methods"),
+                () -> assertEquals(List.of(), exposedActionsFields,
+                        "AdmiralWorkspaceActions must not expose public or protected fields"),
+                () -> assertEquals(List.of(), exposedActionsNestedTypes,
+                        "AdmiralWorkspaceActions must not expose public or protected nested types"));
 
+        Set<String> interactiveChildPanels = Set.of(
+                "ShipRosterPanel",
+                "OneTimeShipPanel",
+                "AssignmentSelectionPanel");
         for (String childName : List.of(
                 "ShipRosterPanel",
                 "OneTimeShipPanel",
@@ -2137,8 +2190,11 @@ class ArchitectureTest {
                 "StarshipTraitsPanel")) {
             Class<?> childPanel = Class.forName("com.kor.admiralty.ui.panels." + childName);
             int childModifiers = childPanel.getModifiers();
-            List<String> exposedConstructors = Arrays.stream(childPanel.getDeclaredConstructors())
+            List<java.lang.reflect.Constructor<?>> childConstructors = Arrays.stream(
+                            childPanel.getDeclaredConstructors())
                     .filter(constructor -> !constructor.isSynthetic())
+                    .toList();
+            List<String> exposedConstructors = childConstructors.stream()
                     .filter(constructor -> Modifier.isPublic(constructor.getModifiers())
                             || Modifier.isProtected(constructor.getModifiers()))
                     .map(constructor -> constructor.toGenericString())
@@ -2164,6 +2220,10 @@ class ArchitectureTest {
                     .map(Class::getSimpleName)
                     .sorted()
                     .toList();
+            List<String> nestedActionsTypes = Arrays.stream(childPanel.getDeclaredClasses())
+                    .map(Class::getSimpleName)
+                    .filter("Actions"::equals)
+                    .toList();
             assertAll(
                     () -> assertTrue(Modifier.isFinal(childModifiers),
                             () -> childName + " must remain final"),
@@ -2180,7 +2240,24 @@ class ArchitectureTest {
                     () -> assertEquals(List.of(), exposedFields,
                             () -> childName + " must not expose public or protected fields"),
                     () -> assertEquals(List.of(), exposedNestedTypes,
-                            () -> childName + " must not expose public or protected nested types"));
+                            () -> childName + " must not expose public or protected nested types"),
+                    () -> assertEquals(List.of(), nestedActionsTypes,
+                            () -> childName + " must not declare a nested Actions type"));
+
+            if (interactiveChildPanels.contains(childName)) {
+                assertAll(
+                        () -> assertEquals(1, childConstructors.size(),
+                                () -> childName + " must declare one constructor"),
+                        () -> {
+                            Class<?>[] parameterTypes = childConstructors.getFirst().getParameterTypes();
+                            assertTrue(parameterTypes.length >= 2,
+                                    () -> childName + " constructor must accept dialogs and actions");
+                            assertEquals(workspaceDialogs, parameterTypes[parameterTypes.length - 2],
+                                    () -> childName + " must accept AdmiralWorkspaceDialogs as penultimate parameter");
+                            assertEquals(workspaceActions, parameterTypes[parameterTypes.length - 1],
+                                    () -> childName + " must accept AdmiralWorkspaceActions as final parameter");
+                        });
+            }
         }
 
         assertNoImport(panelsRoot, "java.beans.Beans");

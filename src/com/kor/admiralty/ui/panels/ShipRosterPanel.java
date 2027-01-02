@@ -65,7 +65,7 @@ final class ShipRosterPanel extends JPanel {
     private final GameData gameData;
     private final Path dataDirectory;
     private final AdmiralWorkspaceDialogs dialogs;
-    private final Actions actions;
+    private final AdmiralWorkspaceActions actions;
     private final ShipFilterView<RosterCard, ShipSortOrder> activeView;
     private final ShipFilterView<RosterCard, ShipSortOrder> maintenanceView;
     private String admiralName;
@@ -90,7 +90,7 @@ final class ShipRosterPanel extends JPanel {
             Path dataDirectory,
             ShipArtwork shipArtwork,
             AdmiralWorkspaceDialogs dialogs,
-            Actions actions) {
+            AdmiralWorkspaceActions actions) {
         this.gameData = Objects.requireNonNull(gameData, "gameData");
         this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
         Objects.requireNonNull(shipArtwork, "shipArtwork");
@@ -374,27 +374,6 @@ final class ShipRosterPanel extends JPanel {
                 RosterFileOutcome.Type.SUCCESS,
                 String.format(MsgImportSuccessful, importedShips.size(), filename),
                 TitleImportShips);
-    }
-
-    /**
-     * Receives reusable-Roster intent without exposing Admiral.
-     */
-    interface Actions {
-
-        /**
-         * Moves exact reusable card identities to one destination.
-         */
-        void moveReusableCards(List<RosterCard> cards, RosterState destination);
-
-        /**
-         * Adds canonical reusable Ships to one destination.
-         */
-        void addReusableShips(List<Ship> ships, RosterState destination);
-
-        /**
-         * Removes exact reusable card identities.
-         */
-        void removeReusableCards(List<RosterCard> cards);
     }
 
     private class ExportShipsAction extends AbstractAction {

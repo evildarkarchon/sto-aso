@@ -49,7 +49,7 @@ final class OneTimeShipPanel extends JPanel {
     private final Action actionRemoveOneTimeShip = new RemoveOneTimeShipAction();
     private final GameData gameData;
     private final AdmiralWorkspaceDialogs dialogs;
-    private final Actions actions;
+    private final AdmiralWorkspaceActions actions;
     private final ShipFilterView<RosterCard, ShipSortOrder> oneTimeView;
     private PlayerFaction faction;
     RosterView rosterView;
@@ -69,7 +69,7 @@ final class OneTimeShipPanel extends JPanel {
             GameData gameData,
             ShipArtwork shipArtwork,
             AdmiralWorkspaceDialogs dialogs,
-            Actions actions) {
+            AdmiralWorkspaceActions actions) {
         this.gameData = Objects.requireNonNull(gameData, "gameData");
         Objects.requireNonNull(shipArtwork, "shipArtwork");
         this.dialogs = Objects.requireNonNull(dialogs, "dialogs");
@@ -163,17 +163,6 @@ final class OneTimeShipPanel extends JPanel {
             }
         }
         return cardTypes;
-    }
-
-    /**
-     * Receives One-Time Ship user intent without exposing the bound Admiral.
-     */
-    interface Actions {
-
-        /**
-         * Applies one signed quantity adjustment per supplied Ship occurrence.
-         */
-        void adjustOneTimeShipQuantities(List<Ship> ships, int adjustmentPerOccurrence);
     }
 
     private class AddOneTimeShipAction extends AbstractAction {

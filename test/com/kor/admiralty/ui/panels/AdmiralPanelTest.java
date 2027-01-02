@@ -1983,6 +1983,151 @@ class AdmiralPanelTest {
     }
 
     /**
+     * Verifies the workspace intent seam rejects null Admiral or lifecycle-gate
+     * dependencies at construction.
+     */
+    @Test
+    void workspaceActionsRejectNullDependencies() {
+        Admiral admiral = new Admiral(GameData.builder().build());
+
+        assertAll(
+                () -> assertThrows(NullPointerException.class, () -> new AdmiralWorkspaceActions(null, () -> true)),
+                () -> assertThrows(NullPointerException.class, () -> new AdmiralWorkspaceActions(admiral, null)));
+    }
+
+    /**
+     * Verifies every workspace intent honors a rejected lifecycle gate on the Swing
+     * event thread: the seven void intents are silent no-ops, planning returns an
+     * empty list, and deployment throws an {@link IllegalStateException}.
+     *
+     * @throws Exception if Swing event-thread dispatch fails
+     */
+    @Test
+    void workspaceActionsGateAllOperationsWhenIntentIsRejected() throws Exception {
+        Ship activeShip = ship("Gated Active Ship");
+        Ship addedShip = ship("Gated Added Ship");
+        Ship oneTimeShip = ship("Gated One-Time Ship");
+        GameData gameData = GameData.builder()
+                .ships(List.of(activeShip, addedShip, oneTimeShip))
+                .build();
+        Admiral admiral = new Admiral(gameData);
+        admiral.addReusableShips(List.of(activeShip), RosterState.ACTIVE);
+        admiral.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
+        CompositeSolution plannedSolution = admiral.solveAssignments().getFirst();
+        RosterView beforeRoster = admiral.getRoster();
+        RosterCard activeCard = beforeRoster.getActiveCards().getFirst();
+        List<Assignment> beforeAssignments = admiral.getAssignments();
+        int beforeAssignmentCount = admiral.getAssignmentCount();
+        Map<String, Integer> beforeUsageCounts = admiral.getUsageCounts();
+
+        AdmiralWorkspaceActions actions = new AdmiralWorkspaceActions(admiral, () -> false);
+
+        SwingUtilities.invokeAndWait(() -> {
+            actions.moveReusableCards(List.of(activeCard), RosterState.MAINTENANCE);
+            actions.addReusableShips(List.of(addedShip), RosterState.ACTIVE);
+            actions.removeReusableCards(List.of(activeCard));
+            actions.adjustOneTimeShipQuantities(List.of(oneTimeShip), 2);
+            actions.updateAssignment(0, Assignment.empty().withRequiredEng(99));
+            actions.setAssignmentCount(3);
+            actions.clearAssignments();
+
+            List<CompositeSolution> solutions = actions.solveAssignments();
+            IllegalStateException deployFailure = assertThrows(
+                    IllegalStateException.class,
+                    () -> actions.deploySolution(plannedSolution));
+
+            assertAll(
+                    () -> assertEquals(List.of(), solutions),
+                    () -> assertEquals("Cannot deploy from a disposed Admiral workspace", deployFailure.getMessage()),
+                    () -> assertSame(beforeRoster, admiral.getRoster()),
+                    () -> assertEquals(beforeAssignments, admiral.getAssignments()),
+                    () -> assertEquals(beforeAssignmentCount, admiral.getAssignmentCount()),
+                    () -> assertEquals(beforeUsageCounts, admiral.getUsageCounts()));
+        });
+    }
+
+    /**
+     * Verifies every workspace intent enforces the Swing event thread directly
+     * before evaluating the lifecycle gate or touching the bound Admiral.
+     */
+    @Test
+    void workspaceActionsRejectOffEventThreadCallsAcrossAllOperations() {
+        assertFalse(SwingUtilities.isEventDispatchThread());
+        Ship activeShip = ship("Off-EDT Active Ship");
+        Ship addedShip = ship("Off-EDT Added Ship");
+        Ship oneTimeShip = ship("Off-EDT One-Time Ship");
+        GameData gameData = GameData.builder()
+                .ships(List.of(activeShip, addedShip, oneTimeShip))
+                .build();
+        Admiral admiral = new Admiral(gameData);
+        admiral.addReusableShips(List.of(activeShip), RosterState.ACTIVE);
+        admiral.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
+        CompositeSolution plannedSolution = admiral.solveAssignments().getFirst();
+        RosterView beforeRoster = admiral.getRoster();
+        RosterCard activeCard = beforeRoster.getActiveCards().getFirst();
+        List<Assignment> beforeAssignments = admiral.getAssignments();
+        int beforeAssignmentCount = admiral.getAssignmentCount();
+        Map<String, Integer> beforeUsageCounts = admiral.getUsageCounts();
+
+        AtomicInteger gateEvaluations = new AtomicInteger();
+        AdmiralWorkspaceActions acceptingActions = new AdmiralWorkspaceActions(admiral, () -> {
+            gateEvaluations.incrementAndGet();
+            return true;
+        });
+        AdmiralWorkspaceActions rejectingActions = new AdmiralWorkspaceActions(admiral, () -> {
+            gateEvaluations.incrementAndGet();
+            return false;
+        });
+
+        for (AdmiralWorkspaceActions actions : List.of(acceptingActions, rejectingActions)) {
+            assertAll(
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            () -> actions.moveReusableCards(List.of(activeCard), RosterState.MAINTENANCE))
+                            .getMessage().contains("Swing event thread")),
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            () -> actions.addReusableShips(List.of(addedShip), RosterState.ACTIVE))
+                            .getMessage().contains("Swing event thread")),
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            () -> actions.removeReusableCards(List.of(activeCard)))
+                            .getMessage().contains("Swing event thread")),
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            () -> actions.adjustOneTimeShipQuantities(List.of(oneTimeShip), 1))
+                            .getMessage().contains("Swing event thread")),
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            () -> actions.updateAssignment(0, Assignment.empty().withRequiredEng(77)))
+                            .getMessage().contains("Swing event thread")),
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            () -> actions.setAssignmentCount(2))
+                            .getMessage().contains("Swing event thread")),
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            actions::solveAssignments)
+                            .getMessage().contains("Swing event thread")),
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            actions::clearAssignments)
+                            .getMessage().contains("Swing event thread")),
+                    () -> assertTrue(assertThrows(
+                            IllegalStateException.class,
+                            () -> actions.deploySolution(plannedSolution))
+                            .getMessage().contains("Swing event thread")));
+        }
+
+        assertAll(
+                () -> assertEquals(0, gateEvaluations.get()),
+                () -> assertSame(beforeRoster, admiral.getRoster()),
+                () -> assertEquals(beforeAssignments, admiral.getAssignments()),
+                () -> assertEquals(beforeAssignmentCount, admiral.getAssignmentCount()),
+                () -> assertEquals(beforeUsageCounts, admiral.getUsageCounts()));
+    }
+
+    /**
      * Fails immediately on any modal dialog method not explicitly overridden by a
      * test scenario.
      */

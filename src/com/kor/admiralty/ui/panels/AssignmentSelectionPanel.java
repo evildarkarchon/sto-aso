@@ -49,8 +49,8 @@ final class AssignmentSelectionPanel extends JPanel {
     private final Action actionDeployShips = new DeployShipsAction();
     private final GameData gameData;
     private final ShipArtwork shipArtwork;
-    private final Actions actions;
     private final AdmiralWorkspaceDialogs dialogs;
+    private final AdmiralWorkspaceActions actions;
     RosterView rosterView;
     private List<Assignment> assignments = List.of();
     List<CompositeSolution> solutions = new ArrayList<CompositeSolution>();
@@ -64,24 +64,24 @@ final class AssignmentSelectionPanel extends JPanel {
     private JButton btnNext;
 
     /**
-     * Creates Assignment planning with explicit lookup, Ship artwork, root-owned
-     * intent, and modal dialog dependencies.
+     * Creates Assignment planning with explicit lookup, Ship artwork, modal dialog,
+     * and root-owned intent dependencies.
      *
      * @param gameData    reference data used by Assignment and Event lookup
      * @param shipArtwork shared artwork used by Ship cards in displayed Solutions
-     * @param actions     root-owned boundary for planning and deployment intent
      * @param dialogs     consolidated modal message boundary
+     * @param actions     root-owned boundary for planning and deployment intent
      * @throws NullPointerException if a dependency is {@code null}
      */
     AssignmentSelectionPanel(
             GameData gameData,
             ShipArtwork shipArtwork,
-            Actions actions,
-            AdmiralWorkspaceDialogs dialogs) {
+            AdmiralWorkspaceDialogs dialogs,
+            AdmiralWorkspaceActions actions) {
         this.gameData = Objects.requireNonNull(gameData, "gameData");
         this.shipArtwork = Objects.requireNonNull(shipArtwork, "shipArtwork");
-        this.actions = Objects.requireNonNull(actions, "actions");
         this.dialogs = Objects.requireNonNull(dialogs, "dialogs");
+        this.actions = Objects.requireNonNull(actions, "actions");
         setLayout(new BorderLayout(0, 0));
 
         JPanel pnlTop = new JPanel();
@@ -343,37 +343,6 @@ final class AssignmentSelectionPanel extends JPanel {
         for (AssignmentPanel assignmentPanel : pnlAssignments) {
             assignmentPanel.setAssignment(null, null);
         }
-    }
-
-    /**
-     * Receives Assignment and Solution intent without exposing the bound Admiral.
-     */
-    interface Actions {
-
-        /**
-         * Applies one complete immutable user-intended Assignment state.
-         */
-        void updateAssignment(int assignmentIndex, Assignment intendedAssignment);
-
-        /**
-         * Selects how many Assignment slots participate in planning.
-         */
-        void setAssignmentCount(int assignmentCount);
-
-        /**
-         * Calculates ordered Solutions for the root's current projection.
-         */
-        List<CompositeSolution> solveAssignments();
-
-        /**
-         * Clears every currently participating Assignment.
-         */
-        void clearAssignments();
-
-        /**
-         * Deploys one identity-bearing Solution through the fixed Admiral.
-         */
-        DeploymentOutcome deploySolution(CompositeSolution solution);
     }
 
     private class AssignmentNumberAction extends AbstractAction {
