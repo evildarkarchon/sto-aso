@@ -10,6 +10,11 @@ package com.kor.admiralty.ui;
 
 import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.Admirals;
+import com.kor.admiralty.beans.Assignment;
+import com.kor.admiralty.beans.CompositeSolution;
+import com.kor.admiralty.beans.Deployment;
+import com.kor.admiralty.beans.RosterCard;
+import com.kor.admiralty.beans.RosterState;
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.ShipUsageRow;
 import com.kor.admiralty.enums.PlayerFaction;
@@ -103,9 +108,9 @@ class ShipUsagePanelTest {
         }
     }
 
-    /** A Ship Filter choice persists through Admiral replacement and window refresh. */
+    /** A Ship Filter choice persists through Admiral replacement and live usage clearing. */
     @Test
-    void selectedFilterAndOrderingSurviveReplacementAndRefresh() throws Exception {
+    void selectedFilterAndOrderingSurviveReplacementAndLiveUsageClear() throws Exception {
         GameData gameData = GameData.load(Path.of("test/resources/gamedata"));
         Admirals admirals = admirals(gameData);
         try (ShipArtwork artwork = ShipArtworkTestFixture.offline(tempDir.resolve("usage-artwork"), gameData)) {
@@ -127,11 +132,12 @@ class ShipUsagePanelTest {
                     }
 
                     List<ShipUsageRow> previous = rows(panel);
-                    admirals.getAdmirals().getLast().clearUsage();
                     publications.clear();
-                    panel.refresh();
+                    admirals.getAdmirals().getLast().clearUsage();
                     assertEquals(List.of(List.of()), publications);
                     assertEquals(32, previous.getFirst().deploymentCount());
+                    assertFalse(button(panel, "Small Craft").isSelected());
+                    assertTrue(button(panel, LabelLeastUsed).isSelected());
                     button(panel, "Small Craft").doClick();
                     assertEquals(List.of("Class F Shuttle"), names(panel));
                 } finally {
@@ -143,9 +149,10 @@ class ShipUsagePanelTest {
 
     /** Native-free usage content obeys the named presentation's EDT and non-null contracts. */
     @Test
-    void constructionRefreshAndDisposeRequireEventThread() throws Exception {
+    void constructionDisposeAndLiveCallbacksRequireEventThread() throws Exception {
         GameData gameData = GameData.load(Path.of("test/resources/gamedata"));
         Admirals admirals = admirals(gameData);
+        Ship bortas = gameData.ship("I.K.S. Bortas");
         try (ShipArtwork artwork = ShipArtworkTestFixture.offline(tempDir.resolve("usage-artwork"), gameData)) {
             assertThrows(IllegalStateException.class, () -> new ShipUsagePanel(admirals, artwork));
             assertThrows(IllegalStateException.class, () -> new ShipUsagePanel(admirals, artwork, label -> true));
@@ -154,7 +161,10 @@ class ShipUsagePanelTest {
                 assertThrows(NullPointerException.class, () -> new ShipUsagePanel(admirals, artwork, null));
                 panel[0] = new ShipUsagePanel(admirals, artwork);
             });
-            assertThrows(IllegalStateException.class, panel[0]::refresh);
+            Admiral tracked = admirals.getAdmirals().getFirst();
+            assertThrows(IllegalStateException.class,
+                    () -> tracked.addReusableShips(List.of(bortas), RosterState.ACTIVE));
+            assertThrows(IllegalStateException.class, tracked::clearUsage);
             assertThrows(IllegalStateException.class, panel[0]::dispose);
             SwingUtilities.invokeAndWait(panel[0]::dispose);
         }
@@ -564,11 +574,437 @@ class ShipUsagePanelTest {
         }
     }
 
+    /** Live reusable Roster edits update rows and Ship Artwork, skipping Active/Maintenance moves. */
+    @Test
+    void liveReusableRosterEditsUpdateRowsAndArtworkWithoutPublishingMaintenanceMoves() throws Exception {
+        GameData gameData = GameData.load(Path.of("test/resources/gamedata"));
+        Ship enterprise = gameData.ship("U.S.S. Enterprise");
+        Ship bortas = gameData.ship("I.K.S. Bortas");
+        Admiral admiral = Admiral.restore(gameData, "Picard", PlayerFaction.Federation,
+                List.of(), List.of(), List.of(), Map.of(enterprise, 5), true);
+        Admirals admirals = Admirals.restore(gameData, List.of(admiral));
+
+        try (ShipArtwork artwork = ShipArtworkTestFixture.offline(tempDir.resolve("usage-reusable"), gameData)) {
+            SwingUtilities.invokeAndWait(() -> {
+                ShipUsagePanel panel = new ShipUsagePanel(admirals, artwork);
+                try {
+                    List<List<ShipUsageRow>> publications = observe(panel);
+                    assertEquals(List.of(new ShipUsageRow(enterprise, 5, false, false)), rows(panel));
+                    assertSame(artwork.forShip(enterprise, ShipArtwork.Presentation.GENERIC),
+                            renderedArtworkIcon(panel, 0));
+
+                    // Adding a reusable copy of a historical-only Ship upgrades its row and artwork in 1 publication.
+                    publications.clear();
+                    admiral.addReusableShips(List.of(enterprise), RosterState.ACTIVE);
+                    assertEquals(1, publications.size());
+                    assertEquals(List.of(new ShipUsageRow(enterprise, 5, true, true)), rows(panel));
+                    assertSame(artwork.forShip(enterprise, ShipArtwork.Presentation.SPECIFIC),
+                            renderedArtworkIcon(panel, 0));
+
+                    // Adding a new reusable Ship to Maintenance inserts a zero-usage row with specific artwork.
+                    publications.clear();
+                    admiral.addReusableShips(List.of(bortas), RosterState.MAINTENANCE);
+                    assertEquals(1, publications.size());
+                    assertEquals(List.of(
+                            new ShipUsageRow(enterprise, 5, true, true),
+                            new ShipUsageRow(bortas, 0, true, true)), rows(panel));
+                    assertSame(artwork.forShip(bortas, ShipArtwork.Presentation.SPECIFIC),
+                            renderedArtworkIcon(panel, 1));
+
+                    // Moving reusable Ships between Active and Maintenance emits zero publications.
+                    RosterCard enterpriseCard = admiral.getRoster().getActiveCards().getFirst();
+                    publications.clear();
+                    admiral.moveReusableCards(List.of(enterpriseCard), RosterState.MAINTENANCE);
+                    assertEquals(0, publications.size());
+                    RosterCard enterpriseInMaintenance = admiral.getRoster().getMaintenanceCards().stream()
+                            .filter(card -> card.getShip().equals(enterprise)).findFirst().orElseThrow();
+                    admiral.moveReusableCards(List.of(enterpriseInMaintenance), RosterState.ACTIVE);
+                    assertEquals(0, publications.size());
+
+                    // Removing an unused reusable Ship removes its row in 1 publication.
+                    RosterCard bortasCard = admiral.getRoster().getMaintenanceCards().getFirst();
+                    publications.clear();
+                    admiral.removeReusableCards(List.of(bortasCard));
+                    assertEquals(1, publications.size());
+                    assertEquals(List.of(new ShipUsageRow(enterprise, 5, true, true)), rows(panel));
+
+                    // Removing a historically used reusable Ship retains its count and downgrades artwork to generic.
+                    RosterCard activeEnterprise = admiral.getRoster().getActiveCards().getFirst();
+                    publications.clear();
+                    admiral.removeReusableCards(List.of(activeEnterprise));
+                    assertEquals(1, publications.size());
+                    assertEquals(List.of(new ShipUsageRow(enterprise, 5, false, false)), rows(panel));
+                    assertSame(artwork.forShip(enterprise, ShipArtwork.Presentation.GENERIC),
+                            renderedArtworkIcon(panel, 0));
+                } finally {
+                    panel.dispose();
+                }
+            });
+        }
+    }
+
+    /** Live One-Time Ship adjustments publish only on 0 <-> 1 membership boundaries when rows change. */
+    @Test
+    void liveOneTimeRosterEditsPublishOnlyBoundaryMembershipTransitions() throws Exception {
+        GameData gameData = GameData.load(Path.of("test/resources/gamedata"));
+        Ship enterprise = gameData.ship("U.S.S. Enterprise");
+        Ship runabout = gameData.ship("Danube Runabout");
+        Ship shuttle = gameData.ship("Class F Shuttle");
+        Admiral admiral = Admiral.restore(gameData, "Janeway", PlayerFaction.Federation,
+                List.of(shuttle), List.of(), List.of(), Map.of(enterprise, 3), true);
+        Admirals admirals = Admirals.restore(gameData, List.of(admiral));
+
+        try (ShipArtwork artwork = ShipArtworkTestFixture.offline(tempDir.resolve("usage-onetime"), gameData)) {
+            SwingUtilities.invokeAndWait(() -> {
+                ShipUsagePanel panel = new ShipUsagePanel(admirals, artwork);
+                try {
+                    List<List<ShipUsageRow>> publications = observe(panel);
+
+                    // 0 -> 1 adds an absent One-Time Ship with generic Ship Artwork in 1 publication.
+                    publications.clear();
+                    admiral.adjustOneTimeShipQuantity(runabout, 1);
+                    assertEquals(1, publications.size());
+                    ShipUsageRow runaboutRow = rowByName(panel, "Danube Runabout");
+                    assertEquals(new ShipUsageRow(runabout, 0, true, false), runaboutRow);
+                    assertSame(artwork.forShip(runabout, ShipArtwork.Presentation.GENERIC),
+                            renderedArtworkIcon(panel, rows(panel).indexOf(runaboutRow)));
+
+                    // 1 -> 2 and 2 -> 1 emit zero publications.
+                    publications.clear();
+                    admiral.adjustOneTimeShipQuantity(runabout, 1);
+                    admiral.adjustOneTimeShipQuantity(runabout, -1);
+                    assertEquals(0, publications.size());
+
+                    // 1 -> 0 removes an unused One-Time Ship in 1 publication.
+                    publications.clear();
+                    admiral.adjustOneTimeShipQuantity(runabout, -1);
+                    assertEquals(1, publications.size());
+                    assertFalse(names(panel).contains("Danube Runabout"));
+
+                    // Historical-only Ship gaining/losing a One-Time copy flips inCurrentRoster on 0 <-> 1 only.
+                    publications.clear();
+                    admiral.adjustOneTimeShipQuantity(enterprise, 1);
+                    assertEquals(1, publications.size());
+                    assertEquals(new ShipUsageRow(enterprise, 3, true, false), rowByName(panel, "U.S.S. Enterprise"));
+                    assertSame(artwork.forShip(enterprise, ShipArtwork.Presentation.GENERIC),
+                            renderedArtworkIcon(panel, 0));
+
+                    publications.clear();
+                    admiral.adjustOneTimeShipQuantity(enterprise, 1);
+                    admiral.adjustOneTimeShipQuantity(enterprise, -1);
+                    assertEquals(0, publications.size());
+
+                    publications.clear();
+                    admiral.adjustOneTimeShipQuantity(enterprise, -1);
+                    assertEquals(1, publications.size());
+                    assertEquals(new ShipUsageRow(enterprise, 3, false, false), rowByName(panel, "U.S.S. Enterprise"));
+
+                    // One-Time adjustments on a Ship already owned as reusable leave its row unchanged -> 0 pubs.
+                    publications.clear();
+                    admiral.adjustOneTimeShipQuantity(shuttle, 1);
+                    admiral.adjustOneTimeShipQuantity(shuttle, -1);
+                    assertEquals(0, publications.size());
+                } finally {
+                    panel.dispose();
+                }
+            });
+        }
+    }
+
+    /** Direct clearUsage updates in-scope rows live, preserves filter/sort, and skips empty history. */
+    @Test
+    void liveDirectClearUsageUpdatesInScopeRowsAndIgnoresEmptyHistory() throws Exception {
+        GameData gameData = GameData.load(Path.of("test/resources/gamedata"));
+        Ship enterprise = gameData.ship("U.S.S. Enterprise");
+        Ship shuttle = gameData.ship("Class F Shuttle");
+        Ship bortas = gameData.ship("I.K.S. Bortas");
+        Admiral activeAdmiral = Admiral.restore(gameData, "Sisko", PlayerFaction.Federation,
+                List.of(shuttle), List.of(), List.of(),
+                Map.of(enterprise, 9, shuttle, 4), true);
+        Admiral restoredZeroHistorical = Admiral.restore(gameData, "Dax", PlayerFaction.Federation,
+                List.of(shuttle), List.of(), List.of(),
+                Map.of(bortas, 0, shuttle, 0), true);
+        Admiral restoredZeroOwnedOnly = Admiral.restore(gameData, "Odo", PlayerFaction.Klingon,
+                List.of(shuttle), List.of(), List.of(),
+                Map.of(shuttle, 0), true);
+        Admirals admirals = Admirals.restore(gameData,
+                List.of(activeAdmiral, restoredZeroHistorical, restoredZeroOwnedOnly));
+
+        try (ShipArtwork artwork = ShipArtworkTestFixture.offline(tempDir.resolve("usage-clear-direct"), gameData)) {
+            SwingUtilities.invokeAndWait(() -> {
+                ShipUsagePanel panel = new ShipUsagePanel(admirals, artwork);
+                try {
+                    JComboBox<?> selector = children(panel, JComboBox.class).getFirst();
+                    List<List<ShipUsageRow>> publications = observe(panel);
+
+                    // Select Sisko, switch to Least Used and filter out Klingon ships.
+                    button(panel, LabelLeastUsed).doClick();
+                    button(panel, "Klingon").doClick();
+                    selector.setSelectedIndex(5);
+                    assertEquals(List.of(
+                            new ShipUsageRow(shuttle, 4, true, true),
+                            new ShipUsageRow(enterprise, 9, false, false)), rows(panel));
+
+                    publications.clear();
+                    activeAdmiral.clearUsage();
+                    assertEquals(1, publications.size());
+                    assertEquals(List.of(new ShipUsageRow(shuttle, 0, true, true)), rows(panel));
+                    assertFalse(button(panel, "Klingon").isSelected());
+                    assertTrue(button(panel, LabelLeastUsed).isSelected());
+
+                    // Clearing already-empty usage is a silent no-op with zero publications.
+                    publications.clear();
+                    activeAdmiral.clearUsage();
+                    assertEquals(0, publications.size());
+
+                    // Re-enable Klingon filter and verify restored zero-count historical-only row drops on clear.
+                    button(panel, "Klingon").doClick();
+                    selector.setSelectedIndex(6);
+                    assertEquals(List.of("Class F Shuttle", "I.K.S. Bortas"), names(panel));
+                    publications.clear();
+                    restoredZeroHistorical.clearUsage();
+                    assertEquals(1, publications.size());
+                    assertEquals(List.of(new ShipUsageRow(shuttle, 0, true, true)), rows(panel));
+
+                    // Clearing restored zero-count usage for an already-owned Ship leaves rows identical -> 0 pubs.
+                    selector.setSelectedIndex(7);
+                    assertEquals(List.of(new ShipUsageRow(shuttle, 0, true, true)), rows(panel));
+                    publications.clear();
+                    restoredZeroOwnedOnly.clearUsage();
+                    assertEquals(0, publications.size());
+                } finally {
+                    panel.dispose();
+                }
+            });
+        }
+    }
+
+    /** Deploying a Solution publishes updated counts and Roster state once despite both events firing. */
+    @Test
+    void liveDeploymentUpdatesCountsAndRosterInSinglePublication() throws Exception {
+        GameData gameData = GameData.load(Path.of("test/resources/gamedata"));
+        Ship enterprise = gameData.ship("U.S.S. Enterprise");
+        Ship runabout = gameData.ship("Danube Runabout");
+        Admiral reusableAdmiral = Admiral.restore(gameData, "Archer", PlayerFaction.Federation,
+                List.of(enterprise), List.of(), List.of(), Map.of(enterprise, 2), true);
+        Admiral oneTimeAdmiral = Admiral.restore(gameData, "Pike", PlayerFaction.Federation,
+                List.of(), List.of(), List.of(runabout, runabout), Map.of(), true);
+        Admirals admirals = Admirals.restore(gameData, List.of(reusableAdmiral, oneTimeAdmiral));
+
+        try (ShipArtwork artwork = ShipArtworkTestFixture.offline(tempDir.resolve("usage-deploy"), gameData)) {
+            SwingUtilities.invokeAndWait(() -> {
+                ShipUsagePanel panel = new ShipUsagePanel(admirals, artwork);
+                try {
+                    JComboBox<?> selector = children(panel, JComboBox.class).getFirst();
+                    List<List<ShipUsageRow>> publications = observe(panel);
+
+                    // Reusable deployment on Archer: strictly 1 publication, count 2 -> 3, filter & sort preserved.
+                    button(panel, LabelLeastUsed).doClick();
+                    button(panel, "Klingon").doClick();
+                    selector.setSelectedIndex(5);
+                    reusableAdmiral.setAssignment(0, Assignment.empty().withRequirements(10, 10, 10, 0));
+                    CompositeSolution reusableSolution = reusableAdmiral.solveAssignments().getFirst();
+                    publications.clear();
+                    assertInstanceOf(Deployment.class, reusableAdmiral.deploySolution(reusableSolution));
+                    assertEquals(1, publications.size());
+                    assertEquals(List.of(new ShipUsageRow(enterprise, 3, true, true)), rows(panel));
+                    assertSame(artwork.forShip(enterprise, ShipArtwork.Presentation.SPECIFIC),
+                            renderedArtworkIcon(panel, 0));
+                    assertFalse(button(panel, "Klingon").isSelected());
+                    assertTrue(button(panel, LabelLeastUsed).isSelected());
+
+                    // One-Time deployments on Pike: 2 -> 1 stays inCurrentRoster; 1 -> 0 becomes historical-only.
+                    selector.setSelectedIndex(6);
+                    oneTimeAdmiral.setAssignment(0, Assignment.empty().withRequirements(1, 1, 1, 0));
+                    CompositeSolution firstOneTime = oneTimeAdmiral.solveAssignments().getFirst();
+                    publications.clear();
+                    assertInstanceOf(Deployment.class, oneTimeAdmiral.deploySolution(firstOneTime));
+                    assertEquals(1, publications.size());
+                    assertEquals(List.of(new ShipUsageRow(runabout, 1, true, false)), rows(panel));
+                    assertSame(artwork.forShip(runabout, ShipArtwork.Presentation.GENERIC),
+                            renderedArtworkIcon(panel, 0));
+
+                    CompositeSolution lastOneTime = oneTimeAdmiral.solveAssignments().getFirst();
+                    publications.clear();
+                    assertInstanceOf(Deployment.class, oneTimeAdmiral.deploySolution(lastOneTime));
+                    assertEquals(1, publications.size());
+                    assertEquals(List.of(new ShipUsageRow(runabout, 2, false, false)), rows(panel));
+                    assertSame(artwork.forShip(runabout, ShipArtwork.Presentation.GENERIC),
+                            renderedArtworkIcon(panel, 0));
+                } finally {
+                    panel.dispose();
+                }
+            });
+        }
+    }
+
+    /** Clear usage batches multi-Admiral clears locally, syncs other open panels live, and survives re-entrant dispose. */
+    @Test
+    void clearUsageBatchesLocalMultiAdmiralClearWhileSyncingSecondOpenPanelLive() throws Exception {
+        GameData gameData = GameData.load(Path.of("test/resources/gamedata"));
+        Ship enterprise = gameData.ship("U.S.S. Enterprise");
+        Ship shuttle = gameData.ship("Class F Shuttle");
+        Admiral fed = Admiral.restore(gameData, "Fed", PlayerFaction.Federation,
+                List.of(shuttle), List.of(), List.of(), Map.of(enterprise, 5), true);
+        Admiral romFed = Admiral.restore(gameData, "RomFed", PlayerFaction.RomulanFed,
+                List.of(shuttle), List.of(), List.of(), Map.of(enterprise, 7), true);
+        Admiral kdf = Admiral.restore(gameData, "Kdf", PlayerFaction.Klingon,
+                List.of(shuttle), List.of(), List.of(), Map.of(enterprise, 11), true);
+        Admirals admirals = Admirals.restore(gameData, List.of(fed, romFed, kdf));
+
+        try (ShipArtwork artwork = ShipArtworkTestFixture.offline(tempDir.resolve("usage-batch"), gameData)) {
+            SwingUtilities.invokeAndWait(() -> {
+                ShipUsagePanel primary = new ShipUsagePanel(admirals, artwork, label -> true);
+                ShipUsagePanel secondary = new ShipUsagePanel(admirals, artwork, label -> true);
+                try {
+                    JComboBox<?> primarySelector = children(primary, JComboBox.class).getFirst();
+                    List<List<ShipUsageRow>> primaryPublications = observe(primary);
+                    List<List<ShipUsageRow>> secondaryPublications = observe(secondary);
+
+                    // Primary clears Federation Admirals (fed + romFed): strictly 1 local publication;
+                    // secondary (All Admirals) updates live to kdf's remaining count (11).
+                    primarySelector.setSelectedIndex(1);
+                    primaryPublications.clear();
+                    secondaryPublications.clear();
+                    button(primary, LabelClearUsageData).doClick();
+                    assertEquals(1, primaryPublications.size());
+                    assertEquals(List.of(new ShipUsageRow(shuttle, 0, true, true)), rows(primary));
+                    assertEquals(List.of(new ShipUsageRow(shuttle, 0, true, true)), primaryPublications.getFirst());
+                    assertEquals(11, deploymentCount(rows(secondary), "U.S.S. Enterprise"));
+                    assertFalse(secondaryPublications.isEmpty());
+
+                    // Re-entrant dispose during the clear loop stops cleanly without throwing or republishing.
+                    primarySelector.setSelectedIndex(0);
+                    primaryPublications.clear();
+                    secondaryPublications.clear();
+                    kdf.addPropertyChangeListener(event -> {
+                        if (Admiral.PROP_USAGE.equals(event.getPropertyName())) {
+                            primary.dispose();
+                        }
+                    });
+                    assertDoesNotThrow(() -> button(primary, LabelClearUsageData).doClick());
+                    assertEquals(0, primaryPublications.size());
+                    assertEquals(List.of(new ShipUsageRow(shuttle, 0, true, true)), rows(secondary));
+                    assertEquals(1, secondaryPublications.size());
+                } finally {
+                    primary.dispose();
+                    secondary.dispose();
+                }
+            });
+        }
+    }
+
+    /** Live Roster edits, deployments, and usage clears obey scope isolation and dynamic Admiral lifecycle. */
+    @Test
+    void liveRosterDeploymentAndUsageMutationsRespectActiveScopeAndDynamicAdmirals() throws Exception {
+        GameData gameData = GameData.load(Path.of("test/resources/gamedata"));
+        Ship enterprise = gameData.ship("U.S.S. Enterprise");
+        Ship bortas = gameData.ship("I.K.S. Bortas");
+        Ship runabout = gameData.ship("Danube Runabout");
+        Admiral fedA = Admiral.restore(gameData, "FedA", PlayerFaction.Federation,
+                List.of(enterprise), List.of(), List.of(), Map.of(enterprise, 2), true);
+        Admiral fedB = Admiral.restore(gameData, "FedB", PlayerFaction.RomulanFed,
+                List.of(enterprise), List.of(), List.of(), Map.of(enterprise, 3), true);
+        Admiral kdf = Admiral.restore(gameData, "Kdf", PlayerFaction.Klingon,
+                List.of(bortas), List.of(), List.of(), Map.of(bortas, 4), true);
+        Admirals admirals = Admirals.restore(gameData, List.of(fedA, fedB, kdf));
+
+        try (ShipArtwork artwork = ShipArtworkTestFixture.offline(tempDir.resolve("usage-scopes"), gameData)) {
+            SwingUtilities.invokeAndWait(() -> {
+                ShipUsagePanel panel = new ShipUsagePanel(admirals, artwork);
+                try {
+                    JComboBox<?> selector = children(panel, JComboBox.class).getFirst();
+                    List<List<ShipUsageRow>> publications = observe(panel);
+
+                    // Select Federation Admirals: out-of-scope Klingon Roster, deploy, and clear emit 0 pubs.
+                    selector.setSelectedIndex(1);
+                    assertEquals(List.of(new ShipUsageRow(enterprise, 5, true, true)), rows(panel));
+
+                    kdf.setAssignment(0, Assignment.empty().withRequirements(10, 10, 10, 0));
+                    CompositeSolution kdfSolution = kdf.solveAssignments().getFirst();
+                    publications.clear();
+                    assertInstanceOf(Deployment.class, kdf.deploySolution(kdfSolution));
+                    kdf.adjustOneTimeShipQuantity(runabout, 1);
+                    kdf.clearUsage();
+                    assertEquals(0, publications.size());
+
+                    // Multi-Admiral reusable ownership in Federation group: removing from fedA keeps
+                    // inReusableRoster=true (0 pubs); removing from fedB downgrades to generic artwork (1 pub).
+                    publications.clear();
+                    fedA.removeReusableCards(List.of(fedA.getRoster().getActiveCards().getFirst()));
+                    assertEquals(0, publications.size());
+                    assertTrue(rowByName(panel, "U.S.S. Enterprise").inReusableRoster());
+
+                    fedB.removeReusableCards(List.of(fedB.getRoster().getActiveCards().getFirst()));
+                    assertEquals(1, publications.size());
+                    assertEquals(List.of(new ShipUsageRow(enterprise, 5, false, false)), rows(panel));
+                    assertSame(artwork.forShip(enterprise, ShipArtwork.Presentation.GENERIC),
+                            renderedArtworkIcon(panel, 0));
+
+                    // Single Admiral scope (fedA): edits on fedB and kdf emit 0 pubs; edits on fedA publish live.
+                    selector.setSelectedIndex(5);
+                    publications.clear();
+                    fedB.addReusableShips(List.of(enterprise), RosterState.ACTIVE);
+                    fedB.clearUsage();
+                    kdf.addReusableShips(List.of(runabout), RosterState.ACTIVE);
+                    assertEquals(0, publications.size());
+
+                    fedA.addReusableShips(List.of(enterprise), RosterState.ACTIVE);
+                    assertEquals(1, publications.size());
+                    assertEquals(List.of(new ShipUsageRow(enterprise, 2, true, true)), rows(panel));
+
+                    // Dynamic Admiral added while panel is open gains full live Roster, deploy, and clear sync.
+                    selector.setSelectedIndex(0); // All Admirals
+                    Admiral dynamic = admirals.addAdmiral();
+                    dynamic.setName("Dynamic");
+
+                    publications.clear();
+                    dynamic.addReusableShips(List.of(bortas), RosterState.ACTIVE);
+                    assertEquals(0, publications.size()); // bortas already owned reusable by kdf with count 0
+                    dynamic.addReusableShips(List.of(gameData.ship("R.R.W. Dhelan")), RosterState.ACTIVE);
+                    assertEquals(1, publications.size());
+                    assertEquals(new ShipUsageRow(gameData.ship("R.R.W. Dhelan"), 0, true, true),
+                            rowByName(panel, "R.R.W. Dhelan"));
+
+                    dynamic.setAssignment(0, Assignment.empty().withRequirements(10, 10, 10, 0));
+                    CompositeSolution dynamicSolution = dynamic.solveAssignments().getFirst();
+                    publications.clear();
+                    assertInstanceOf(Deployment.class, dynamic.deploySolution(dynamicSolution));
+                    assertEquals(1, publications.size());
+                    assertTrue(deploymentCount(rows(panel), "R.R.W. Dhelan") == 1
+                            || deploymentCount(rows(panel), "I.K.S. Bortas") == 1);
+
+                    publications.clear();
+                    dynamic.clearUsage();
+                    assertEquals(1, publications.size());
+                    assertEquals(0, deploymentCount(rows(panel), "R.R.W. Dhelan"));
+                    assertEquals(0, deploymentCount(rows(panel), "I.K.S. Bortas"));
+
+                    // Removing dynamic Admiral detaches both listeners; later mutations emit 0 pubs.
+                    admirals.removeAdmiral(dynamic);
+                    publications.clear();
+                    dynamic.addReusableShips(List.of(gameData.ship("Jem'Hadar Vanguard Carrier")), RosterState.ACTIVE);
+                    dynamic.adjustOneTimeShipQuantity(runabout, 1);
+                    dynamic.setAssignment(0, Assignment.empty().withRequirements(10, 10, 10, 0));
+                    CompositeSolution detachedSolution = dynamic.solveAssignments().getFirst();
+                    assertInstanceOf(Deployment.class, dynamic.deploySolution(detachedSolution));
+                    dynamic.clearUsage();
+                    assertEquals(0, publications.size());
+                    assertFalse(names(panel).contains("Jem'Hadar Vanguard Carrier"));
+                } finally {
+                    panel.dispose();
+                }
+            });
+        }
+    }
+
     /** Dispose is idempotent, detaches all listeners (including added Admirals), and disables callbacks. */
     @Test
     void disposeDetachesAllListenersAndMakesSubsequentOperationsNoOps() throws Exception {
         GameData gameData = GameData.load(Path.of("test/resources/gamedata"));
         Admirals admirals = admirals(gameData);
+        Ship bortas = gameData.ship("I.K.S. Bortas");
+        Ship runabout = gameData.ship("Danube Runabout");
         try (ShipArtwork artwork = ShipArtworkTestFixture.offline(tempDir.resolve("usage-artwork"), gameData)) {
             SwingUtilities.invokeAndWait(() -> {
                 AtomicInteger confirmationCalls = new AtomicInteger();
@@ -579,32 +1015,46 @@ class ShipUsagePanelTest {
                 JComboBox<?> selector = children(panel, JComboBox.class).getFirst();
                 List<List<ShipUsageRow>> publications = observe(panel);
 
-                // Add a dynamic Admiral after construction so dispose must detach it too.
+                // Add a dynamic Admiral after construction so dispose must detach both of its listeners too.
                 Admiral initialAdmiral = admirals.getAdmirals().getFirst();
                 Admiral dynamicAdmiral = admirals.addAdmiral();
+                dynamicAdmiral.addReusableShips(List.of(bortas), RosterState.ACTIVE);
                 int itemCountBeforeDispose = selector.getItemCount();
 
                 panel.dispose();
                 assertDoesNotThrow(panel::dispose);
 
                 publications.clear();
-                admirals.addAdmiral();
-                admirals.removeAdmiral(dynamicAdmiral);
-                initialAdmiral.setName("Renamed After Dispose");
-                initialAdmiral.setFaction(PlayerFaction.Klingon);
-                dynamicAdmiral.setName("Dynamic Renamed After Dispose");
-                dynamicAdmiral.setFaction(PlayerFaction.RomulanKDF);
-
-                panel.refresh();
                 button(panel, LabelDefaultSort).doClick();
                 button(panel, LabelMostUsed).doClick();
                 button(panel, LabelLeastUsed).doClick();
                 button(panel, LabelClearUsageData).doClick();
+                assertEquals(0, confirmationCalls.get());
+                assertFalse(initialAdmiral.getUsageCounts().isEmpty());
+
+                // Post-dispose Roster edits, deployments, usage clears, and membership edits emit 0 publications.
+                initialAdmiral.setName("Renamed After Dispose");
+                initialAdmiral.setFaction(PlayerFaction.Klingon);
+                initialAdmiral.addReusableShips(List.of(bortas), RosterState.ACTIVE);
+                initialAdmiral.adjustOneTimeShipQuantity(runabout, 1);
+                initialAdmiral.setAssignment(0, Assignment.empty().withRequirements(10, 10, 10, 0));
+                assertInstanceOf(Deployment.class,
+                        initialAdmiral.deploySolution(initialAdmiral.solveAssignments().getFirst()));
+                initialAdmiral.clearUsage();
+
+                dynamicAdmiral.setName("Dynamic Renamed After Dispose");
+                dynamicAdmiral.setFaction(PlayerFaction.RomulanKDF);
+                dynamicAdmiral.adjustOneTimeShipQuantity(runabout, 1);
+                dynamicAdmiral.setAssignment(0, Assignment.empty().withRequirements(10, 10, 10, 0));
+                assertInstanceOf(Deployment.class,
+                        dynamicAdmiral.deploySolution(dynamicAdmiral.solveAssignments().getFirst()));
+                dynamicAdmiral.clearUsage();
+
+                admirals.addAdmiral();
+                admirals.removeAdmiral(dynamicAdmiral);
 
                 assertEquals(0, publications.size());
-                assertEquals(0, confirmationCalls.get());
                 assertEquals(itemCountBeforeDispose, selector.getItemCount());
-                assertFalse(initialAdmiral.getUsageCounts().isEmpty());
             });
         }
     }
@@ -660,6 +1110,28 @@ class ShipUsagePanelTest {
             rows.add((ShipUsageRow) model.getElementAt(index));
         }
         return List.copyOf(rows);
+    }
+
+    /** Returns the visible usage row for one named Ship. */
+    private static ShipUsageRow rowByName(Container panel, String shipName) {
+        return rows(panel).stream()
+                .filter(row -> row.ship().getName().equals(shipName))
+                .findFirst().orElseThrow();
+    }
+
+    /** Renders one usage row through the list's installed cell renderer and returns its artwork icon. */
+    @SuppressWarnings("unchecked")
+    private static Icon renderedArtworkIcon(Container panel, int rowIndex) {
+        JList<ShipUsageRow> list = (JList<ShipUsageRow>) children(panel, JList.class).getFirst();
+        ShipUsageRow row = list.getModel().getElementAt(rowIndex);
+        Component rendered = list.getCellRenderer()
+                .getListCellRendererComponent(list, row, rowIndex, false, false);
+        assertInstanceOf(Container.class, rendered);
+        return children((Container) rendered, JLabel.class).stream()
+                .map(JLabel::getIcon)
+                .filter(icon -> icon != null)
+                .findFirst()
+                .orElseThrow();
     }
 
     /** Returns the deployment count for one named Ship in the visible snapshot. */

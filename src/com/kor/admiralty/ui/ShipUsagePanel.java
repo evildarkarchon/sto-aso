@@ -18,6 +18,8 @@ package com.kor.admiralty.ui;
 
 import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.Admirals;
+import com.kor.admiralty.beans.RosterChange;
+import com.kor.admiralty.beans.RosterChangeListener;
 import com.kor.admiralty.beans.ShipUsageRow;
 import com.kor.admiralty.enums.PlayerFaction;
 import com.kor.admiralty.enums.ShipUsageSortOrder;
@@ -62,10 +64,12 @@ final class ShipUsagePanel extends JPanel {
     private final ShipFilterView<ShipUsageRow, ShipUsageSortOrder> pnlShips;
     private final UsageScopeComboBoxModel scopeModel = new UsageScopeComboBoxModel();
     private final JComboBox<UsageScope> cbxAdmirals;
-    private final Map<Admiral, AdmiralScope> scopesByAdmiral = new IdentityHashMap<Admiral, AdmiralScope>();
+    private final Map<Admiral, TrackedAdmiral> trackedAdmirals = new IdentityHashMap<Admiral, TrackedAdmiral>();
     private final PropertyChangeListener admiralsListener = this::handleAdmiralsChange;
     private final PropertyChangeListener admiralListener = this::handleAdmiralChange;
+    private List<ShipUsageRow> lastPresentedRows;
     private boolean suppressingSelectionEvents;
+    private boolean clearingUsage;
     private boolean disposed;
 
     /**
@@ -172,8 +176,9 @@ final class ShipUsagePanel extends JPanel {
         grpSortBy.add(btnLeastUsed);
 
         // Install the complete usage preset before any history is published.
-        pnlShips = new ShipFilterViews(shipArtwork).shipUsage(
-                admirals.getShipUsageRows(admirals.getAdmirals()));
+        List<ShipUsageRow> initialRows = admirals.getShipUsageRows(admirals.getAdmirals());
+        lastPresentedRows = initialRows;
+        pnlShips = new ShipFilterViews(shipArtwork).shipUsage(initialRows);
         add(pnlShips);
 
         reconcileScopes(GroupScope.ALL);
@@ -184,24 +189,9 @@ final class ShipUsagePanel extends JPanel {
     }
 
     /**
-     * Reconciles represented Admirals against live container membership and
-     * publishes the active scope while retaining the chosen filter and order.
-     *
-     * @throws IllegalStateException if called outside the event-dispatch thread
-     */
-    void refresh() {
-        Swing.requireEventDispatchThread("refresh Ship usage");
-        if (disposed) {
-            return;
-        }
-        UsageScope activeScope = reconcileScopes(selectedScope());
-        presentScope(activeScope);
-    }
-
-    /**
      * Releases all domain listeners owned by this panel on the EDT. Repeated
-     * calls are safe no-ops and subsequent refreshes or action callbacks perform
-     * no mutations or publications.
+     * calls are safe no-ops and subsequent action callbacks or domain
+     * notifications perform no mutations or publications.
      *
      * @throws IllegalStateException if called outside the event-dispatch thread
      */
@@ -214,10 +204,12 @@ final class ShipUsagePanel extends JPanel {
         // ownership is being dismantled.
         disposed = true;
         admirals.removePropertyChangeListener(admiralsListener);
-        for (Admiral admiral : List.copyOf(scopesByAdmiral.keySet())) {
+        for (Admiral admiral : List.copyOf(trackedAdmirals.keySet())) {
+            TrackedAdmiral tracked = trackedAdmirals.get(admiral);
             admiral.removePropertyChangeListener(admiralListener);
+            admiral.removeRosterChangeListener(tracked.rosterListener());
         }
-        scopesByAdmiral.clear();
+        trackedAdmirals.clear();
     }
 
     /**
@@ -243,21 +235,21 @@ final class ShipUsagePanel extends JPanel {
     }
 
     /**
-     * Synchronizes individual Admiral name and faction edits without redundant
-     * publications.
+     * Synchronizes individual Admiral name, faction, and usage edits without
+     * redundant publications.
      */
     private void handleAdmiralChange(PropertyChangeEvent event) {
         if (disposed || !(event.getSource() instanceof Admiral admiral)) {
             return;
         }
         Swing.requireEventDispatchThread("synchronize Ship usage Admiral");
-        AdmiralScope scope = scopesByAdmiral.get(admiral);
-        if (scope == null) {
+        TrackedAdmiral tracked = trackedAdmirals.get(admiral);
+        if (tracked == null) {
             return;
         }
         String property = event.getPropertyName();
         if (Admiral.PROP_NAME.equals(property)) {
-            int index = scopeModel.getIndexOf(scope);
+            int index = scopeModel.getIndexOf(tracked.scope());
             if (index >= 0) {
                 suppressingSelectionEvents = true;
                 try {
@@ -272,6 +264,29 @@ final class ShipUsagePanel extends JPanel {
                 && selectedScope() instanceof GroupScope group
                 && group.isFactionGroup()) {
             presentScope(group);
+        } else if (Admiral.PROP_USAGE.equals(property) && !clearingUsage) {
+            UsageScope activeScope = selectedScope();
+            if (activeScope.includes(admiral)) {
+                presentScopeIfChanged(activeScope);
+            }
+        }
+    }
+
+    /**
+     * Synchronizes live Roster changes for tracked Admirals in the active scope,
+     * publishing only when projected usage rows actually change.
+     */
+    private void handleRosterChange(Admiral admiral, RosterChange change) {
+        if (disposed) {
+            return;
+        }
+        Swing.requireEventDispatchThread("synchronize Ship usage Roster");
+        if (!trackedAdmirals.containsKey(admiral)) {
+            return;
+        }
+        UsageScope activeScope = selectedScope();
+        if (activeScope.includes(admiral)) {
+            presentScopeIfChanged(activeScope);
         }
     }
 
@@ -284,8 +299,9 @@ final class ShipUsagePanel extends JPanel {
     }
 
     /**
-     * Reconciles per-Admiral listeners and combo-box entries against live
-     * Admirals while suppressing programmatic selection action callbacks.
+     * Reconciles per-Admiral property and Roster listeners and combo-box entries
+     * against live Admirals while suppressing programmatic selection action
+     * callbacks.
      */
     private UsageScope reconcileScopes(UsageScope desiredSelection) {
         List<Admiral> liveAdmirals = admirals.getAdmirals();
@@ -295,27 +311,30 @@ final class ShipUsagePanel extends JPanel {
         }
 
         List<Admiral> removedAdmirals = new ArrayList<Admiral>();
-        for (Admiral tracked : scopesByAdmiral.keySet()) {
+        for (Admiral tracked : trackedAdmirals.keySet()) {
             if (!liveSet.containsKey(tracked)) {
                 removedAdmirals.add(tracked);
             }
         }
         for (Admiral removed : removedAdmirals) {
+            TrackedAdmiral removedEntry = trackedAdmirals.remove(removed);
             removed.removePropertyChangeListener(admiralListener);
-            scopesByAdmiral.remove(removed);
+            removed.removeRosterChangeListener(removedEntry.rosterListener());
         }
 
         for (Admiral live : liveAdmirals) {
-            if (!scopesByAdmiral.containsKey(live)) {
-                scopesByAdmiral.put(live, new AdmiralScope(live));
+            if (!trackedAdmirals.containsKey(live)) {
+                RosterChangeListener rosterListener = change -> handleRosterChange(live, change);
+                trackedAdmirals.put(live, new TrackedAdmiral(new AdmiralScope(live), rosterListener));
                 live.addPropertyChangeListener(admiralListener);
+                live.addRosterChangeListener(rosterListener);
             }
         }
 
         UsageScope nextSelection;
         if (desiredSelection instanceof AdmiralScope admiralScope) {
-            AdmiralScope surviving = scopesByAdmiral.get(admiralScope.admiral());
-            nextSelection = surviving != null ? surviving : GroupScope.ALL;
+            TrackedAdmiral surviving = trackedAdmirals.get(admiralScope.admiral());
+            nextSelection = surviving != null ? surviving.scope() : GroupScope.ALL;
         } else if (desiredSelection != null) {
             nextSelection = desiredSelection;
         } else {
@@ -325,7 +344,7 @@ final class ShipUsagePanel extends JPanel {
         List<UsageScope> items = new ArrayList<UsageScope>(GroupScope.values().length + liveAdmirals.size());
         Collections.addAll(items, GroupScope.values());
         for (Admiral live : liveAdmirals) {
-            items.add(scopesByAdmiral.get(live));
+            items.add(trackedAdmirals.get(live).scope());
         }
 
         suppressingSelectionEvents = true;
@@ -343,7 +362,29 @@ final class ShipUsagePanel extends JPanel {
      */
     private void presentScope(UsageScope scope) {
         List<ShipUsageRow> rows = admirals.getShipUsageRows(scope.resolve(admirals));
+        lastPresentedRows = rows;
         pnlShips.present(rows);
+    }
+
+    /**
+     * Resolves one typed scope against live Admirals and publishes its immutable
+     * Ship Statistics rows only when they differ from the last presented snapshot.
+     */
+    private void presentScopeIfChanged(UsageScope scope) {
+        List<ShipUsageRow> rows = admirals.getShipUsageRows(scope.resolve(admirals));
+        if (rows.equals(lastPresentedRows)) {
+            return;
+        }
+        lastPresentedRows = rows;
+        pnlShips.present(rows);
+    }
+
+    /**
+     * Pairs an individual Admiral scope with its per-Admiral Roster listener so
+     * reconciliation and disposal always attach and detach both subscriptions
+     * together.
+     */
+    private record TrackedAdmiral(AdmiralScope scope, RosterChangeListener rosterListener) {
     }
 
     /**
@@ -652,8 +693,16 @@ final class ShipUsagePanel extends JPanel {
             if (!clearUsageConfirmation.confirm(targetedScope.label()) || disposed) {
                 return;
             }
-            for (Admiral admiral : targetedScope.resolve(admirals)) {
-                admiral.clearUsage();
+            clearingUsage = true;
+            try {
+                for (Admiral admiral : targetedScope.resolve(admirals)) {
+                    admiral.clearUsage();
+                }
+            } finally {
+                clearingUsage = false;
+            }
+            if (disposed) {
+                return;
             }
             UsageScope activeScope = reconcileScopes(selectedScope());
             presentScope(activeScope);
@@ -670,7 +719,7 @@ final class ShipUsagePanel extends JPanel {
             if (disposed || suppressingSelectionEvents) {
                 return;
             }
-            refresh();
+            presentScope(selectedScope());
         }
 
     }

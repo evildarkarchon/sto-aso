@@ -257,7 +257,15 @@ class ShipUsageFrameTest {
                 () -> assertFalse(source.contains("StandaloneArtworkCloseListener"),
                         "ShipUsageFrame must not attach StandaloneArtworkCloseListener"),
                 () -> assertFalse(source.contains("EventQueue.invokeLater"),
-                        "ShipUsageFrame must delegate EDT startup to DesktopLaunch"));
+                        "ShipUsageFrame must delegate EDT startup to DesktopLaunch"),
+                () -> assertFalse(source.contains("ComponentAdapter"),
+                        "ShipUsageFrame must not attach a ComponentAdapter refresh workaround"),
+                () -> assertFalse(source.contains("ComponentListener"),
+                        "ShipUsageFrame must not attach a ComponentListener refresh workaround"),
+                () -> assertFalse(source.contains("addComponentListener"),
+                        "ShipUsageFrame must not register a componentShown refresh listener"),
+                () -> assertFalse(source.contains("componentShown"),
+                        "ShipUsageFrame must not refresh on componentShown"));
     }
 
     /**
@@ -339,7 +347,6 @@ class ShipUsageFrameTest {
             assertEquals(7, ((ShipUsageRow) list.getModel().getElementAt(0)).deploymentCount());
 
             admiralsRef.get().getAdmirals().getFirst().clearUsage();
-            panel.refresh();
             assertEquals(0, ((ShipUsageRow) list.getModel().getElementAt(0)).deploymentCount());
 
             for (WindowListener listener : windowRef.get().windowListeners) {

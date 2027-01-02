@@ -22,8 +22,6 @@ import com.kor.admiralty.ui.resources.Swing;
 
 import javax.swing.*;
 import java.awt.*;
-import java.awt.event.ComponentAdapter;
-import java.awt.event.ComponentEvent;
 import java.io.Serial;
 import java.util.Objects;
 
@@ -56,13 +54,6 @@ public final class ShipUsageFrame extends JFrame {
         setDefaultCloseOperation(JFrame.HIDE_ON_CLOSE);
         this.content = new ShipUsagePanel(admirals, artwork);
         getContentPane().add(content, BorderLayout.CENTER);
-        addComponentListener(new ComponentAdapter() {
-            /** Refreshes history changed while this window was hidden. */
-            @Override
-            public void componentShown(ComponentEvent event) {
-                content.refresh();
-            }
-        });
 
         Dimension screen = Toolkit.getDefaultToolkit().getScreenSize();
         int w = (int) (screen.getWidth() * 0.4);

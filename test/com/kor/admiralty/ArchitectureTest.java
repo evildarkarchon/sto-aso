@@ -2538,8 +2538,9 @@ class ArchitectureTest {
 
     /**
      * Keeps Admirals free of retired name-lookup, faction-query, and array
-     * helpers, and keeps ShipUsagePanel final, package-private, and free of
-     * retired forwarding methods.
+     * helpers, and keeps ShipUsagePanel final, package-private, non-implementing
+     * of domain listener interfaces, and free of retired forwarding and refresh
+     * methods.
      *
      * @throws ClassNotFoundException if ShipUsagePanel cannot be loaded
      */
@@ -2564,6 +2565,7 @@ class ArchitectureTest {
                 .toList();
 
         Set<String> retiredUsagePanelMethods = Set.of(
+                "refresh",
                 "setShipViewAll",
                 "setShipViewFederation",
                 "setShipViewKlingon",
@@ -2622,6 +2624,10 @@ class ArchitectureTest {
                         "ShipUsagePanel must remain package-private"),
                 () -> assertFalse(Modifier.isPrivate(panelModifiers),
                         "ShipUsagePanel must remain package-private"),
+                () -> assertFalse(java.beans.PropertyChangeListener.class.isAssignableFrom(usagePanel),
+                        "ShipUsagePanel must not implement PropertyChangeListener"),
+                () -> assertFalse(com.kor.admiralty.beans.RosterChangeListener.class.isAssignableFrom(usagePanel),
+                        "ShipUsagePanel must not implement RosterChangeListener"),
                 () -> assertEquals(List.of(), exposedConstructors,
                         "ShipUsagePanel must not expose public or protected constructors"),
                 () -> assertEquals(List.of(), exposedMethods,
@@ -2632,7 +2638,76 @@ class ArchitectureTest {
                         "ShipUsagePanel must not expose public or protected nested types"),
                 () -> assertPackagePrivateNestedType(nestedTypes, "ClearUsageConfirmation"),
                 () -> assertEquals(List.of(), declaredRetiredUsagePanelMethods,
-                        "ShipUsagePanel must not declare retired forwarding methods"));
+                        "ShipUsagePanel must not declare retired forwarding or refresh methods"));
+    }
+
+    /**
+     * Locks {@code ShipUsageFrame} as {@code public final} exposing only
+     * {@code toggleVisibility()} and {@code dispose()} as public methods,
+     * keeping its domain constructor package-private, and keeping the retired
+     * {@code ComponentListener}/{@code componentShown} refresh workaround absent.
+     *
+     * @throws IOException if {@code ShipUsageFrame.java} cannot be read
+     */
+    @Test
+    void shipUsageFrameExposesOnlyToggleVisibilityAndDisposeWithoutComponentShownWorkaround()
+            throws IOException {
+        Class<?> usageFrame = com.kor.admiralty.ui.ShipUsageFrame.class;
+        int frameModifiers = usageFrame.getModifiers();
+        List<java.lang.reflect.Constructor<?>> constructors = Arrays.stream(usageFrame.getDeclaredConstructors())
+                .filter(constructor -> !constructor.isSynthetic())
+                .toList();
+        List<String> publicMethods = Arrays.stream(usageFrame.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic() && Modifier.isPublic(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> protectedMethods = Arrays.stream(usageFrame.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic() && Modifier.isProtected(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> exposedFields = Arrays.stream(usageFrame.getDeclaredFields())
+                .filter(field -> !field.isSynthetic()
+                        && (Modifier.isPublic(field.getModifiers()) || Modifier.isProtected(field.getModifiers())))
+                .map(field -> field.getName())
+                .sorted()
+                .toList();
+        List<String> exposedNestedTypes = Arrays.stream(usageFrame.getDeclaredClasses())
+                .filter(type -> Modifier.isPublic(type.getModifiers()) || Modifier.isProtected(type.getModifiers()))
+                .map(Class::getSimpleName)
+                .sorted()
+                .toList();
+        String code = codeTokensOnly(Files.readString(
+                Path.of("src", "com", "kor", "admiralty", "ui", "ShipUsageFrame.java")));
+
+        assertAll(
+                () -> assertTrue(Modifier.isPublic(frameModifiers),
+                        "ShipUsageFrame must remain public"),
+                () -> assertTrue(Modifier.isFinal(frameModifiers),
+                        "ShipUsageFrame must remain final"),
+                () -> assertFalse(java.awt.event.ComponentListener.class.isAssignableFrom(usageFrame),
+                        "ShipUsageFrame must not implement ComponentListener"),
+                () -> assertEquals(1, constructors.size(),
+                        "ShipUsageFrame must declare exactly one constructor"),
+                () -> assertEquals(List.of(), exposedConstructors(usageFrame),
+                        "ShipUsageFrame constructor must remain package-private"),
+                () -> assertEquals(List.of("dispose", "toggleVisibility"), publicMethods,
+                        "ShipUsageFrame must expose only dispose() and toggleVisibility() as public methods"),
+                () -> assertEquals(List.of(), protectedMethods,
+                        "ShipUsageFrame must not declare protected methods"),
+                () -> assertEquals(List.of(), exposedFields,
+                        "ShipUsageFrame must not expose public or protected fields"),
+                () -> assertEquals(List.of(), exposedNestedTypes,
+                        "ShipUsageFrame must not expose public or protected nested types"),
+                () -> assertFalse(Pattern.compile("\\bComponentListener\\b").matcher(code).find(),
+                        "ShipUsageFrame must not reference ComponentListener"),
+                () -> assertFalse(Pattern.compile("\\bComponentAdapter\\b").matcher(code).find(),
+                        "ShipUsageFrame must not reference ComponentAdapter"),
+                () -> assertFalse(Pattern.compile("\\baddComponentListener\\b").matcher(code).find(),
+                        "ShipUsageFrame must not call addComponentListener"),
+                () -> assertFalse(Pattern.compile("\\bcomponentShown\\b").matcher(code).find(),
+                        "ShipUsageFrame must not declare componentShown"));
     }
 
     /**
