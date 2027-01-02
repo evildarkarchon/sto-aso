@@ -307,6 +307,8 @@ public final class AdmiralPanel extends JPanel {
     /**
      * Projects one internally coherent immutable workspace view to the root controls
      * and every internal panel.
+     * Unchanged header controls are skipped so projection emits no spurious Swing
+     * {@link ActionEvent}s.
      *
      * @param view complete workspace projection
      */
@@ -317,9 +319,14 @@ public final class AdmiralPanel extends JPanel {
             if (!view.name().equals(txtName.getText())) {
                 txtName.setText(view.name());
             }
-            cbxFaction.setSelectedItem(view.faction());
-            cbxShipPriority.setSelectedItem(
-                    view.prioritizeActive() ? ShipPriority.Active : ShipPriority.OneTime);
+            // Guard combo selections to suppress redundant Swing ActionEvents when unchanged.
+            if (!Objects.equals(view.faction(), cbxFaction.getSelectedItem())) {
+                cbxFaction.setSelectedItem(view.faction());
+            }
+            ShipPriority priority = view.prioritizeActive() ? ShipPriority.Active : ShipPriority.OneTime;
+            if (!Objects.equals(priority, cbxShipPriority.getSelectedItem())) {
+                cbxShipPriority.setSelectedItem(priority);
+            }
         } finally {
             projecting = false;
         }

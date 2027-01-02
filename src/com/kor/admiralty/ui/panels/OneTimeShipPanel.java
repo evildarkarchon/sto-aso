@@ -132,6 +132,10 @@ final class OneTimeShipPanel extends JPanel {
     /**
      * Applies one root-supplied identity and Roster projection without selecting or
      * subscribing to an Admiral.
+     * Lightweight faction metadata is refreshed before checking Roster identity so
+     * Add One-Time Ship dialogs stay current without re-sorting unchanged Ship Filter
+     * views. When the Roster revision changes, One-Time Ship presentation updates
+     * only if its card list changed (or on the initial projection).
      *
      * @param view complete immutable workspace projection
      * @throws NullPointerException  if {@code view} is {@code null}
@@ -140,11 +144,23 @@ final class OneTimeShipPanel extends JPanel {
     void render(AdmiralWorkspaceView view) {
         Swing.requireEventDispatchThread("project One-Time Ship state");
         Objects.requireNonNull(view, "view");
+        // Refresh lightweight faction metadata before the O(1) Roster identity return
+        // so Add One-Time Ship dialogs stay current after faction edits.
         faction = view.faction();
-        rosterView = view.roster();
-        List<RosterCard> cards = rosterView.getOneTimeCards();
-        oneTimeView.present(cards);
-        lblOnetimeShips.setText(String.format(HtmlOneTimeShips, cards.size()));
+        RosterView previousRoster = rosterView;
+        RosterView nextRoster = view.roster();
+        if (nextRoster == previousRoster) {
+            return;
+        }
+        rosterView = nextRoster;
+        // RosterCard uses identity equality and Roster preserves identical One-Time card
+        // instances across reusable-only mutations; treat initial null as changed so empty
+        // Rosters still format the "(0 ships)" HTML header label.
+        List<RosterCard> cards = nextRoster.getOneTimeCards();
+        if (previousRoster == null || !cards.equals(previousRoster.getOneTimeCards())) {
+            oneTimeView.present(cards);
+            lblOnetimeShips.setText(String.format(HtmlOneTimeShips, cards.size()));
+        }
     }
 
     /**

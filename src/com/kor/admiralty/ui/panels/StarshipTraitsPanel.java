@@ -76,7 +76,8 @@ final class StarshipTraitsPanel extends JPanel {
 
     /**
      * Projects trait-bearing reusable cards from one coherent immutable Roster
-     * revision supplied by the workspace root.
+     * revision supplied by the workspace root, skipping re-projection when the
+     * Roster revision or reusable card list is unchanged.
      *
      * @param view complete immutable workspace projection
      * @throws NullPointerException  if {@code view} is {@code null}
@@ -85,8 +86,19 @@ final class StarshipTraitsPanel extends JPanel {
     void render(AdmiralWorkspaceView view) {
         Swing.requireEventDispatchThread("project Starship Trait state");
         Objects.requireNonNull(view, "view");
-        rosterView = view.roster();
-        traitsView.present(rosterView.getReusableCards());
+        RosterView previousRoster = rosterView;
+        RosterView nextRoster = view.roster();
+        if (nextRoster == previousRoster) {
+            return;
+        }
+        rosterView = nextRoster;
+        // RosterCard uses identity equality so List.equals detects additions, removals,
+        // and Active/Maintenance state moves while skipping One-Time-only mutations;
+        // ShipFilterView retains sole ownership of Starship Trait filtering.
+        List<RosterCard> reusableCards = nextRoster.getReusableCards();
+        if (previousRoster == null || !reusableCards.equals(previousRoster.getReusableCards())) {
+            traitsView.present(reusableCards);
+        }
     }
 
 }
