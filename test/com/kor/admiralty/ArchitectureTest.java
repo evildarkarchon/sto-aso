@@ -249,6 +249,103 @@ class ArchitectureTest {
     }
 
     /**
+     * Enforces permanent retirement of {@code com.kor.admiralty.ui.components}
+     * and unused {@code Strings.ExceptionDialog} constants, and locks
+     * {@code com.kor.admiralty.ui.ExceptionDialog} alongside its headless-testable
+     * nested {@code Content} panel as package-private {@code final} types.
+     *
+     * @throws IOException            if production sources cannot be scanned
+     * @throws ClassNotFoundException if {@code ExceptionDialog} or {@code Content} is missing
+     */
+    @Test
+    void exceptionDialogIsInternalizedAndUiComponentsPackageIsRetired()
+            throws IOException, ClassNotFoundException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        Path uiRoot = sourceRoot.resolve("ui");
+        Path stringsFile = sourceRoot.resolve("ui/resources/Strings.java");
+        Path exceptionDialogFile = uiRoot.resolve("ExceptionDialog.java");
+        Path desktopLaunchFile = uiRoot.resolve("DesktopLaunch.java");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
+        List<Path> nonStringsSources = productionSources.stream()
+                .filter(path -> !path.equals(stringsFile))
+                .toList();
+        List<Path> nonOwnerSources = nonStringsSources.stream()
+                .filter(path -> !path.equals(exceptionDialogFile) && !path.equals(desktopLaunchFile))
+                .toList();
+        List<Path> exceptionDialogFiles = productionSources.stream()
+                .filter(path -> path.getFileName().toString().equals("ExceptionDialog.java"))
+                .toList();
+        String stringsTokens = codeTokensOnly(Files.readString(stringsFile));
+
+        Class<?> exceptionDialog = Class.forName("com.kor.admiralty.ui.ExceptionDialog");
+        Class<?> content = Class.forName("com.kor.admiralty.ui.ExceptionDialog$Content");
+        List<java.lang.reflect.Constructor<?>> dialogConstructors = Arrays.stream(exceptionDialog.getDeclaredConstructors())
+                .filter(constructor -> !constructor.isSynthetic())
+                .toList();
+        List<String> dialogNestedTypes = Arrays.stream(exceptionDialog.getDeclaredClasses())
+                .filter(nested -> !nested.isSynthetic())
+                .map(Class::getSimpleName)
+                .sorted()
+                .toList();
+        Set<String> stringsExceptionDialogConstants = Arrays.stream(
+                        com.kor.admiralty.ui.resources.Strings.ExceptionDialog.class.getDeclaredFields())
+                .filter(field -> !field.isSynthetic())
+                .filter(field -> Modifier.isPublic(field.getModifiers())
+                        && Modifier.isStatic(field.getModifiers())
+                        && Modifier.isFinal(field.getModifiers()))
+                .map(field -> field.getName())
+                .collect(Collectors.toSet());
+
+        assertAll(
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/components/ExceptionDialog.java")),
+                        "Retired ui.components.ExceptionDialog source must remain deleted"),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/components")),
+                        "Retired ui.components package directory must remain deleted"),
+                () -> assertNoImport(sourceRoot, "com.kor.admiralty.ui.components"),
+                () -> assertThrows(ClassNotFoundException.class,
+                        () -> Class.forName("com.kor.admiralty.ui.components.ExceptionDialog")),
+                () -> assertEquals(List.of(exceptionDialogFile), exceptionDialogFiles,
+                        "ExceptionDialog must exist only inside com.kor.admiralty.ui"),
+                () -> assertEquals(1L, countSourcesDeclaringType(nonStringsSources, "ExceptionDialog"),
+                        "Exactly one production ExceptionDialog class may be declared"),
+                () -> {
+                    for (Path file : nonOwnerSources) {
+                        assertNoTypeReference(file, "ExceptionDialog");
+                    }
+                },
+                () -> assertPackagePrivateFinalType(exceptionDialog),
+                () -> assertEquals(javax.swing.JDialog.class, exceptionDialog.getSuperclass(),
+                        "ExceptionDialog must remain a JDialog"),
+                () -> assertEquals(1, dialogConstructors.size(),
+                        "ExceptionDialog must declare only its four-argument constructor"),
+                () -> assertArrayEquals(
+                        new Class<?>[]{java.awt.Window.class, String.class, String.class, Throwable.class},
+                        dialogConstructors.getFirst().getParameterTypes(),
+                        "ExceptionDialog constructor signature must match (Window, String, String, Throwable)"),
+                () -> assertEquals(List.of(), declaredMethodsNamed(exceptionDialog, "setupUI"),
+                        "Retired overridable setupUI() must not return on ExceptionDialog"),
+                () -> assertEquals(List.of("Content"), dialogNestedTypes,
+                        "ExceptionDialog must declare only Content as its nested seam"),
+                () -> assertTrue(Modifier.isStatic(content.getModifiers()),
+                        "ExceptionDialog.Content must remain static"),
+                () -> assertPackagePrivateFinalType(content),
+                () -> assertEquals(javax.swing.JPanel.class, content.getSuperclass(),
+                        "ExceptionDialog.Content must remain a JPanel"),
+                () -> assertEquals(
+                        Set.of("TitleError", "LabelOkay", "LabelViewError", "LabelHideError", "ErrorWriting"),
+                        stringsExceptionDialogConstants,
+                        "Strings.ExceptionDialog must retain only active dialog and write-error constants"),
+                () -> assertFalse(stringsTokens.contains("ErrorReading"),
+                        "Retired Strings.ExceptionDialog.ErrorReading must remain deleted"),
+                () -> assertFalse(stringsTokens.contains("ErrorNoMD5"),
+                        "Retired Strings.ExceptionDialog.ErrorNoMD5 must remain deleted"),
+                () -> assertFalse(stringsTokens.contains("ErrorMalformedUrl"),
+                        "Retired Strings.ExceptionDialog.ErrorMalformedUrl must remain deleted"),
+                () -> assertFalse(stringsTokens.contains("ErrorInitJAXB"),
+                        "Retired Strings.ExceptionDialog.ErrorInitJAXB must remain deleted"));
+    }
+
+    /**
      * Rejects {@code java.beans.Beans}, {@code Beans.isDesignTime()}, and
      * {@code isDesignTime()} across all production Java sources under
      * {@code com.kor.admiralty}.

@@ -20,7 +20,6 @@ import com.kor.admiralty.AppBootstrap;
 import com.kor.admiralty.AppBootstrapException;
 import com.kor.admiralty.AppSession;
 import com.kor.admiralty.io.AdmiralsStoreException;
-import com.kor.admiralty.ui.components.ExceptionDialog;
 import com.kor.admiralty.ui.resources.Strings;
 import com.kor.admiralty.ui.resources.Swing;
 
