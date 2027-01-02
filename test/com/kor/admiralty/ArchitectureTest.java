@@ -79,6 +79,115 @@ class ArchitectureTest {
     }
 
     /**
+     * Locks {@code Admiral.PROP_USAGE} as a {@code public static final String}
+     * constant over {@code Admiral}'s existing {@code PropertyChangeListener}
+     * seam, keeps {@code Admiral} and {@code RosterChange} free of UI/Swing/AWT
+     * imports, rejects any separate usage-listener interface or registration
+     * methods, and keeps {@code RosterChange} unchanged without an
+     * {@code Admiral} accessor.
+     *
+     * @throws IOException            if production sources cannot be scanned
+     * @throws ReflectiveOperationException if {@code Admiral.PROP_USAGE} cannot be inspected
+     */
+    @Test
+    void admiralPublishesPropUsageThroughPropertyChangeSeamWithoutUsageListenerOrUiImports()
+            throws IOException, ReflectiveOperationException {
+        Class<?> admiral = com.kor.admiralty.beans.Admiral.class;
+        Class<?> rosterChange = com.kor.admiralty.beans.RosterChange.class;
+        java.lang.reflect.Field propUsage = admiral.getDeclaredField("PROP_USAGE");
+        int propUsageModifiers = propUsage.getModifiers();
+
+        Set<String> declaredListenerMethods = Arrays.stream(admiral.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .map(method -> method.getName())
+                .filter(name -> name.toLowerCase(Locale.ROOT).contains("listener"))
+                .collect(Collectors.toSet());
+        Set<String> expectedListenerMethods = Set.of(
+                "addPropertyChangeListener",
+                "removePropertyChangeListener",
+                "addRosterChangeListener",
+                "removeRosterChangeListener");
+        Set<String> exposedUsageMethods = Arrays.stream(admiral.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .filter(method -> Modifier.isPublic(method.getModifiers())
+                        || Modifier.isProtected(method.getModifiers()))
+                .map(method -> method.getName())
+                .filter(name -> name.toLowerCase(Locale.ROOT).contains("usage"))
+                .collect(Collectors.toSet());
+
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        Path beansRoot = sourceRoot.resolve("beans");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
+        List<Path> usageListenerFiles = productionSources.stream()
+                .filter(path -> {
+                    String fileName = path.getFileName().toString().toLowerCase(Locale.ROOT);
+                    return fileName.contains("usage") && fileName.contains("listener");
+                })
+                .toList();
+        Pattern usageListenerDeclaration = Pattern.compile(
+                "\\b(?:class|@?interface|record|enum)\\s+\\w*Usage\\w*Listener\\w*\\b",
+                Pattern.CASE_INSENSITIVE);
+        List<Path> usageListenerDeclarations = new ArrayList<>();
+        for (Path source : productionSources) {
+            if (usageListenerDeclaration.matcher(codeTokensOnly(Files.readString(source))).find()) {
+                usageListenerDeclarations.add(source);
+            }
+        }
+
+        int rosterChangeModifiers = rosterChange.getModifiers();
+        List<String> rosterChangePublicMethods = Arrays.stream(rosterChange.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic() && Modifier.isPublic(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> rosterChangeProtectedMethods = Arrays.stream(rosterChange.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic() && Modifier.isProtected(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> rosterChangeExposedFields = Arrays.stream(rosterChange.getDeclaredFields())
+                .filter(field -> !field.isSynthetic()
+                        && (Modifier.isPublic(field.getModifiers()) || Modifier.isProtected(field.getModifiers())))
+                .map(field -> field.getName())
+                .sorted()
+                .toList();
+
+        assertAll(
+                () -> assertTrue(Modifier.isPublic(propUsageModifiers),
+                        "Admiral.PROP_USAGE must be public"),
+                () -> assertTrue(Modifier.isStatic(propUsageModifiers),
+                        "Admiral.PROP_USAGE must be static"),
+                () -> assertTrue(Modifier.isFinal(propUsageModifiers),
+                        "Admiral.PROP_USAGE must be final"),
+                () -> assertSame(String.class, propUsage.getType(),
+                        "Admiral.PROP_USAGE must be a String constant"),
+                () -> assertEquals("usage", propUsage.get(null),
+                        "Admiral.PROP_USAGE must equal \"usage\""),
+                () -> assertEquals(expectedListenerMethods, declaredListenerMethods,
+                        "Admiral must not introduce any separate usage-listener registration methods"),
+                () -> assertEquals(Set.of("clearUsage", "getUsageCounts"), exposedUsageMethods,
+                        "Admiral usage surface must remain clearUsage and getUsageCounts"),
+                () -> assertEquals(List.of(), usageListenerFiles,
+                        "Production sources must not introduce a separate usage-listener file"),
+                () -> assertEquals(List.of(), usageListenerDeclarations,
+                        "Production sources must not declare a separate usage-listener type"),
+                () -> assertTrue(Modifier.isPublic(rosterChangeModifiers),
+                        "RosterChange must remain public"),
+                () -> assertTrue(Modifier.isFinal(rosterChangeModifiers),
+                        "RosterChange must remain final"),
+                () -> assertEquals(List.of(), exposedConstructors(rosterChange),
+                        "RosterChange must not expose public or protected constructors"),
+                () -> assertEquals(List.of("getAfter", "getBefore"), rosterChangePublicMethods,
+                        "RosterChange must remain unchanged without an Admiral accessor"),
+                () -> assertEquals(List.of(), rosterChangeProtectedMethods,
+                        "RosterChange must not expose protected methods"),
+                () -> assertEquals(List.of(), rosterChangeExposedFields,
+                        "RosterChange must not expose public or protected fields"));
+
+        assertNoUiImports(beansRoot, List.of("Admiral.java", "RosterChange.java"));
+    }
+
+    /**
      * Keeps the editor final, non-listening, and limited to complete Assignment
      * and Solution projection plus binding-state inspection.
      */

@@ -40,6 +40,7 @@ public class Admiral {
     public static final String PROP_ASSIGNMENTCOUNT = "numAssignments";
     public static final String PROP_PRIORITIZEACTIVE = "prioritizeActive";
     public static final String PROP_ASSIGNMENTS = "assignments";
+    public static final String PROP_USAGE = "usage";
     private static final List<Assignment> EMPTY_ASSIGNMENTS = List.copyOf(
             Collections.nCopies(Globals.MAX_ASSIGNMENTS, Assignment.empty()));
     private final Map<String, Integer> usage;
@@ -408,9 +409,16 @@ public class Admiral {
 
     /**
      * Clears deployment history without changing the Roster or planning revision.
+     * Clearing when usage history is already empty is a silent no-op; otherwise
+     * publishes one {@link #PROP_USAGE} change with immutable before/after maps.
      */
     public void clearUsage() {
+        if (usage.isEmpty()) {
+            return;
+        }
+        Map<String, Integer> previousUsage = Map.copyOf(usage);
         this.usage.clear();
+        change.firePropertyChange(PROP_USAGE, previousUsage, Map.of());
     }
 
     public int getAssignmentCount() {
@@ -547,7 +555,10 @@ public class Admiral {
      * Deploys one identity-bearing Solution as a single Roster and usage
      * transaction.
      * Expected conflicts are returned as structured outcomes; invalid caller input
-     * fails before mutation.
+     * fails before mutation. On commit, {@link RosterChangeListener}s are notified
+     * first and {@link #PROP_USAGE} is fired second with immutable before/after
+     * usage maps while both observe the committed Roster, usage counts, and
+     * incremented planning revision.
      *
      * @param solution Solution calculated through this Admiral
      * @return immutable deployment information or a typed rejection
@@ -578,10 +589,15 @@ public class Admiral {
         // split the transaction.
         Math.incrementExact(planningRevision);
 
+        // Capture immutable usage snapshots before listener delivery so re-entrant
+        // mutations inside a RosterChangeListener cannot alter the PROP_USAGE payload.
+        Map<String, Integer> previousUsage = Map.copyOf(usage);
+        Map<String, Integer> nextUsage = Map.copyOf(updatedUsage);
         RosterChange rosterChange = roster.commitDeployment(deploymentPlan);
         usage.clear();
         usage.putAll(updatedUsage);
         publishRosterChange(rosterChange);
+        change.firePropertyChange(PROP_USAGE, previousUsage, nextUsage);
         return new Deployment(deploymentPlan.getCards(), rosterChange);
     }
 

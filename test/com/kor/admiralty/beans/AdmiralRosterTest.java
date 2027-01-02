@@ -20,6 +20,7 @@ import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
 import org.junit.jupiter.api.Test;
 
+import java.beans.PropertyChangeEvent;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -383,6 +384,25 @@ class AdmiralRosterTest {
     }
 
     /**
+     * Asserts that a usage map delivered through the Admiral seam rejects
+     * structural mutation.
+     *
+     * @param value event payload value to inspect
+     * @return verified unmodifiable usage map
+     */
+    @SuppressWarnings("unchecked")
+    private static Map<String, Integer> assertUnmodifiableUsageMap(Object value) {
+        Map<String, Integer> usage = assertInstanceOf(Map.class, value);
+        assertThrows(UnsupportedOperationException.class, () -> usage.put("Injected Ship", 1));
+        assertThrows(UnsupportedOperationException.class, usage::clear);
+        if (!usage.isEmpty()) {
+            String firstKey = usage.keySet().iterator().next();
+            assertThrows(UnsupportedOperationException.class, () -> usage.remove(firstKey));
+        }
+        return usage;
+    }
+
+    /**
      * Verifies clearing usage retains the exact Roster revision on which an
      * otherwise applicable Solution depends.
      */
@@ -404,14 +424,138 @@ class AdmiralRosterTest {
                 Map.of(activeShip, 9),
                 true);
         RosterView rosterBeforeClear = admiral.getRoster();
+        long planningRevisionBeforeClear = admiral.getPlanningRevision();
 
         admiral.clearUsage();
 
         assertEquals(Map.of(), admiral.getUsageCounts());
         assertSame(rosterBeforeClear, admiral.getRoster());
+        assertEquals(planningRevisionBeforeClear, admiral.getPlanningRevision());
         assertEquals(RosterState.ACTIVE, admiral.getRoster().getReusableState(activeShip));
         assertEquals(RosterState.MAINTENANCE, admiral.getRoster().getReusableState(maintenanceShip));
         assertEquals(2, admiral.getRoster().getOneTimeQuantity(oneTimeShip));
+    }
+
+    /**
+     * Verifies clearing non-empty usage publishes one {@code PROP_USAGE} event
+     * with immutable before/after maps without modifying the Roster or
+     * advancing {@code planningRevision}.
+     */
+    @Test
+    void clearingNonEmptyUsagePublishesImmutablePropUsageWithoutAdvancingPlanningRevision() {
+        Ship activeShip = ship("Active Cleared Ship");
+        Ship historicalShip = ship("Historical Cleared Ship");
+        GameData gameData = GameData.builder()
+                .ships(List.of(activeShip, historicalShip))
+                .build();
+        Admiral admiral = Admiral.restore(
+                gameData,
+                "Usage Property Admiral",
+                PlayerFaction.Federation,
+                List.of(activeShip),
+                List.of(),
+                List.of(),
+                Map.of(activeShip, 9, historicalShip, 2),
+                true);
+        RosterView rosterBeforeClear = admiral.getRoster();
+        long planningRevisionBeforeClear = admiral.getPlanningRevision();
+        List<PropertyChangeEvent> propertyEvents = new ArrayList<PropertyChangeEvent>();
+        List<RosterChange> rosterEvents = new ArrayList<RosterChange>();
+        List<Map<String, Integer>> observedUsage = new ArrayList<Map<String, Integer>>();
+        List<RosterView> observedRosters = new ArrayList<RosterView>();
+        List<Long> observedRevisions = new ArrayList<Long>();
+        admiral.addRosterChangeListener(rosterEvents::add);
+        admiral.addPropertyChangeListener(event -> {
+            propertyEvents.add(event);
+            observedUsage.add(Map.copyOf(admiral.getUsageCounts()));
+            observedRosters.add(admiral.getRoster());
+            observedRevisions.add(admiral.getPlanningRevision());
+        });
+
+        admiral.clearUsage();
+
+        assertEquals("usage", Admiral.PROP_USAGE);
+        assertEquals(List.of(), rosterEvents);
+        assertEquals(1, propertyEvents.size());
+        PropertyChangeEvent event = propertyEvents.getFirst();
+        assertSame(admiral, event.getSource());
+        assertEquals(Admiral.PROP_USAGE, event.getPropertyName());
+        Map<String, Integer> oldUsage = assertUnmodifiableUsageMap(event.getOldValue());
+        Map<String, Integer> newUsage = assertUnmodifiableUsageMap(event.getNewValue());
+        assertEquals(Map.of(activeShip.getName(), 9, historicalShip.getName(), 2), oldUsage);
+        assertEquals(Map.of(), newUsage);
+        assertEquals(List.of(Map.of()), observedUsage);
+        assertEquals(1, observedRosters.size());
+        assertSame(rosterBeforeClear, observedRosters.getFirst());
+        assertEquals(List.of(planningRevisionBeforeClear), observedRevisions);
+        assertSame(rosterBeforeClear, admiral.getRoster());
+        assertEquals(planningRevisionBeforeClear, admiral.getPlanningRevision());
+        assertEquals(Map.of(), admiral.getUsageCounts());
+
+        // Subsequent clear on now-empty history must be a silent no-op.
+        admiral.clearUsage();
+
+        assertEquals(1, propertyEvents.size());
+        assertEquals(List.of(), rosterEvents);
+        assertSame(rosterBeforeClear, admiral.getRoster());
+        assertEquals(planningRevisionBeforeClear, admiral.getPlanningRevision());
+    }
+
+    /**
+     * Verifies clearing already-empty usage is a silent no-op, whereas clearing
+     * a restored zero-count usage entry still publishes {@code PROP_USAGE} once
+     * with immutable before/after maps.
+     */
+    @Test
+    void clearingEmptyUsageIsSilentNoOpAndRestoredZeroCountEntryPublishesPropUsage() {
+        Ship ship = ship("Restored Zero Usage Ship");
+        GameData gameData = GameData.builder().ships(List.of(ship)).build();
+
+        Admiral emptyAdmiral = new Admiral(gameData);
+        RosterView emptyRoster = emptyAdmiral.getRoster();
+        long emptyRevision = emptyAdmiral.getPlanningRevision();
+        List<PropertyChangeEvent> emptyEvents = new ArrayList<PropertyChangeEvent>();
+        List<RosterChange> emptyRosterEvents = new ArrayList<RosterChange>();
+        emptyAdmiral.addPropertyChangeListener(emptyEvents::add);
+        emptyAdmiral.addRosterChangeListener(emptyRosterEvents::add);
+
+        emptyAdmiral.clearUsage();
+
+        assertTrue(emptyEvents.isEmpty());
+        assertTrue(emptyRosterEvents.isEmpty());
+        assertSame(emptyRoster, emptyAdmiral.getRoster());
+        assertEquals(emptyRevision, emptyAdmiral.getPlanningRevision());
+
+        Admiral restoredZero = Admiral.restore(
+                gameData,
+                "Restored Zero Admiral",
+                PlayerFaction.Klingon,
+                List.of(),
+                List.of(),
+                List.of(),
+                Map.of(ship, 0),
+                true);
+        RosterView zeroRoster = restoredZero.getRoster();
+        long zeroRevision = restoredZero.getPlanningRevision();
+        List<PropertyChangeEvent> zeroEvents = new ArrayList<PropertyChangeEvent>();
+        restoredZero.addPropertyChangeListener(zeroEvents::add);
+
+        assertEquals(Map.of(ship.getName(), 0), restoredZero.getUsageCounts());
+
+        restoredZero.clearUsage();
+
+        assertEquals(1, zeroEvents.size());
+        PropertyChangeEvent event = zeroEvents.getFirst();
+        assertEquals(Admiral.PROP_USAGE, event.getPropertyName());
+        assertEquals(Map.of(ship.getName(), 0), assertUnmodifiableUsageMap(event.getOldValue()));
+        assertEquals(Map.of(), assertUnmodifiableUsageMap(event.getNewValue()));
+        assertEquals(Map.of(), restoredZero.getUsageCounts());
+        assertSame(zeroRoster, restoredZero.getRoster());
+        assertEquals(zeroRevision, restoredZero.getPlanningRevision());
+
+        // Clearing a second time is now a silent no-op.
+        restoredZero.clearUsage();
+        assertEquals(1, zeroEvents.size());
     }
 
     /**
