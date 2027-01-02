@@ -146,7 +146,9 @@ public final class ShipFilterView<E, O> extends BorderPane {
         this.noFilterMatchPlaceholder.setAlignment(Pos.CENTER);
         this.noFilterMatchPlaceholder.getStyleClass().add("aso-empty-placeholder");
 
-        this.details = presentation == Presentation.SHIP_SELECTION ? new ShipDetailsView(artwork) : null;
+        this.details = presentation.detailsArtworkPresentation() != null
+                ? new ShipDetailsView(artwork, presentation.detailsArtworkPresentation())
+                : null;
 
         this.entries.getSelectionModel().getSelectedIndices().addListener((ListChangeListener<Integer>) change -> {
             if (!reconcilingSelection) {
@@ -601,7 +603,7 @@ public final class ShipFilterView<E, O> extends BorderPane {
         if (activeFilterCount() == TOTAL_FILTER_CONTROLS) {
             return currentProjection.size();
         }
-        if (presentation == Presentation.SHIP_SELECTION) {
+        if (presentation.isShipSelection()) {
             return currentFilter.allowAllClassified().project(source).size();
         }
         if (presentation.isTraits()) {
@@ -658,22 +660,33 @@ public final class ShipFilterView<E, O> extends BorderPane {
 
     /** Module-owned layout and empty-state policies selected via {@link ShipFilterViews}. */
     enum Presentation {
-        SHIP_SELECTION("No Ships available"),
-        CARD_SELECTION("No Roster cards available"),
-        SHIP_USAGE("No Ship Usage recorded for this scope"),
-        REUSABLE_ROSTER("No Ships"),
-        ONE_TIME_ROSTER("No One-Time Ships — click Add One-Time Ship"),
-        ROSTER_TRAITS("No unlockable Starship Traits in this Roster"),
-        GAME_DATA_TRAITS("No Starship Traits available");
+        REUSABLE_SHIP_SELECTION("No Ships available", ShipArtwork.Presentation.LOCAL_SPECIFIC),
+        ONE_TIME_SHIP_SELECTION("No Ships available", ShipArtwork.Presentation.GENERIC),
+        CARD_SELECTION("No Roster cards available", null),
+        SHIP_USAGE("No Ship Usage recorded for this scope", null),
+        REUSABLE_ROSTER("No Ships", null),
+        ONE_TIME_ROSTER("No One-Time Ships — click Add One-Time Ship", null),
+        ROSTER_TRAITS("No unlockable Starship Traits in this Roster", null),
+        GAME_DATA_TRAITS("No Starship Traits available", null);
 
         private final String defaultEmptyMessage;
+        private final ShipArtwork.Presentation detailsArtworkPresentation;
 
-        Presentation(String defaultEmptyMessage) {
+        Presentation(String defaultEmptyMessage, ShipArtwork.Presentation detailsArtworkPresentation) {
             this.defaultEmptyMessage = defaultEmptyMessage;
+            this.detailsArtworkPresentation = detailsArtworkPresentation;
         }
 
         String defaultEmptyMessage() {
             return defaultEmptyMessage;
+        }
+
+        ShipArtwork.Presentation detailsArtworkPresentation() {
+            return detailsArtworkPresentation;
+        }
+
+        boolean isShipSelection() {
+            return this == REUSABLE_SHIP_SELECTION || this == ONE_TIME_SHIP_SELECTION;
         }
 
         boolean isTraits() {

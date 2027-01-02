@@ -23,10 +23,10 @@ import static com.kor.admiralty.ui.resources.Strings.Empty;
 import static com.kor.admiralty.ui.resources.Strings.ShipDetails.*;
 
 /**
- * Displays reference facts and offline 64x64 {@code GENERIC} Ship Artwork for
- * the selected Ship in Add Ship dialogs, including the Ship's Starship Trait
- * name when present. Construction and updates are confined to the JavaFX
- * Application Thread.
+ * Displays reference facts and offline 64x64 Ship Artwork ({@code LOCAL_SPECIFIC}
+ * for reusable selection or {@code GENERIC} for One-Time selection) for the
+ * selected Ship in Add Ship dialogs, including the Ship's Starship Trait name
+ * when present. Construction and updates are confined to the JavaFX Application Thread.
  */
 final class ShipDetailsView extends VBox {
 
@@ -35,6 +35,7 @@ final class ShipDetailsView extends VBox {
     private static final double STAT_ICON_SIZE = 14.0;
 
     private final ShipArtwork artwork;
+    private final ShipArtwork.Presentation artworkPresentation;
     private final ImageView artworkView;
     private final Label shipNameLabel;
     private final Label tierValueLabel;
@@ -49,16 +50,31 @@ final class ShipDetailsView extends VBox {
     private Ship boundShip;
 
     /**
-     * Creates a Ship details panel initialized in a clean empty state.
+     * Creates a Ship details panel initialized in a clean empty state using
+     * offline {@code LOCAL_SPECIFIC} artwork.
      *
      * @param artwork application-owned Ship Artwork lifetime
      * @throws NullPointerException  if {@code artwork} is null
      * @throws IllegalStateException if invoked outside the JavaFX Application Thread
      */
     ShipDetailsView(ShipArtwork artwork) {
+        this(artwork, ShipArtwork.Presentation.LOCAL_SPECIFIC);
+    }
+
+    /**
+     * Creates a Ship details panel initialized in a clean empty state with an
+     * explicit offline artwork presentation ({@code LOCAL_SPECIFIC} or {@code GENERIC}).
+     *
+     * @param artwork             application-owned Ship Artwork lifetime
+     * @param artworkPresentation explicit offline presentation mode
+     * @throws NullPointerException  if any argument is null
+     * @throws IllegalStateException if invoked outside the JavaFX Application Thread
+     */
+    ShipDetailsView(ShipArtwork artwork, ShipArtwork.Presentation artworkPresentation) {
         super(12);
         FxThread.requireApplicationThread("construct ShipDetailsView");
         this.artwork = Objects.requireNonNull(artwork, "artwork");
+        this.artworkPresentation = Objects.requireNonNull(artworkPresentation, "artworkPresentation");
 
         getStyleClass().addAll("aso-card-panel", "aso-details-panel");
         setMinWidth(240);
@@ -131,8 +147,8 @@ final class ShipDetailsView extends VBox {
     }
 
     /**
-     * Displays one canonical Ship's reference facts with strictly offline
-     * {@code GENERIC} Ship Artwork, or clears the details when {@code ship} is {@code null}.
+     * Displays one canonical Ship's reference facts with this panel's offline
+     * Ship Artwork presentation, or clears the details when {@code ship} is {@code null}.
      *
      * @param ship canonical Ship to display, or {@code null} to clear
      * @throws IllegalStateException if invoked outside the JavaFX Application Thread
@@ -145,7 +161,7 @@ final class ShipDetailsView extends VBox {
         }
         if (boundShip != ship) {
             artworkView.imageProperty().unbind();
-            artworkView.imageProperty().bind(artwork.forShip(ship, ShipArtwork.Presentation.GENERIC));
+            artworkView.imageProperty().bind(artwork.forShip(ship, artworkPresentation));
             boundShip = ship;
         }
         shipNameLabel.setText(ship.getName());

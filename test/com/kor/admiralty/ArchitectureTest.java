@@ -849,7 +849,14 @@ class ArchitectureTest {
             assertAll(
                     () -> assertEquals(entryPoints, exposedTypes),
                     () -> assertEquals(Set.of("open", "forShip", "close"), applicationMethods),
-                    () -> assertEquals(3, publicMethods.size(), "Only open, forShip, and close are public"),
+                    () -> assertEquals(4, publicMethods.size(),
+                            "Only open(3-arg), open(4-arg), forShip, and close are public"),
+                    () -> assertEquals(
+                            Set.of(
+                                    com.kor.admiralty.ui.artwork.ShipArtwork.Presentation.GENERIC,
+                                    com.kor.admiralty.ui.artwork.ShipArtwork.Presentation.LOCAL_SPECIFIC,
+                                    com.kor.admiralty.ui.artwork.ShipArtwork.Presentation.SPECIFIC),
+                            Set.of(com.kor.admiralty.ui.artwork.ShipArtwork.Presentation.values())),
                     () -> assertSame(javafx.beans.property.ReadOnlyObjectProperty.class,
                             forShipMethod.getReturnType(),
                             "ShipArtwork.forShip must return ReadOnlyObjectProperty<Image>"),

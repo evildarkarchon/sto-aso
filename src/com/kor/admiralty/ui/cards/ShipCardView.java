@@ -112,8 +112,9 @@ public final class ShipCardView extends HBox {
     }
 
     /**
-     * Displays one canonical GameData {@link Ship} with offline {@code GENERIC}
-     * Ship Artwork, or restores the empty-slot placeholder when {@code ship} is {@code null}.
+     * Displays one canonical GameData {@link Ship} with offline {@code LOCAL_SPECIFIC}
+     * Ship Artwork (using locally available icons without network requests), or
+     * restores the empty-slot placeholder when {@code ship} is {@code null}.
      *
      * @param ship canonical Ship to present, or {@code null} for an empty slot
      * @throws IllegalStateException if invoked outside the JavaFX Application Thread
@@ -124,7 +125,7 @@ public final class ShipCardView extends HBox {
             applyEmptyState();
             return;
         }
-        display(ship, ship.getName(), ShipArtwork.Presentation.GENERIC);
+        display(ship, ship.getName(), ShipArtwork.Presentation.LOCAL_SPECIFIC);
     }
 
     /**

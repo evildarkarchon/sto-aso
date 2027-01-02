@@ -77,11 +77,13 @@ class ShipArtworkFilterLiveTest {
             AtomicReference<ReadOnlyObjectProperty<Image>> specificProperty = new AtomicReference<>();
             AtomicReference<ShipFilterView<RosterCard, ShipSortOrder>> rosterView = new AtomicReference<>();
             AtomicReference<ShipFilterView<Ship, ShipSortOrder>> detailsView = new AtomicReference<>();
+            AtomicReference<ShipFilterView<Ship, ShipSortOrder>> oneTimeDetailsView = new AtomicReference<>();
             AtomicReference<ListView<RosterCard>> rosterList = new AtomicReference<>();
             AtomicReference<ListView<Ship>> detailList = new AtomicReference<>();
             AtomicReference<Node> detailsNode = new AtomicReference<>();
             AtomicReference<ImageView> betaCellArt = new AtomicReference<>();
             AtomicReference<ImageView> detailsArt = new AtomicReference<>();
+            AtomicReference<ImageView> oneTimeDetailsArt = new AtomicReference<>();
             AtomicReference<List<CheckBox>> rosterControls = new AtomicReference<>();
             AtomicReference<List<Boolean>> initialCriteria = new AtomicReference<>();
             AtomicInteger rosterListEvents = new AtomicInteger();
@@ -96,12 +98,16 @@ class ShipArtworkFilterLiveTest {
                 rosterView.set(views.rosterCardSelection(cards));
                 detailsView.set(views.reusableShipSelection(
                         PlayerFaction.Federation, List.of(gamma, alpha, beta)));
+                oneTimeDetailsView.set(views.oneTimeShipSelection(
+                        PlayerFaction.Federation, List.of(gamma, alpha, beta)));
 
                 FxTestNodes.mountInScene(rosterView.get(), 480, 360);
                 FxTestNodes.mountInScene(detailsView.get(), 880, 620);
+                FxTestNodes.mountInScene(oneTimeDetailsView.get(), 880, 620);
 
                 rosterList.set(listView(rosterView.get()));
                 detailList.set(listView(detailsView.get()));
+                ListView<Ship> oneTimeList = listView(oneTimeDetailsView.get());
                 detailsNode.set(detailsView.get().getRight());
                 assertNotNull(detailsNode.get(), "reusableShipSelection must mount ShipDetailsView on right");
 
@@ -115,10 +121,13 @@ class ShipArtworkFilterLiveTest {
 
                 rosterList.get().getSelectionModel().select(betaCard);
                 detailList.get().getSelectionModel().select(beta);
+                oneTimeList.getSelectionModel().select(beta);
                 rosterView.get().applyCss();
                 rosterView.get().layout();
                 detailsView.get().applyCss();
                 detailsView.get().layout();
+                oneTimeDetailsView.get().applyCss();
+                oneTimeDetailsView.get().layout();
 
                 assertEquals(List.of(betaCard, gammaCard), rosterView.get().visibleEntries());
                 assertSame(betaCard, rosterView.get().selectedEntries().getFirst());
@@ -126,8 +135,12 @@ class ShipArtworkFilterLiveTest {
 
                 betaCellArt.set(FxTestNodes.shipArtworkView(populatedCell(rosterList.get(), betaCard)));
                 detailsArt.set(FxTestNodes.shipArtworkView(detailsNode.get()));
+                oneTimeDetailsArt.set(FxTestNodes.shipArtworkView(oneTimeDetailsView.get().getRight()));
                 assertSame(specificProperty.get().get(), betaCellArt.get().getImage());
-                assertSame(artwork.forShip(beta, ShipArtwork.Presentation.GENERIC).get(), detailsArt.get().getImage());
+                assertSame(artwork.forShip(beta, ShipArtwork.Presentation.LOCAL_SPECIFIC).get(),
+                        detailsArt.get().getImage());
+                assertSame(artwork.forShip(beta, ShipArtwork.Presentation.GENERIC).get(),
+                        oneTimeDetailsArt.get().getImage());
 
                 rosterList.get().getItems().addListener(
                         (ListChangeListener<RosterCard>) change -> rosterListEvents.incrementAndGet());
@@ -146,8 +159,10 @@ class ShipArtworkFilterLiveTest {
                         "Bound ShipFilterView ListCell ImageView must update live in place");
                 assertSame(specificProperty.get(), artwork.forShip(beta, ShipArtwork.Presentation.SPECIFIC));
 
-                // Separate GENERIC details artwork remains unaffected
-                assertEquals(fallbackCenterPixel.get(), detailsArt.get().getImage().getPixelReader().getArgb(32, 32));
+                // Reusable selection LOCAL_SPECIFIC details updates once cached, while One-Time GENERIC stays generic
+                assertEquals(expectedRgb, detailsArt.get().getImage().getPixelReader().getArgb(32, 32));
+                assertEquals(fallbackCenterPixel.get(),
+                        oneTimeDetailsArt.get().getImage().getPixelReader().getArgb(32, 32));
 
                 // Zero projection churn; selection, filter criteria, and layout stay intact
                 assertEquals(0, rosterListEvents.get());

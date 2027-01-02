@@ -84,21 +84,27 @@ class ShipArtworkViewsTest {
                 ShipArtwork artwork = set.artwork();
 
                 Image cruiserSpecific = artwork.forShip(cruiser, ShipArtwork.Presentation.SPECIFIC).get();
+                Image cruiserLocalSpecific = artwork.forShip(cruiser, ShipArtwork.Presentation.LOCAL_SPECIFIC).get();
                 Image cruiserGeneric = artwork.forShip(cruiser, ShipArtwork.Presentation.GENERIC).get();
                 Image warbirdSpecific = artwork.forShip(warbird, ShipArtwork.Presentation.SPECIFIC).get();
+                Image warbirdLocalSpecific = artwork.forShip(warbird, ShipArtwork.Presentation.LOCAL_SPECIFIC).get();
                 Image warbirdGeneric = artwork.forShip(warbird, ShipArtwork.Presentation.GENERIC).get();
 
                 assertFalse(Arrays.equals(pixels(cruiserSpecific), pixels(cruiserGeneric)),
                         "Fixture must distinguish specific Cruiser artwork from generic artwork");
                 assertFalse(Arrays.equals(pixels(warbirdSpecific), pixels(warbirdGeneric)),
                         "Fixture must distinguish specific Dhelan Warbird artwork from generic artwork");
+                assertArrayEquals(pixels(cruiserSpecific), pixels(cruiserLocalSpecific),
+                        "Bundled Cruiser must display specific artwork under LOCAL_SPECIFIC");
+                assertArrayEquals(pixels(warbirdSpecific), pixels(warbirdLocalSpecific),
+                        "Bundled Dhelan Warbird must display specific artwork under LOCAL_SPECIFIC");
 
                 Map<String, List<Image>> expectedPolicies = Map.of(
                         "reusable-roster", List.of(cruiserSpecific, warbirdSpecific),
                         "one-time-ships", List.of(cruiserGeneric),
                         "roster-starship-traits", List.of(cruiserSpecific),
-                        "gamedata-starship-traits", List.of(cruiserGeneric),
-                        "reusable-selection", List.of(cruiserGeneric, warbirdGeneric),
+                        "gamedata-starship-traits", List.of(cruiserLocalSpecific),
+                        "reusable-selection", List.of(cruiserLocalSpecific, warbirdLocalSpecific),
                         "one-time-selection", List.of(cruiserGeneric, warbirdGeneric),
                         "roster-card-selection", List.of(cruiserSpecific, warbirdSpecific),
                         "ship-usage", List.of(cruiserSpecific, warbirdGeneric),
@@ -120,13 +126,16 @@ class ShipArtworkViewsTest {
 
                     if (surface.root() instanceof ShipFilterView<?, ?> filterView && filterView.getRight() != null) {
                         Ship selectedShip = assertInstanceOf(Ship.class, filterView.selectedEntries().getFirst());
-                        Image expectedDetailsGeneric = artwork.forShip(
-                                selectedShip, ShipArtwork.Presentation.GENERIC).get();
+                        ShipArtwork.Presentation expectedDetailsPresentation = "reusable-selection".equals(surfaceName)
+                                ? ShipArtwork.Presentation.LOCAL_SPECIFIC
+                                : ShipArtwork.Presentation.GENERIC;
+                        Image expectedDetailsArt = artwork.forShip(
+                                selectedShip, expectedDetailsPresentation).get();
                         Image actualDetailsArt = FxTestNodes.shipArtworkView(filterView.getRight()).getImage();
                         assertArrayEquals(
-                                pixels(expectedDetailsGeneric),
+                                pixels(expectedDetailsArt),
                                 pixels(actualDetailsArt),
-                                "Selection details must retain GENERIC artwork: " + surfaceName);
+                                "Selection details must match " + expectedDetailsPresentation + " artwork: " + surfaceName);
                         checkedSelectionDetails.add(surfaceName);
                     }
 
@@ -136,9 +145,80 @@ class ShipArtworkViewsTest {
                 }
 
                 assertEquals(Set.of("reusable-selection", "one-time-selection"), checkedSelectionDetails,
-                        "Both Ship selection surfaces must verify right-side ShipDetailsView GENERIC artwork");
+                        "Both Ship selection surfaces must verify right-side ShipDetailsView artwork policies");
             }
         });
+    }
+
+    @Test
+    void accompanyingIconsDirectorySuppliesUnbundledIconsInGameDataViewsWhileOneTimeStaysGeneric() throws Exception {
+        Ship unbundled = ship(
+                "Accompanying Unbundled Cruiser",
+                ShipFaction.Federation,
+                Role.Eng,
+                Rarity.Epic,
+                new StarshipTrait("Accompanying Trait", "Passive", "Boosts shields."));
+        assertNull(ShipArtworkViewsTest.class.getResource("/com/kor/admiralty/ui/resources/" + unbundled.getIconName()),
+                "Test Ship must not have a classpath-bundled PNG");
+
+        Path dataDir = Files.createDirectory(scratch.resolve("unbundled-data"));
+        Path iconsDir = Files.createDirectory(scratch.resolve("accompanying-icons"));
+        assertTrue(ImageIO.write(solid(Color.MAGENTA), "png",
+                iconsDir.resolve(unbundled.getIconName()).toFile()));
+
+        GameData data = GameData.builder().ships(List.of(unbundled)).build();
+        Ship canonical = data.ship(unbundled.getName());
+
+        try (ShipArtwork artwork = ShipArtwork.open(dataDir, data, List.of(), List.of(iconsDir))) {
+            FxToolkitExtension.fxRunAndWait(() -> {
+                Image expectedSpecific = artwork.forShip(canonical, ShipArtwork.Presentation.LOCAL_SPECIFIC).get();
+                Image expectedGeneric = artwork.forShip(canonical, ShipArtwork.Presentation.GENERIC).get();
+                assertFalse(Arrays.equals(pixels(expectedSpecific), pixels(expectedGeneric)),
+                        "Accompanying icons/ PNG must produce non-generic LOCAL_SPECIFIC artwork");
+
+                ShipFilterViews views = new ShipFilterViews(artwork);
+
+                // 1. Add Reusable Ship list + ShipDetailsView show accompanying icon
+                ShipFilterView<Ship, ?> reusableSel = views.reusableShipSelection(
+                        PlayerFaction.Federation, List.of(canonical));
+                FxTestNodes.mountInScene(reusableSel, 880, 620);
+                FxTestNodes.descendants(reusableSel, ListView.class).getFirst().getSelectionModel().select(0);
+                reusableSel.applyCss();
+                reusableSel.layout();
+                assertArrayEquals(pixels(expectedSpecific),
+                        pixels(FxTestNodes.shipArtworkView(reusableSel.getRight()).getImage()),
+                        "Reusable selection ShipDetailsView must show accompanying icons/ artwork");
+                assertArrayEquals(pixels(expectedSpecific),
+                        pixels(extractSurfaceCardArtwork("reusable-selection", reusableSel).getFirst()),
+                        "Reusable selection list must show accompanying icons/ artwork");
+                reusableSel.dispose();
+
+                // 2. GameData Starship Traits shows accompanying icon
+                GameDataStarshipTraitsView traitsView = new GameDataStarshipTraitsView(data, artwork);
+                FxTestNodes.mountInScene(traitsView, 960, 640);
+                assertArrayEquals(pixels(expectedSpecific),
+                        pixels(extractSurfaceCardArtwork("gamedata-starship-traits", traitsView).getFirst()),
+                        "GameData Starship Traits must show accompanying icons/ artwork");
+                traitsView.dispose();
+
+                // 3. Add One-Time Ship list + ShipDetailsView stay strictly GENERIC
+                ShipFilterView<Ship, ?> oneTimeSel = views.oneTimeShipSelection(
+                        PlayerFaction.Federation, List.of(canonical));
+                FxTestNodes.mountInScene(oneTimeSel, 880, 620);
+                FxTestNodes.descendants(oneTimeSel, ListView.class).getFirst().getSelectionModel().select(0);
+                oneTimeSel.applyCss();
+                oneTimeSel.layout();
+                assertArrayEquals(pixels(expectedGeneric),
+                        pixels(FxTestNodes.shipArtworkView(oneTimeSel.getRight()).getImage()),
+                        "One-Time selection ShipDetailsView must stay GENERIC");
+                assertArrayEquals(pixels(expectedGeneric),
+                        pixels(extractSurfaceCardArtwork("one-time-selection", oneTimeSel).getFirst()),
+                        "One-Time selection list must stay GENERIC");
+                oneTimeSel.dispose();
+            });
+        }
+        assertFalse(Files.exists(dataDir.resolve("ship-artwork-v2.zip")),
+                "Accompanying icons/ must satisfy artwork offline without creating ship-artwork-v2.zip");
     }
 
     @Test

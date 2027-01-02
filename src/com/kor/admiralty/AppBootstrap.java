@@ -38,13 +38,16 @@ import java.nio.file.FileSystemNotFoundException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.CodeSource;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
@@ -57,18 +60,22 @@ public final class AppBootstrap {
 
     private static final System.Logger LOGGER = System.getLogger(AppBootstrap.class.getName());
     private static final String PROP_DATA_DIR = "aso.data.dir";
+    private static final String PROP_ICONS_DIR = "aso.icons.dir";
     private static final String PROP_JPACKAGE_APP_PATH = "jpackage.app-path";
     private static final String PROP_BUNDLED_DATA_DIR = "aso.bundled.data.dir";
+    private static final String PROP_BUNDLED_ICONS_DIR = "aso.bundled.icons.dir";
     private static final String PROP_APP_ROOT = "aso.app.root";
     private static final String PROP_OS_NAME = "os.name";
     private static final String PROP_USER_HOME = "user.home";
     private static final String ENV_DATA_DIR = "ASO_DATA_DIR";
+    private static final String ENV_ICONS_DIR = "ASO_ICONS_DIR";
     private static final String ENV_LOCAL_APP_DATA = "LOCALAPPDATA";
     private static final String ENV_XDG_DATA_HOME = "XDG_DATA_HOME";
     private static final String ENV_HOME = "HOME";
     private static final String ENV_USER_PROFILE = "USERPROFILE";
     private static final String APP_DIR_NAME_WINDOWS_MAC = "STO-ASO";
     private static final String APP_DIR_NAME_LINUX = "sto-aso";
+    private static final String DIR_ICONS = "icons";
     private static final String FILE_PORTABLE_MARKER = "portable.marker";
     private static final String FILE_SHIPS = "ships.csv";
     private static final String FILE_HASHES = "hashes.md5";
@@ -79,6 +86,20 @@ public final class AppBootstrap {
             "events.csv",
             "assignments.csv");
     private static final RefreshScheduler SESSION_REFRESH_SCHEDULER = AppSession::scheduleGameDataRefresh;
+    private static final ArtworkOpener PRODUCTION_ARTWORK_OPENER = new ArtworkOpener() {
+        @Override
+        public ShipArtwork open(Path dataDirectory, GameData gameData,
+                                Collection<? extends Ship> initialRosterShips) {
+            return ShipArtwork.open(dataDirectory, gameData, initialRosterShips);
+        }
+
+        @Override
+        public ShipArtwork open(Path dataDirectory, GameData gameData,
+                                Collection<? extends Ship> initialRosterShips,
+                                List<Path> localIconDirectories) {
+            return ShipArtwork.open(dataDirectory, gameData, initialRosterShips, localIconDirectories);
+        }
+    };
     private static final SeedFileCopier ATOMIC_SEED_FILE_COPIER = (source, target) ->
             AtomicFileReplacement.replace(target, output -> Files.copy(source, output));
     private static final RuntimeEnvironment SYSTEM_ENVIRONMENT = new RuntimeEnvironment() {
@@ -128,7 +149,7 @@ public final class AppBootstrap {
                 workingDirectory,
                 SESSION_REFRESH_SCHEDULER,
                 FILE_FRESHNESS_CHECKS,
-                ShipArtwork::open);
+                PRODUCTION_ARTWORK_OPENER);
     }
 
     /**
@@ -148,7 +169,7 @@ public final class AppBootstrap {
                 workingDirectory,
                 refreshScheduler,
                 FILE_FRESHNESS_CHECKS,
-                ShipArtwork::open);
+                PRODUCTION_ARTWORK_OPENER);
     }
 
     /**
@@ -171,7 +192,7 @@ public final class AppBootstrap {
                 workingDirectory,
                 refreshScheduler,
                 freshnessChecks,
-                ShipArtwork::open);
+                PRODUCTION_ARTWORK_OPENER);
     }
 
     /**
@@ -192,7 +213,7 @@ public final class AppBootstrap {
                 workingDirectory,
                 SESSION_REFRESH_SCHEDULER,
                 FILE_FRESHNESS_CHECKS,
-                ShipArtwork::open,
+                PRODUCTION_ARTWORK_OPENER,
                 environment);
     }
 
@@ -399,13 +420,18 @@ public final class AppBootstrap {
     private AppSession openSession(boolean checkAndScheduleRefresh) throws AppBootstrapException {
         Path dataDirectory = resolveDataDirectory();
         Path bundledDataDirectory = resolveBundledDataDirectory();
+        List<Path> localIconDirectories = resolveLocalIconDirectories(dataDirectory, bundledDataDirectory);
         boolean seeded = seedDataDirectoryIfNeeded(dataDirectory, bundledDataDirectory);
         try {
             GameData gameData = GameData.load(dataDirectory);
             AdmiralsStore admiralsStore = new AdmiralsStore();
             Admirals admirals = admiralsStore.loadOrCreate(dataDirectory, gameData);
             ShipArtwork shipArtwork = Objects.requireNonNull(
-                    artworkOpener.open(dataDirectory, gameData, admirals.getCurrentRosterShipTypes()),
+                    artworkOpener.open(
+                            dataDirectory,
+                            gameData,
+                            admirals.getCurrentRosterShipTypes(),
+                            localIconDirectories),
                     "shipArtwork");
 
             AppSession session = null;
@@ -592,6 +618,48 @@ public final class AppBootstrap {
     private Path resolveBundledDataDirectory() {
         String bundledValue = nonBlank(environment.property(PROP_BUNDLED_DATA_DIR));
         return bundledValue == null ? null : Path.of(bundledValue);
+    }
+
+    /**
+     * Resolves prioritized candidate directories for accompanying local raw Ship PNGs:
+     * explicit {@code -Daso.icons.dir} / {@code ASO_ICONS_DIR}, {@code <dataDirectory>/icons},
+     * {@code $ROOTDIR/icons} beside a packaged launcher, bundled {@code $APPDIR/icons}
+     * ({@code -Daso.bundled.icons.dir} or sibling of {@code -Daso.bundled.data.dir}),
+     * {@code <candidateExecutableDirectory>/icons}, and {@code <workingDirectory>/icons}.
+     *
+     * @param dataDirectory        resolved writable application data directory
+     * @param bundledDataDirectory bundled seed GameData directory, or {@code null}
+     * @return deduplicated candidate local icon directories in priority order
+     */
+    List<Path> resolveLocalIconDirectories(Path dataDirectory, Path bundledDataDirectory) {
+        Set<Path> seen = new LinkedHashSet<>();
+        addIconCandidate(seen, nonBlankPath(environment.property(PROP_ICONS_DIR)));
+        addIconCandidate(seen, nonBlankPath(environment.env(ENV_ICONS_DIR)));
+        addIconCandidate(seen, dataDirectory.resolve(DIR_ICONS));
+        Path appRoot = nonBlankPath(environment.property(PROP_APP_ROOT));
+        if (appRoot != null) {
+            addIconCandidate(seen, appRoot.resolve(DIR_ICONS));
+        }
+        Path bundledIcons = nonBlankPath(environment.property(PROP_BUNDLED_ICONS_DIR));
+        if (bundledIcons != null) {
+            addIconCandidate(seen, bundledIcons);
+        } else if (bundledDataDirectory != null && bundledDataDirectory.getParent() != null) {
+            addIconCandidate(seen, bundledDataDirectory.getParent().resolve(DIR_ICONS));
+        }
+        addIconCandidate(seen, candidateExecutableDirectory.resolve(DIR_ICONS));
+        addIconCandidate(seen, workingDirectory.resolve(DIR_ICONS));
+        return List.copyOf(new ArrayList<>(seen));
+    }
+
+    private static void addIconCandidate(Set<Path> target, Path candidate) {
+        if (candidate != null) {
+            target.add(candidate.toAbsolutePath().normalize());
+        }
+    }
+
+    private static Path nonBlankPath(String rawValue) {
+        String value = nonBlank(rawValue);
+        return value == null ? null : Path.of(value);
     }
 
     /**
@@ -788,6 +856,21 @@ public final class AppBootstrap {
          */
         ShipArtwork open(Path dataDirectory, GameData gameData,
                          Collection<? extends Ship> initialRosterShips);
+
+        /**
+         * Opens one module with prioritized accompanying local {@code icons/} directories.
+         *
+         * @param dataDirectory        resolved application data directory
+         * @param gameData             loaded canonical reference data
+         * @param initialRosterShips   Ship types in current Rosters
+         * @param localIconDirectories prioritized candidate local icon directories
+         * @return owned Ship Artwork lifetime
+         */
+        default ShipArtwork open(Path dataDirectory, GameData gameData,
+                                 Collection<? extends Ship> initialRosterShips,
+                                 List<Path> localIconDirectories) {
+            return open(dataDirectory, gameData, initialRosterShips);
+        }
     }
 
     /**

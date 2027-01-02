@@ -383,6 +383,7 @@ class JpackageAppImageArgumentProvider(
         "--runtime-image", runtimeDir.get().asFile.absolutePath,
         "--java-options", "--enable-native-access=javafx.graphics",
         "--java-options", "-Daso.bundled.data.dir=\$APPDIR/data",
+        "--java-options", "-Daso.bundled.icons.dir=\$APPDIR/icons",
         "--java-options", "-Daso.app.root=\$ROOTDIR",
         "--add-launcher", "ship-artwork-tool=${shipArtworkToolProperties.get().asFile.absolutePath}",
         "--dest", destDir.get().asFile.absolutePath,
@@ -472,6 +473,7 @@ abstract class VerifyAppImageTask : DefaultTask() {
         val mainCfg = appDir.resolve("$name.cfg")
         val artworkToolCfg = appDir.resolve("ship-artwork-tool.cfg")
         val bundledSeedDir = appDir.resolve("data")
+        val bundledIconsDir = appDir.resolve("icons")
         val legalDir = runtimeDir.resolve("legal")
         val bundledRuntimeJava = runtimeDir.resolve(runtimeJavaRelative)
 
@@ -492,6 +494,13 @@ abstract class VerifyAppImageTask : DefaultTask() {
             check(bundledSeedDir.resolve(seedFile).isFile) {
                 "Missing bundled seed GameData file in \$APPDIR/data: $seedFile"
             }
+        }
+        check(bundledIconsDir.isDirectory) {
+            "Missing bundled Ship icons directory in \$APPDIR/icons: $bundledIconsDir"
+        }
+        val bundledIconPngs = bundledIconsDir.listFiles { file -> file.isFile && file.name.endsWith(".png") }.orEmpty()
+        check(bundledIconPngs.isNotEmpty() && bundledIconsDir.resolve("Advanced_Escort.png").isFile) {
+            "Expected bundled Ship icon PNGs including Advanced_Escort.png in $bundledIconsDir, found ${bundledIconPngs.size}."
         }
         val leakedFxJars = appDir.listFiles()
             ?.filter { it.isFile && it.name.startsWith("javafx-") && it.name.endsWith(".jar") }
@@ -594,6 +603,14 @@ abstract class VerifyAppImageTask : DefaultTask() {
             check(configuredBundledDir == bundledSeedDir.toPath().toRealPath()) {
                 "Expected -Daso.bundled.data.dir to resolve to $bundledSeedDir but resolved to $configuredBundledDir."
             }
+            val bundledIconsOption = parsedCfg.javaOptions.firstOrNull { it.startsWith("-Daso.bundled.icons.dir=") }
+            check(bundledIconsOption != null) {
+                "Missing -Daso.bundled.icons.dir in $mainCfg: ${parsedCfg.javaOptions}"
+            }
+            val configuredBundledIconsDir = File(bundledIconsOption.substringAfter("=")).toPath().toRealPath()
+            check(configuredBundledIconsDir == bundledIconsDir.toPath().toRealPath()) {
+                "Expected -Daso.bundled.icons.dir to resolve to $bundledIconsDir but resolved to $configuredBundledIconsDir."
+            }
             val appRootOption = parsedCfg.javaOptions.firstOrNull { it.startsWith("-Daso.app.root=") }
             check(appRootOption != null) {
                 "Missing -Daso.app.root in $mainCfg: ${parsedCfg.javaOptions}"
@@ -692,6 +709,7 @@ abstract class VerifyAppImageTask : DefaultTask() {
             probeArgs.add(appDir.absolutePath)
             probeArgs.add(isolatedDataDir.absolutePath)
             probeArgs.add(expectedVersion.get())
+            probeArgs.add("--verify-local-icons")
 
             val probeRun = runProcess(
                 executable = probeRuntimeJava.absolutePath,
@@ -720,6 +738,9 @@ abstract class VerifyAppImageTask : DefaultTask() {
             }
             check(isolatedDataDir.resolve("admirals.xml").isFile) {
                 "Expected AppSession to create admirals.xml in seeded $isolatedDataDir."
+            }
+            check(!isolatedDataDir.resolve("ship-artwork-v2.zip").exists()) {
+                "Bundled \$APPDIR/icons must satisfy unbundled Ship Artwork locally without creating ship-artwork-v2.zip."
             }
         } finally {
             PackagingFs.deleteDirectoryForcefully(probeRuntimeDir)
@@ -1395,13 +1416,17 @@ val prepareOpenJfxJmods = tasks.register<PrepareOpenJfxJmodsTask>("prepareOpenJf
 
 val stageJpackageInput = tasks.register<Sync>("stageJpackageInput") {
     group = "distribution"
-    description = "Stages application JAR, non-JavaFX runtime JARs, and read-only seed GameData into \$APPDIR/data."
+    description = "Stages application JAR, non-JavaFX runtime JARs, read-only seed GameData into \$APPDIR/data, and Ship icons into \$APPDIR/icons."
     dependsOn(tasks.jar)
     from(tasks.jar.flatMap { it.archiveFile })
     from(mainAppRuntimeDependencies)
     from("data") {
         include("*.csv", "hashes.md5")
         into("data")
+    }
+    from("icons") {
+        include("*.png")
+        into("icons")
     }
     into(jpackageInputDir)
 }

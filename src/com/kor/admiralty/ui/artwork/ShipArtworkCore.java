@@ -9,6 +9,8 @@ import com.kor.admiralty.io.AtomicFileReplacement;
 import com.kor.admiralty.io.GameData;
 
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReader;
+import javax.imageio.stream.ImageInputStream;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
@@ -18,13 +20,16 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -36,6 +41,9 @@ import java.util.function.Supplier;
 /** Headless Ship Artwork engine owning composition, acquisition, caching, migration, and lifecycle. */
 final class ShipArtworkCore implements AutoCloseable {
     private static final System.Logger LOGGER = System.getLogger(ShipArtworkCore.class.getName());
+    private static final String ICONS_DIRECTORY_NAME = "icons";
+    private static final long MAX_LOCAL_ICON_BYTES = 2L * 1024L * 1024L;
+    private static final int MAX_LOCAL_ICON_DIMENSION = 2048;
     private static final PixelUpdateListener NO_OP_LISTENER = (ship, pixels) -> {
         // Headless callers without a presentation adapter do not observe live pixel updates.
     };
@@ -46,6 +54,7 @@ final class ShipArtworkCore implements AutoCloseable {
     private final ShipArtworkArchive archive;
     private final ArtworkTiming timing;
     private final Set<Ship> canonicalShips = Collections.newSetFromMap(new IdentityHashMap<>());
+    private final Map<Ship, BufferedImage> localIcons = new IdentityHashMap<>();
     private final Map<Ship, BufferedImage> bundled = new IdentityHashMap<>();
     private final Map<Ship, BufferedImage> legacy = new IdentityHashMap<>();
     private final Map<ShipArtworkArchive.LegacyIdentity, BufferedImage> legacyStored = new HashMap<>();
@@ -173,6 +182,19 @@ final class ShipArtworkCore implements AutoCloseable {
                     Function<String, InputStream> resources,
                     BiConsumer<String, Consumer<BufferedImage>> acquisition, Supplier<Instant> now,
                     AtomicFileReplacement.FileMover fileMover, ArtworkTiming timing) {
+        this(dataDirectory, gameData, initialRosterShips, resources, acquisition, now, fileMover,
+                timing, List.of());
+    }
+
+    /**
+     * Supplies explicit prioritized local {@code icons/} directories checked before classpath-bundled
+     * Ship PNGs and remote acquisition, alongside {@code dataDirectory/icons}.
+     */
+    ShipArtworkCore(Path dataDirectory, GameData gameData, Collection<? extends Ship> initialRosterShips,
+                    Function<String, InputStream> resources,
+                    BiConsumer<String, Consumer<BufferedImage>> acquisition, Supplier<Instant> now,
+                    AtomicFileReplacement.FileMover fileMover, ArtworkTiming timing,
+                    List<Path> localIconDirectories) {
         this.timing = Objects.requireNonNull(timing, "timing");
         this.acquisition = Objects.requireNonNull(acquisition, "acquisition");
         this.now = Objects.requireNonNull(now, "now");
@@ -180,6 +202,9 @@ final class ShipArtworkCore implements AutoCloseable {
         Objects.requireNonNull(gameData, "gameData");
         Objects.requireNonNull(initialRosterShips, "initialRosterShips");
         Objects.requireNonNull(resources, "resources");
+        List<Path> resolvedIconDirectories = resolveLocalIconDirectories(
+                dataDirectory,
+                Objects.requireNonNull(localIconDirectories, "localIconDirectories"));
         archive = new ShipArtworkArchive(dataDirectory, fileMover);
         canonicalShips.addAll(gameData.ships());
         // Validate the whole startup request before loading resources or prewarming anything.
@@ -225,8 +250,21 @@ final class ShipArtworkCore implements AutoCloseable {
             BufferedImage pixels = legacyStored.get(ShipArtworkArchive.LegacyIdentity.from(ship));
             if (pixels != null) legacy.put(ship, pixels);
         });
-        // Resolve every optional source now: later lookup must not perform even classpath I/O.
+        // Resolve every local icons/ file and optional classpath resource now: later lookup performs no I/O.
+        List<Path> existingIconDirs = resolvedIconDirectories.stream()
+                .filter(Files::isDirectory)
+                .toList();
+        Map<String, BufferedImage> decodedLocalSources = new HashMap<>();
+        Set<String> missingLocalSources = new HashSet<>();
         for (Ship ship : gameData.ships()) {
+            if (!existingIconDirs.isEmpty()) {
+                BufferedImage localSource = loadLocalIcon(
+                        ship.getIconName(), existingIconDirs, decodedLocalSources, missingLocalSources);
+                if (localSource != null) {
+                    localIcons.put(ship, composition.specific(ship, localSource));
+                    continue;
+                }
+            }
             try (InputStream input = resources.apply(ship.getIconName())) {
                 if (input != null) {
                     BufferedImage source = ImageIO.read(input);
@@ -263,11 +301,32 @@ final class ShipArtworkCore implements AutoCloseable {
      */
     static ShipArtworkCore open(Path dataDirectory, GameData gameData,
                                 Collection<? extends Ship> initialRosterShips) {
+        return open(dataDirectory, gameData, initialRosterShips, List.of());
+    }
+
+    /**
+     * Opens a production headless artwork engine with explicit prioritized local
+     * {@code icons/} directories checked before classpath resources and GitHub.
+     *
+     * @param dataDirectory        already resolved application data directory
+     * @param gameData             canonical reference data for this lifetime
+     * @param initialRosterShips   canonical Ship types in the current Roster
+     * @param localIconDirectories prioritized local icon directories to check when present
+     * @return headless artwork engine owned by the caller
+     * @throws NullPointerException     if an argument, initial Ship, or icon directory is null
+     * @throws IllegalArgumentException if an initial Ship is foreign to GameData
+     * @throws IllegalStateException    if a required bundled composition resource is unavailable
+     */
+    static ShipArtworkCore open(Path dataDirectory, GameData gameData,
+                                Collection<? extends Ship> initialRosterShips,
+                                List<Path> localIconDirectories) {
+        List<Path> validatedIconDirs = List.copyOf(Objects.requireNonNull(localIconDirectories, "localIconDirectories"));
         HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5))
                 .followRedirects(HttpClient.Redirect.NEVER).build();
         try {
             ShipArtworkCore core = new ShipArtworkCore(dataDirectory, gameData, initialRosterShips,
-                    ShipArtworkCore::resource, http);
+                    ShipArtworkCore::resource, new GithubArtwork(http)::acquire, Instant::now,
+                    Files::move, new ArtworkTiming(), validatedIconDirs);
             core.closeAcquisition = http::shutdownNow;
             return core;
         } catch (RuntimeException | Error failure) {
@@ -362,14 +421,19 @@ final class ShipArtworkCore implements AutoCloseable {
 
     /** Resolves the highest-precedence currently available 64-pixel specific image without I/O. */
     private BufferedImage resolveSpecificPixels(Ship ship) {
-        ShipArtworkArchive.Identity identity = ShipArtworkArchive.Identity.from(ship);
-        RemoteImage remote = acquired.get(ship.getIconName());
-        if (bundled.containsKey(ship)) {
-            return bundled.get(ship);
+        BufferedImage local = localIcons.get(ship);
+        if (local != null) {
+            return local;
         }
+        BufferedImage packaged = bundled.get(ship);
+        if (packaged != null) {
+            return packaged;
+        }
+        RemoteImage remote = acquired.get(ship.getIconName());
         if (remote != null) {
             return composition.specific(ship, remote.pixels());
         }
+        ShipArtworkArchive.Identity identity = ShipArtworkArchive.Identity.from(ship);
         if (persisted.containsKey(identity)) {
             return persisted.get(identity);
         }
@@ -379,11 +443,16 @@ final class ShipArtworkCore implements AutoCloseable {
         return composition.generic(ship);
     }
 
-    /** Schedules remote acquisition for an unbundled canonical Ship; caller holds this monitor. */
+    /** Schedules remote acquisition for an unbundled, non-local canonical Ship; caller holds this monitor. */
     private void requestSpecificIfNeeded(Ship ship) {
-        if (!bundled.containsKey(ship)) {
+        if (!hasLocalOrBundled(ship)) {
             request(ship.getIconName(), false, persisted.containsKey(ShipArtworkArchive.Identity.from(ship)));
         }
+    }
+
+    /** Returns whether this Ship already has an immediate local-directory or classpath-bundled source. */
+    private boolean hasLocalOrBundled(Ship ship) {
+        return localIcons.containsKey(ship) || bundled.containsKey(ship);
     }
 
     /**
@@ -469,7 +538,7 @@ final class ShipArtworkCore implements AutoCloseable {
                         ShipArtworkArchive.Identity identity = ShipArtworkArchive.Identity.from(ship);
                         BufferedImage composed = composition.specific(ship, source);
                         composedByShip.put(ship, composed);
-                        if (!bundled.containsKey(ship)) {
+                        if (!hasLocalOrBundled(ship)) {
                             BufferedImage previous = persisted.get(identity);
                             if (previous == null || !samePixels(previous, composed)) {
                                 changed.put(ship, composed);
@@ -573,6 +642,115 @@ final class ShipArtworkCore implements AutoCloseable {
     /** Opens only packaged artwork; remote acquisition is handled separately. */
     static InputStream resource(String name) {
         return ShipArtworkCore.class.getResourceAsStream("/com/kor/admiralty/ui/resources/" + name);
+    }
+
+    /**
+     * Deduplicates prioritized local icon directories while ensuring {@code dataDirectory/icons}
+     * is always consulted when not already supplied explicitly.
+     */
+    private static List<Path> resolveLocalIconDirectories(Path dataDirectory, List<Path> configuredDirectories) {
+        Set<Path> seenNormalized = new HashSet<>();
+        List<Path> ordered = new ArrayList<>(configuredDirectories.size() + 1);
+        for (Path dir : configuredDirectories) {
+            Path nonNullDir = Objects.requireNonNull(dir, "localIconDirectory");
+            Path normalized = nonNullDir.toAbsolutePath().normalize();
+            if (seenNormalized.add(normalized)) {
+                ordered.add(normalized);
+            }
+        }
+        Path dataIcons = dataDirectory.resolve(ICONS_DIRECTORY_NAME).toAbsolutePath().normalize();
+        if (seenNormalized.add(dataIcons)) {
+            ordered.add(dataIcons);
+        }
+        return List.copyOf(ordered);
+    }
+
+    /**
+     * Loads and decodes one Ship image from the first prioritized local {@code icons/} directory
+     * containing a valid readable image file, caching results across Ships that share a filename.
+     */
+    private static BufferedImage loadLocalIcon(
+            String iconName,
+            List<Path> iconDirectories,
+            Map<String, BufferedImage> decodedSources,
+            Set<String> missingSources) {
+        if (!isSafeIconFilename(iconName) || missingSources.contains(iconName)) {
+            return null;
+        }
+        BufferedImage cached = decodedSources.get(iconName);
+        if (cached != null) {
+            return cached;
+        }
+        for (Path directory : iconDirectories) {
+            Path normalizedDir = directory.normalize();
+            Path candidate = normalizedDir.resolve(iconName).normalize();
+            if (!normalizedDir.equals(candidate.getParent()) || !Files.isRegularFile(candidate)) {
+                continue;
+            }
+            try {
+                long size = Files.size(candidate);
+                if (size <= 0 || size > MAX_LOCAL_ICON_BYTES) {
+                    LOGGER.log(System.Logger.Level.WARNING,
+                            "Ignoring local Ship artwork with invalid size (" + size + " bytes): " + candidate);
+                    continue;
+                }
+                BufferedImage decoded = decodeLocalImage(candidate);
+                if (decoded != null) {
+                    decodedSources.put(iconName, decoded);
+                    return decoded;
+                }
+                LOGGER.log(System.Logger.Level.WARNING,
+                        "Cannot decode local Ship artwork: " + candidate);
+            } catch (IOException | RuntimeException failure) {
+                LOGGER.log(System.Logger.Level.WARNING,
+                        "Cannot read local Ship artwork: " + candidate, failure);
+            }
+        }
+        missingSources.add(iconName);
+        return null;
+    }
+
+    /** Rejects path traversal or separator characters before resolving against local icon directories. */
+    private static boolean isSafeIconFilename(String iconName) {
+        return iconName != null
+                && !iconName.isBlank()
+                && !iconName.contains("/")
+                && !iconName.contains("\\")
+                && !iconName.contains("..")
+                && iconName.indexOf('\0') < 0;
+    }
+
+    /**
+     * Decodes a local Ship image file while validating dimensions before allocating pixels,
+     * tolerating harmless trailing bytes present in legacy STO icon exports.
+     */
+    private static BufferedImage decodeLocalImage(Path file) throws IOException {
+        try (ImageInputStream input = ImageIO.createImageInputStream(file.toFile())) {
+            if (input == null) {
+                return null;
+            }
+            Iterator<ImageReader> readers = ImageIO.getImageReaders(input);
+            if (!readers.hasNext()) {
+                return null;
+            }
+            ImageReader reader = readers.next();
+            try {
+                reader.setInput(input, true, true);
+                int width = reader.getWidth(0);
+                int height = reader.getHeight(0);
+                if (width <= 0 || height <= 0
+                        || width > MAX_LOCAL_ICON_DIMENSION || height > MAX_LOCAL_ICON_DIMENSION) {
+                    throw new IOException("Invalid local artwork dimensions: " + width + "x" + height);
+                }
+                BufferedImage image = reader.read(0);
+                if (image == null || image.getWidth() != width || image.getHeight() != height) {
+                    return null;
+                }
+                return image;
+            } finally {
+                reader.dispose();
+            }
+        }
     }
 
     /** Compares two composed ARGB buffers for pixel-for-pixel equality. */

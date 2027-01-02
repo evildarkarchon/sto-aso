@@ -433,7 +433,7 @@ class ShipFilterViewTest {
             openedArtwork.add(artwork);
             ShipFilterViews views = new ShipFilterViews(artwork);
 
-            // SHIP_SELECTION includes right-side ShipDetailsView
+            // REUSABLE_SHIP_SELECTION includes right-side ShipDetailsView with LOCAL_SPECIFIC offline artwork
             ShipFilterView<Ship, ShipSortOrder> shipSelection =
                     views.reusableShipSelection(PlayerFaction.Federation, List.of(beta, alpha));
             FxTestNodes.mountInScene(shipSelection, 880, 620);
@@ -443,8 +443,18 @@ class ShipFilterViewTest {
             assertTrue(labelTexts(details).contains("Alpha"));
             assertTrue(labelTexts(details).contains("Alpha Mastery"));
             ImageView detailsArt = FxTestNodes.shipArtworkView(details);
-            assertSame(artwork.forShip(alpha, ShipArtwork.Presentation.GENERIC).get(), detailsArt.getImage());
+            assertSame(artwork.forShip(alpha, ShipArtwork.Presentation.LOCAL_SPECIFIC).get(), detailsArt.getImage());
             assertEquals(0, requests.get(), "Ship selection cards and details must stay offline");
+
+            // ONE_TIME_SHIP_SELECTION includes right-side ShipDetailsView with GENERIC offline artwork
+            ShipFilterView<Ship, ShipSortOrder> oneTimeSelection =
+                    views.oneTimeShipSelection(PlayerFaction.Federation, List.of(beta, alpha));
+            FxTestNodes.mountInScene(oneTimeSelection, 880, 620);
+            ShipDetailsView oneTimeDetails = assertInstanceOf(ShipDetailsView.class, oneTimeSelection.getRight());
+            shipList(oneTimeSelection).getSelectionModel().select(0);
+            assertSame(artwork.forShip(alpha, ShipArtwork.Presentation.GENERIC).get(),
+                    FxTestNodes.shipArtworkView(oneTimeDetails).getImage());
+            assertEquals(0, requests.get(), "One-Time Ship selection cards and details must stay offline");
 
             // Filtering out Alpha clears selection and clears ShipDetailsView
             checkBox(shipSelection, ShipFaction.Universal.toString()).fire();
