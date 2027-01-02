@@ -166,9 +166,9 @@ public final class GameDataValidator {
             report = CliReport.operationalFailure(null, null, explanation(failure));
         }
 
-        PrintStream destination = report.status.outputStream(json, out, err);
+        PrintStream destination = report.status().outputStream(json, out, err);
         destination.println(json ? report.json() : report.human());
-        return report.status.exitCode();
+        return report.status().exitCode();
     }
 
     /**
@@ -262,10 +262,8 @@ public final class GameDataValidator {
         boolean json = false;
         for (int index = 0; index < args.length; index++) {
             String arg = args[index];
-            if (arg == null) {
-                throw new IllegalArgumentException("Unexpected null argument");
-            }
             switch (arg) {
+                case null -> throw new IllegalArgumentException("Unexpected null argument");
                 case "--icons-directory" -> {
                     iconsDirectoryArg = parseOptionValue(args, index, "--icons-directory", iconsDirectoryArg);
                     index++;
@@ -591,38 +589,21 @@ public final class GameDataValidator {
     /**
      * Structured CLI outcome projected consistently into human-readable text
      * and self-contained JSON.
+     *
+     * @param status         classified CLI outcome
+     * @param dataDirectory  resolved GameData directory, or {@code null} when unavailable
+     * @param iconsDirectory resolved icons directory, or {@code null} when unavailable
+     * @param validation     validation findings (empty on argument or operational failure)
+     * @param error          error explanation, or {@code null} when validation completed
      */
-    private static final class CliReport {
+    private record CliReport(
+            CliStatus status,
+            Path dataDirectory,
+            Path iconsDirectory,
+            ValidationReport validation,
+            String error) {
 
         private static final ValidationReport EMPTY_REPORT = new ValidationReport(List.of(), List.of(), List.of());
-
-        private final CliStatus status;
-        private final Path dataDirectory;
-        private final Path iconsDirectory;
-        private final ValidationReport validation;
-        private final String error;
-
-        /**
-         * Creates one structured CLI report for human and JSON rendering.
-         *
-         * @param status         classified CLI outcome
-         * @param dataDirectory  resolved GameData directory, or {@code null} when unavailable
-         * @param iconsDirectory resolved icons directory, or {@code null} when unavailable
-         * @param validation     validation findings (empty on argument or operational failure)
-         * @param error          error explanation, or {@code null} when validation completed
-         */
-        private CliReport(
-                CliStatus status,
-                Path dataDirectory,
-                Path iconsDirectory,
-                ValidationReport validation,
-                String error) {
-            this.status = status;
-            this.dataDirectory = dataDirectory;
-            this.iconsDirectory = iconsDirectory;
-            this.validation = validation;
-            this.error = error;
-        }
 
         /**
          * Builds a report for a completed validation run, choosing {@link CliStatus#FINDINGS}

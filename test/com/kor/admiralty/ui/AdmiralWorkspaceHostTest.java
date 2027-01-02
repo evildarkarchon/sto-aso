@@ -1,363 +1,280 @@
-/**
+/*
  * Copyright (C) 2026 Dave Kor
- * <p>
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- * <p>
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU General Public License for more details.
- * <p>
- * You should have received a copy of the GNU General Public License
- * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 package com.kor.admiralty.ui;
 
-import com.kor.admiralty.AppBootstrap;
-import com.kor.admiralty.AppSession;
+import atlantafx.base.controls.Sidebar;
+import atlantafx.base.controls.SidebarNav;
+import atlantafx.base.controls.SidebarSection;
 import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.Admirals;
+import com.kor.admiralty.beans.RosterState;
+import com.kor.admiralty.beans.Ship;
+import com.kor.admiralty.beans.SpecialAbility;
+import com.kor.admiralty.beans.StarshipTrait;
+import com.kor.admiralty.enums.PlayerFaction;
+import com.kor.admiralty.enums.Rarity;
+import com.kor.admiralty.enums.Role;
+import com.kor.admiralty.enums.ShipFaction;
+import com.kor.admiralty.enums.Tier;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
-import com.kor.admiralty.ui.panels.AdmiralPanel;
-import org.junit.jupiter.api.AfterEach;
+import com.kor.admiralty.ui.workspace.AdmiralWorkspace;
+import javafx.scene.Parent;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import javax.swing.*;
-import java.awt.*;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
-import static com.kor.admiralty.ui.resources.Strings.AdmiralPanel.*;
+import static com.kor.admiralty.ui.resources.Strings.AdmiraltyConsole.*;
+import static com.kor.admiralty.ui.resources.Strings.ShipFilter.LabelCancel;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Specifies the headless host lifecycle around real Admiral workspaces.
+ * Headless Glass tests for {@link AdmiralWorkspaceHost}: {@code IdentityHashMap}
+ * live Sidebar name & Active/Maintenance pill sync without rebuilding items,
+ * lazy construction & retention of {@link AdmiralWorkspace}s, {@code New Admiral}
+ * creation, host-owned Cancel-default deletion sequence, zero-Admiral transition,
+ * FX-thread confinement, and idempotent disposal (#117, #127, ADR-0009).
  */
+@FxTest
 class AdmiralWorkspaceHostTest {
 
-    private static final List<String> GAME_DATA_FILES = List.of(
-            "ships.csv", "renamed.csv", "traits.csv", "events.csv", "assignments.csv");
-
     @TempDir
-    Path tempDir;
-    private final List<ShipArtwork> openedArtworks = new ArrayList<>();
+    Path scratch;
 
-    /**
-     * Opens offline artwork for the same GameData supplied to the workspace.
-     *
-     * @param gameData canonical reference data for the hosted Admirals
-     * @return artwork lifetime retained until test cleanup
-     */
-    private ShipArtwork testArtwork(GameData gameData) {
-        ShipArtwork artwork = ShipArtworkTestFixture.offline(
-                tempDir.resolve("host-artwork-" + openedArtworks.size()), gameData);
-        openedArtworks.add(artwork);
-        return artwork;
-    }
+    @Test
+    void constructionAndOperationsRequireFxApplicationThread() {
+        GameData data = sampleGameData();
+        Admirals admirals = new Admirals(data);
+        Admiral initial = admirals.getAdmirals().getFirst();
 
-    /**
-     * Returns the exact displayed titles from one tabbed pane.
-     */
-    private static List<String> tabTitles(JTabbedPane tabs) {
-        return java.util.stream.IntStream.range(0, tabs.getTabCount())
-                .mapToObj(tabs::getTitleAt)
-                .toList();
-    }
+        try (ShipArtwork artwork = ShipArtworkTestFixture.offline(scratch.resolve("fx-thread"), data, List.of())) {
+            Sidebar<AdmiralWorkspaceHost.NavTarget> sidebar = FxToolkitExtension.fxCall(Sidebar::new);
+            SidebarNav<AdmiralWorkspaceHost.NavTarget> addNav = new SidebarNav<>(LabelNewAdmiral);
+            addNav.setValue(new AdmiralWorkspaceHost.AddAdmiralTarget());
 
-    /**
-     * Requires the first descendant assignable to the requested Swing type.
-     */
-    private static <T extends Component> T requireDescendant(Component root, Class<T> type) {
-        T match = findDescendant(root, type);
-        if (match != null) {
-            return match;
-        }
-        throw new AssertionError("Missing child component: " + type.getSimpleName());
-    }
+            assertThrows(IllegalStateException.class, () -> new AdmiralWorkspaceHost(
+                    sidebar, addNav, admirals, data, scratch, artwork, a -> {}, () -> {}, a -> false));
 
-    /**
-     * Searches one descendant branch without failing when no matching child exists.
-     */
-    private static <T extends Component> T findDescendant(Component root, Class<T> type) {
-        if (type.isInstance(root)) {
-            return type.cast(root);
-        }
-        if (root instanceof Container container) {
-            for (Component component : container.getComponents()) {
-                T match = findDescendant(component, type);
-                if (match != null) {
-                    return match;
-                }
+            AdmiralWorkspaceHost host = FxToolkitExtension.fxCall(() -> {
+                sidebar.getItems().setAll(List.of(new SidebarSection<>(LabelAdmirals), addNav));
+                return new AdmiralWorkspaceHost(
+                        sidebar, addNav, admirals, data, scratch, artwork, a -> {}, () -> {}, a -> false);
+            });
+            try {
+                assertAll(
+                        () -> assertThrows(IllegalStateException.class, () -> host.workspaceFor(initial)),
+                        () -> assertThrows(IllegalStateException.class, host::createNewAdmiral),
+                        () -> assertThrows(IllegalStateException.class, () -> host.deleteAdmiral(initial)),
+                        () -> assertThrows(IllegalStateException.class, host::dispose));
+            } finally {
+                FxToolkitExtension.fxRunAndWait(host::dispose);
             }
         }
-        return null;
     }
 
-    /**
-     * Closes test-owned artwork lifetimes after each test.
-     */
-    @AfterEach
-    void closeArtworks() {
-        openedArtworks.forEach(ShipArtwork::close);
-        openedArtworks.clear();
-    }
-
-    /**
-     * Verifies startup creates one workspace root per Admiral and preserves the
-     * established outer and inner tab order.
-     *
-     * @throws Exception if persistence initialization or event-thread dispatch fails
-     */
     @Test
-    void startupCreatesOneOrderedWorkspacePerAdmiral() throws Exception {
-        HostScenario scenario = new HostScenario("First Admiral", "Second Admiral");
-        SwingUtilities.invokeAndWait(() -> scenario.createHost());
+    void lazilyConstructsRetainsWorkspacesAndSyncsSidebarInPlaceWithoutRebuilding() {
+        GameData data = sampleGameData();
+        Ship cruiser = data.ship("Cruiser");
+        Ship escort = data.ship("Escort");
+        Admiral picard = Admiral.restore(
+                data, "Picard", PlayerFaction.Federation,
+                List.of(cruiser), List.of(escort), List.of(), Map.of(), true);
+        Admiral martok = Admiral.restore(
+                data, "Martok", PlayerFaction.Klingon,
+                List.of(), List.of(), List.of(), Map.of(), true);
+        Admirals admirals = Admirals.restore(data, List.of(picard, martok));
 
-        assertAll(
-                () -> assertEquals(2, scenario.tabs.getTabCount()),
-                () -> assertEquals("First Admiral", scenario.tabs.getTitleAt(0)),
-                () -> assertEquals("Second Admiral", scenario.tabs.getTitleAt(1)),
-                () -> assertInstanceOf(AdmiralPanel.class, scenario.tabs.getComponentAt(0)),
-                () -> assertInstanceOf(AdmiralPanel.class, scenario.tabs.getComponentAt(1)),
-                () -> assertNotSame(scenario.tabs.getComponentAt(0), scenario.tabs.getComponentAt(1)),
-                () -> assertEquals(
-                        List.of(TabPrimary, LabelOneTimeShips, TabAssignments, "Starship Traits"),
-                        tabTitles(requireDescendant(scenario.tabs.getComponentAt(0), JTabbedPane.class))),
-                () -> assertEquals(
-                        List.of(TabPrimary, LabelOneTimeShips, TabAssignments, "Starship Traits"),
-                        tabTitles(requireDescendant(scenario.tabs.getComponentAt(1), JTabbedPane.class))));
+        try (ShipArtwork artwork = ShipArtworkTestFixture.offline(
+                scratch.resolve("lazy-sync"), data, List.of(cruiser, escort))) {
+            FxToolkitExtension.fxRunAndWait(() -> {
+                Sidebar<AdmiralWorkspaceHost.NavTarget> sidebar = new Sidebar<>();
+                SidebarNav<AdmiralWorkspaceHost.NavTarget> addNav = new SidebarNav<>(LabelNewAdmiral);
+                addNav.setValue(new AdmiralWorkspaceHost.AddAdmiralTarget());
+                sidebar.getItems().setAll(List.of(new SidebarSection<>(LabelAdmirals), addNav));
+
+                AdmiralWorkspaceHost host = new AdmiralWorkspaceHost(
+                        sidebar, addNav, admirals, data, scratch, artwork, a -> {}, () -> {}, a -> false);
+                SidebarNav<AdmiralWorkspaceHost.NavTarget> picardNav = null;
+                try {
+                    // Lazy: zero workspaces constructed upfront
+                    assertAll(
+                            () -> assertFalse(host.hasInstantiatedWorkspace(picard)),
+                            () -> assertFalse(host.hasInstantiatedWorkspace(martok)),
+                            () -> assertEquals(4, sidebar.getItems().size(), "Section + 2 Admirals + New Admiral"));
+
+                    picardNav = host.navItemFor(picard);
+                    SidebarNav<AdmiralWorkspaceHost.NavTarget> resolvedPicardNav = picardNav;
+                    SidebarNav<AdmiralWorkspaceHost.NavTarget> martokNav = host.navItemFor(martok);
+                    assertAll(
+                            () -> assertEquals("Picard", resolvedPicardNav.getText()),
+                            () -> assertEquals("1/1", ((Label) resolvedPicardNav.getAccessory()).getText()),
+                            () -> assertEquals("Martok", martokNav.getText()),
+                            () -> assertEquals("0/0", ((Label) martokNav.getAccessory()).getText()));
+
+                    // Live rename updates SidebarNav IN PLACE (same SidebarNav instance, "(Unnamed Admiral)" on blank)
+                    picard.setName("   ");
+                    assertAll(
+                            () -> assertSame(resolvedPicardNav, host.navItemFor(picard)),
+                            () -> assertEquals(LabelUnnamedAdmiral, resolvedPicardNav.getText()));
+                    picard.setName("Jean-Luc");
+                    assertEquals("Jean-Luc", resolvedPicardNav.getText());
+
+                    // Live Roster change updates Active/Maintenance pill IN PLACE without rebuilding
+                    picard.moveReusableCards(List.of(picard.getRoster().getMaintenanceCards().getFirst()), RosterState.ACTIVE);
+                    assertAll(
+                            () -> assertSame(resolvedPicardNav, host.navItemFor(picard)),
+                            () -> assertEquals("2/0", ((Label) resolvedPicardNav.getAccessory()).getText()));
+
+                    // Lazy construction + retention across switches
+                    AdmiralWorkspace firstWorkspace = host.workspaceFor(picard);
+                    assertTrue(host.hasInstantiatedWorkspace(picard));
+                    assertFalse(host.hasInstantiatedWorkspace(martok));
+                    assertSame(firstWorkspace, host.workspaceFor(picard),
+                            "Workspace must be retained across Sidebar switches");
+                } finally {
+                    host.dispose();
+                    host.dispose();
+                }
+
+                // After dispose, domain mutations must no longer mutate Sidebar items
+                picard.setName("Post-Dispose Name");
+                assertEquals("Jean-Luc", picardNav.getText());
+            });
+        }
     }
 
-    /**
-     * Verifies AdmiraltyConsole's headless production factory crosses the same real
-     * workspace seam as the isolated host lifecycle tests.
-     *
-     * @throws Exception if application initialization or event-thread dispatch fails
-     */
     @Test
-    void consoleProductionFactoryConstructsTheSoleWorkspaceHost() throws Exception {
-        Path dataDirectory = prepareGameDataDirectory("console-factory");
-        try (AppSession session = new AppBootstrap(tempDir.resolve("executable"), dataDirectory)
-                .openSessionWithoutRefresh()) {
-            JTabbedPane tabs = new JTabbedPane(JTabbedPane.LEFT);
-            AtomicReference<AdmiralWorkspaceHost> hostReference = new AtomicReference<AdmiralWorkspaceHost>();
+    void createAndDeleteAdmiralFollowHostOwnershipAndZeroAdmiralTransition() {
+        GameData data = sampleGameData();
+        Admirals admirals = new Admirals(data);
+        Admiral first = admirals.getAdmirals().getFirst();
+        first.setName("First");
 
-            SwingUtilities.invokeAndWait(
-                    () -> hostReference.set(AdmiraltyConsole.createWorkspaceHost(tabs, session)));
+        AtomicBoolean approveDelete = new AtomicBoolean(false);
+        List<Admiral> selected = new ArrayList<>();
+        AtomicInteger emptyCallbacks = new AtomicInteger();
+
+        try (ShipArtwork artwork = ShipArtworkTestFixture.offline(scratch.resolve("lifecycle"), data, List.of())) {
+            FxToolkitExtension.fxRunAndWait(() -> {
+                Sidebar<AdmiralWorkspaceHost.NavTarget> sidebar = new Sidebar<>();
+                SidebarNav<AdmiralWorkspaceHost.NavTarget> addNav = new SidebarNav<>(LabelNewAdmiral);
+                addNav.setValue(new AdmiralWorkspaceHost.AddAdmiralTarget());
+                sidebar.getItems().setAll(List.of(new SidebarSection<>(LabelAdmirals), addNav));
+
+                AdmiralWorkspaceHost host = new AdmiralWorkspaceHost(
+                        sidebar,
+                        addNav,
+                        admirals,
+                        data,
+                        scratch,
+                        artwork,
+                        selected::add,
+                        emptyCallbacks::incrementAndGet,
+                        admiral -> approveDelete.get());
+                try {
+                    // Create New Admiral -> inserted before New Admiral, selected immediately
+                    Admiral created = host.createNewAdmiral();
+                    assertAll(
+                            () -> assertEquals(2, admirals.getAdmirals().size()),
+                            () -> assertEquals(LabelNewAdmiral, created.getName()),
+                            () -> assertEquals(PlayerFaction.Federation, created.getFaction()),
+                            () -> assertTrue(created.getPrioritizeActive()),
+                            () -> assertSame(created, selected.getLast()),
+                            () -> assertEquals(sidebar.getItems().indexOf(addNav) - 1,
+                                    sidebar.getItems().indexOf(host.navItemFor(created))));
+
+                    AdmiralWorkspace createdWorkspace = host.workspaceFor(created);
+                    assertFalse(createdWorkspace.isDisabled());
+
+                    // Declining delete keeps everything intact
+                    approveDelete.set(false);
+                    assertFalse(host.deleteAdmiral(created));
+                    assertAll(
+                            () -> assertEquals(2, admirals.getAdmirals().size()),
+                            () -> assertFalse(createdWorkspace.isDisabled()),
+                            () -> assertNotNull(host.navItemFor(created)));
+
+                    // Confirming delete detaches listeners, disposes workspace, removes from Sidebar & Admirals
+                    approveDelete.set(true);
+                    assertTrue(host.deleteAdmiral(created));
+                    assertAll(
+                            () -> assertEquals(List.of(first), admirals.getAdmirals()),
+                            () -> assertTrue(createdWorkspace.isDisabled(), "Deleted Admiral's workspace must be disposed"),
+                            () -> assertNull(host.navItemFor(created)),
+                            () -> assertSame(first, selected.getLast()),
+                            () -> assertEquals(0, emptyCallbacks.get()));
+
+                    // Deleting last Admiral invokes onNoAdmiralsRemaining
+                    assertTrue(host.deleteAdmiral(first));
+                    assertAll(
+                            () -> assertTrue(admirals.getAdmirals().isEmpty()),
+                            () -> assertEquals(1, emptyCallbacks.get()),
+                            () -> assertEquals(2, sidebar.getItems().size(), "Only Section + New Admiral remain"));
+                } finally {
+                    host.dispose();
+                }
+            });
+        }
+    }
+
+    @Test
+    void deletionConfirmationDialogUsesUnnamedFallbackAndCancelDefaultDangerAction() {
+        GameData data = sampleGameData();
+        Admiral blankNamed = new Admiral(data);
+        blankNamed.setName("   ");
+        AtomicReference<Boolean> result = new AtomicReference<>();
+
+        FxToolkitExtension.fxRunAndWait(() -> {
+            Parent content = AdmiralWorkspaceHost.buildDeletionConfirmationContent(blankNamed, result::set);
+            FxTestNodes.mountInScene(content, 440, 200);
+
+            boolean containsUnnamedFallback = FxTestNodes.descendants(content, Label.class).stream()
+                    .anyMatch(l -> l.getText() != null && l.getText().contains(LabelUnnamedAdmiral));
+            Button cancelBtn = findButton(content, LabelCancel);
+            Button deleteBtn = findButton(content, "Delete Admiral");
 
             assertAll(
-                    () -> assertInstanceOf(AdmiralWorkspaceHost.class, hostReference.get()),
-                    () -> assertEquals(1, tabs.getTabCount()),
-                    () -> assertInstanceOf(AdmiralPanel.class, tabs.getComponentAt(0)));
-        }
-    }
+                    () -> assertTrue(containsUnnamedFallback, "Blank-named Admiral must display (Unnamed Admiral)"),
+                    () -> assertTrue(cancelBtn.isDefaultButton(), "Cancel must be defaultButton"),
+                    () -> assertTrue(cancelBtn.isCancelButton(), "Cancel must be cancelButton"),
+                    () -> assertFalse(deleteBtn.isDefaultButton(), "Delete Admiral must NOT be defaultButton"),
+                    () -> assertTrue(deleteBtn.getStyleClass().contains("aso-danger-button")));
 
-    /**
-     * Copies the small GameData fixture into an isolated directory under {@link #tempDir}.
-     */
-    private Path prepareGameDataDirectory(String name) throws IOException {
-        Path directory = Files.createDirectory(tempDir.resolve(name));
-        for (String filename : GAME_DATA_FILES) {
-            try (InputStream fixture = getClass().getResourceAsStream("/gamedata/" + filename)) {
-                if (fixture == null) {
-                    throw new IOException("Missing test fixture: " + filename);
-                }
-                Files.copy(fixture, directory.resolve(filename));
-            }
-        }
-        return directory;
-    }
+            cancelBtn.fire();
+            assertEquals(Boolean.FALSE, result.get());
 
-    /**
-     * Verifies adding creates one associated workspace root and one Admiral name
-     * change updates only its outer title through one host notification.
-     *
-     * @throws Exception if persistence initialization or event-thread dispatch fails
-     */
-    @Test
-    void addingAndRenamingAnAdmiralCreatesAndUpdatesExactlyOneOuterTab() throws Exception {
-        HostScenario scenario = new HostScenario("New Admiral");
-        AtomicReference<Admiral> addedReference = new AtomicReference<Admiral>();
-        AtomicInteger titleNotifications = new AtomicInteger();
-
-        SwingUtilities.invokeAndWait(() -> {
-            AdmiralWorkspaceHost host = scenario.createHost();
-            Admiral added = host.addAdmiral();
-            addedReference.set(added);
-            scenario.tabs.addPropertyChangeListener(
-                    "indexForTitle",
-                    event -> titleNotifications.incrementAndGet());
-            added.setName("Renamed Admiral");
+            deleteBtn.fire();
+            assertEquals(Boolean.TRUE, result.get());
         });
-
-        assertAll(
-                () -> assertEquals(2, scenario.admirals.getAdmirals().size()),
-                () -> assertEquals(2, scenario.tabs.getTabCount()),
-                () -> assertEquals("New Admiral", scenario.tabs.getTitleAt(0)),
-                () -> assertEquals("Renamed Admiral", scenario.tabs.getTitleAt(1)),
-                () -> assertInstanceOf(AdmiralPanel.class, scenario.tabs.getComponentAt(1)),
-                () -> assertEquals(1, titleNotifications.get()),
-                () -> assertEquals("Renamed Admiral", addedReference.get().getName()));
     }
 
-    /**
-     * Verifies confirmation releases the selected real workspace, removes exactly
-     * its Admiral and tab, and leaves the other association operational.
-     *
-     * @throws Exception if persistence initialization or event-thread dispatch fails
-     */
-    @Test
-    void confirmedDeletionCleansUpOnlyTheSelectedAdmiralWorkspace() throws Exception {
-        HostScenario scenario = new HostScenario("First Admiral", "Second Admiral");
-        Admiral first = scenario.admiral(0);
-        Admiral second = scenario.admiral(1);
-        AtomicReference<Admiral> confirmedReference = new AtomicReference<Admiral>();
-        AtomicReference<Component> firstWorkspaceReference = new AtomicReference<Component>();
-        AtomicReference<Component> deletedWorkspaceReference = new AtomicReference<Component>();
-        AtomicBoolean deleted = new AtomicBoolean();
-        AtomicInteger titleNotifications = new AtomicInteger();
-
-        SwingUtilities.invokeAndWait(() -> {
-            AdmiralWorkspaceHost host = scenario.createHost(
-                    admiral -> {
-                        confirmedReference.set(admiral);
-                        return true;
-                    });
-            firstWorkspaceReference.set(scenario.tabs.getComponentAt(0));
-            scenario.tabs.setSelectedIndex(1);
-            deletedWorkspaceReference.set(scenario.tabs.getSelectedComponent());
-            deleted.set(host.deleteSelectedAdmiral());
-            scenario.tabs.addPropertyChangeListener(
-                    "indexForTitle",
-                    event -> titleNotifications.incrementAndGet());
-            second.setName("Detached Admiral");
-            first.setName("First Renamed");
-        });
-
-        assertAll(
-                () -> assertTrue(deleted.get()),
-                () -> assertSame(second, confirmedReference.get()),
-                () -> assertEquals(List.of(first), scenario.admirals.getAdmirals()),
-                () -> assertEquals(1, scenario.tabs.getTabCount()),
-                () -> assertSame(firstWorkspaceReference.get(), scenario.tabs.getComponentAt(0)),
-                () -> assertFalse(deletedWorkspaceReference.get().isEnabled()),
-                () -> assertEquals("First Renamed", scenario.tabs.getTitleAt(0)),
-                () -> assertEquals(1, titleNotifications.get()));
+    private static GameData sampleGameData() {
+        Ship cruiser = new Ship(
+                ShipFaction.Federation, Tier.Tier6, Rarity.Epic, Role.Eng,
+                "Cruiser", 50, 40, 30, SpecialAbility.none(), StarshipTrait.none());
+        Ship escort = new Ship(
+                ShipFaction.Federation, Tier.Tier5, Rarity.Rare, Role.Tac,
+                "Escort", 20, 60, 20, SpecialAbility.none(), StarshipTrait.none());
+        return GameData.builder().ships(List.of(cruiser, escort)).build();
     }
 
-    /**
-     * Verifies declining deletion leaves the selected Admiral, workspace, tab,
-     * associations, and root/host listener behavior unchanged.
-     *
-     * @throws Exception if persistence initialization or event-thread dispatch fails
-     */
-    @Test
-    void declinedDeletionLeavesTheSelectedAdmiralWorkspaceUnchanged() throws Exception {
-        HostScenario scenario = new HostScenario("First Admiral", "Second Admiral");
-        Admiral first = scenario.admiral(0);
-        Admiral second = scenario.admiral(1);
-        AtomicReference<Admiral> declinedReference = new AtomicReference<Admiral>();
-        AtomicReference<Component> selectedWorkspaceReference = new AtomicReference<Component>();
-        AtomicBoolean deleted = new AtomicBoolean(true);
-        AtomicInteger titleNotifications = new AtomicInteger();
-
-        SwingUtilities.invokeAndWait(() -> {
-            AdmiralWorkspaceHost host = scenario.createHost(
-                    admiral -> {
-                        declinedReference.set(admiral);
-                        return false;
-                    });
-            scenario.tabs.setSelectedIndex(1);
-            selectedWorkspaceReference.set(scenario.tabs.getSelectedComponent());
-            deleted.set(host.deleteSelectedAdmiral());
-            scenario.tabs.addPropertyChangeListener(
-                    "indexForTitle",
-                    event -> titleNotifications.incrementAndGet());
-            second.setName("Second Renamed");
-        });
-
-        assertAll(
-                () -> assertFalse(deleted.get()),
-                () -> assertSame(second, declinedReference.get()),
-                () -> assertEquals(List.of(first, second), scenario.admirals.getAdmirals()),
-                () -> assertEquals(2, scenario.tabs.getTabCount()),
-                () -> assertSame(selectedWorkspaceReference.get(), scenario.tabs.getComponentAt(1)),
-                () -> assertTrue(selectedWorkspaceReference.get().isEnabled()),
-                () -> assertEquals("Second Renamed", scenario.tabs.getTitleAt(1)),
-                () -> assertEquals(
-                        "Second Renamed",
-                        requireDescendant(selectedWorkspaceReference.get(), JTextField.class).getText()),
-                () -> assertEquals(1, titleNotifications.get()));
-    }
-
-    /**
-     * Holds one isolated set of real host dependencies for a lifecycle scenario.
-     */
-    private final class HostScenario {
-
-        private final GameData gameData;
-        private final Admirals admirals;
-        private final JTabbedPane tabs;
-
-        /**
-         * Creates named Admirals and their isolated production host dependencies.
-         */
-        private HostScenario(String... names) {
-            gameData = GameData.builder().build();
-            List<Admiral> restoredAdmirals = new ArrayList<Admiral>();
-            for (String name : names) {
-                Admiral admiral = new Admiral(gameData);
-                admiral.setName(name);
-                restoredAdmirals.add(admiral);
-            }
-            admirals = Admirals.restore(gameData, restoredAdmirals);
-            tabs = new JTabbedPane(JTabbedPane.LEFT);
-        }
-
-        /**
-         * Returns one scenario Admiral in its stable application order.
-         */
-        private Admiral admiral(int index) {
-            return admirals.getAdmirals().get(index);
-        }
-
-        /**
-         * Creates the real host using the production confirmation boundary.
-         */
-        private AdmiralWorkspaceHost createHost() {
-            return new AdmiralWorkspaceHost(
-                    tabs,
-                    admirals,
-                    gameData,
-                    tempDir,
-                    testArtwork(gameData));
-        }
-
-        /**
-         * Creates the real host using one deterministic deletion confirmation.
-         */
-        private AdmiralWorkspaceHost createHost(
-                AdmiralWorkspaceHost.DeletionConfirmation deletionConfirmation) {
-            return new AdmiralWorkspaceHost(
-                    tabs,
-                    admirals,
-                    gameData,
-                    tempDir,
-                    testArtwork(gameData),
-                    deletionConfirmation);
-        }
+    private static Button findButton(Parent root, String label) {
+        return FxTestNodes.descendants(root, Button.class).stream()
+                .filter(button -> label.equals(button.getText()))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Missing button: " + label));
     }
 }

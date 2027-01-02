@@ -19,7 +19,6 @@ package com.kor.admiralty.beans;
 import com.kor.admiralty.Globals;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 
@@ -97,7 +96,7 @@ public final class CompositeSolution {
      * @return immutable selected-card list in Assignment and slot order
      */
     public List<RosterCard> getRosterCards() {
-        List<RosterCard> rosterCards = new ArrayList<RosterCard>();
+        List<RosterCard> rosterCards = new ArrayList<>();
         for (AssignmentSolution solution : solutions) {
             for (RosterCard rosterCard : solution.getRosterCards()) {
                 if (rosterCard != null) {
@@ -105,7 +104,7 @@ public final class CompositeSolution {
                 }
             }
         }
-        return Collections.unmodifiableList(rosterCards);
+        return List.copyOf(rosterCards);
     }
 
     /**

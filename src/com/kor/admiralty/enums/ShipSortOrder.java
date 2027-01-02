@@ -21,6 +21,6 @@ package com.kor.admiralty.enums;
  */
 public enum ShipSortOrder {
 
-    Default;
+    Default
 
 }

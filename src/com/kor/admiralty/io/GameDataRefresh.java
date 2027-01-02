@@ -33,7 +33,6 @@ public final class GameDataRefresh {
     private static final String FAILED_MANIFEST_SUFFIX = ".failed";
     private static final String RECOVERY_MARKER = ".recovery-required";
     private static final Pattern MD5_DIGEST = Pattern.compile("[0-9a-fA-F]{32}");
-    private static final char[] LOWER_HEX_DIGITS = "0123456789abcdef".toCharArray();
 
     private final Path dataDirectory;
     private final Path manifest;
@@ -117,7 +116,7 @@ public final class GameDataRefresh {
      * @return changed filenames in stable installation order
      */
     private static List<String> findChangedFiles(Properties localManifest, Properties remoteManifest) {
-        List<String> changedFiles = new ArrayList<String>();
+        List<String> changedFiles = new ArrayList<>();
         for (String filename : GameDataFiles.REQUIRED_CSV_FILES) {
             String localDigest = localManifest.getProperty(filename);
             String remoteDigest = remoteManifest.getProperty(filename);
@@ -172,7 +171,7 @@ public final class GameDataRefresh {
      * @return immutable path-specific diagnostics for cleanup operations that failed
      */
     private static List<Throwable> deleteStagingDirectory(Path stagingDirectory) {
-        List<Throwable> cleanupDiagnostics = new ArrayList<Throwable>();
+        List<Throwable> cleanupDiagnostics = new ArrayList<>();
         for (String filename : GameDataFiles.REQUIRED_CSV_FILES) {
             deleteStagingPath(stagingDirectory.resolve(filename), cleanupDiagnostics);
             deleteStagingPath(backupPath(stagingDirectory, filename), cleanupDiagnostics);
@@ -243,14 +242,7 @@ public final class GameDataRefresh {
      */
     private static String calculateHash(Path file) throws IOException, NoSuchAlgorithmException {
         MessageDigest digest = MessageDigest.getInstance("MD5");
-        byte[] bytes = digest.digest(Files.readAllBytes(file));
-        StringBuilder encoded = new StringBuilder(bytes.length * 2);
-        for (byte value : bytes) {
-            int unsigned = value & 0xff;
-            encoded.append(LOWER_HEX_DIGITS[unsigned >>> 4]);
-            encoded.append(LOWER_HEX_DIGITS[unsigned & 0x0f]);
-        }
-        return encoded.toString();
+        return HexFormat.of().formatHex(digest.digest(Files.readAllBytes(file)));
     }
 
     /**
@@ -315,7 +307,7 @@ public final class GameDataRefresh {
             attempt = activeAttempt;
             attemptOwner = attempt == null;
             if (attemptOwner) {
-                attempt = new CompletableFuture<GameDataRefreshOutcome>();
+                attempt = new CompletableFuture<>();
                 activeAttempt = attempt;
             }
         }
@@ -575,7 +567,7 @@ public final class GameDataRefresh {
      * @throws IOException if any required recovery copy cannot be completed
      */
     private Set<String> backupExistingFiles(Path stagingDirectory, List<String> changedFiles) throws IOException {
-        Set<String> existingFiles = new HashSet<String>();
+        Set<String> existingFiles = new HashSet<>();
         for (String filename : changedFiles) {
             Path liveFile = dataDirectory.resolve(filename);
             if (Files.exists(liveFile)) {
@@ -613,7 +605,7 @@ public final class GameDataRefresh {
             List<String> changedFiles,
             Set<String> existingFiles,
             boolean manifestExisted) {
-        List<Throwable> recoveryFailures = new ArrayList<Throwable>();
+        List<Throwable> recoveryFailures = new ArrayList<>();
         for (String filename : changedFiles) {
             Path liveFile = dataDirectory.resolve(filename);
             try {
@@ -811,7 +803,7 @@ public final class GameDataRefresh {
         Path stagingDirectory = Files.createTempDirectory(dataDirectory, STAGING_PREFIX);
         Path stagedManifest = stagingDirectory.resolve(GameDataFiles.HASHES);
         Path attemptedManifest = backupPath(stagingDirectory, GameDataFiles.HASHES);
-        List<Throwable> cleanupDiagnostics = new ArrayList<Throwable>();
+        List<Throwable> cleanupDiagnostics = new ArrayList<>();
         IOException operationFailure = null;
         boolean retainStagingDirectory = false;
         try {
@@ -838,7 +830,7 @@ public final class GameDataRefresh {
             } catch (IOException recoveryCause) {
                 retainStagingDirectory = true;
                 Path recoveryDirectory = stagingDirectory.toAbsolutePath().normalize();
-                List<Throwable> recoveryFailures = new ArrayList<Throwable>();
+                List<Throwable> recoveryFailures = new ArrayList<>();
                 recoveryFailures.add(new IOException(
                         "Unable to restore the missing GameData manifest at " + manifest + ".",
                         recoveryCause));

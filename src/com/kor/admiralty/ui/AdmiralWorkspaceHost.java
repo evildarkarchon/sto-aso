@@ -1,223 +1,440 @@
-/**
+/*
  * Copyright (C) 2026 Dave Kor
- * <p>
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- * <p>
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU General Public License for more details.
- * <p>
- * You should have received a copy of the GNU General Public License
- * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 package com.kor.admiralty.ui;
 
+import atlantafx.base.controls.Sidebar;
+import atlantafx.base.controls.SidebarNav;
 import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.Admirals;
+import com.kor.admiralty.beans.RosterChangeListener;
+import com.kor.admiralty.beans.RosterView;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
-import com.kor.admiralty.ui.panels.AdmiralPanel;
-import com.kor.admiralty.ui.resources.Swing;
+import com.kor.admiralty.ui.resources.FluentIcon;
+import com.kor.admiralty.ui.resources.FxThread;
+import com.kor.admiralty.ui.workspace.AdmiralWorkspace;
+import javafx.scene.Parent;
+import javafx.scene.control.Label;
+import javafx.stage.Window;
 
-import javax.swing.*;
 import java.beans.PropertyChangeEvent;
 import java.beans.PropertyChangeListener;
 import java.nio.file.Path;
 import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 
-import static com.kor.admiralty.ui.resources.Strings.AdmiraltyConsole.MsgConfirmDeleteQuestion;
-import static com.kor.admiralty.ui.resources.Strings.AdmiraltyConsole.TitleConfirmDelete;
+import static com.kor.admiralty.ui.resources.Strings.AdmiraltyConsole.*;
 
 /**
- * Hosts one fixed workspace tab per application Admiral. All
- * construction and lifecycle operations are confined to the Swing event thread.
+ * Owns {@link Admirals} lifecycle, {@link IdentityHashMap}-backed live
+ * {@link Sidebar} name and {@code Active/Maintenance} count-pill synchronization,
+ * lazy construction and retention of {@link AdmiralWorkspace}s, {@code New Admiral}
+ * creation, and host-owned Cancel-default Admiral deletion (ADR-0009, #117, #127).
  */
-public final class AdmiralWorkspaceHost implements PropertyChangeListener {
+final class AdmiralWorkspaceHost {
 
-    private final JTabbedPane tabs;
+    private static final String LABEL_DELETE_ADMIRAL_ACTION = "Delete Admiral";
+
+    private final Sidebar<NavTarget> sidebar;
+    private final SidebarNav<NavTarget> addAdmiralNav;
     private final Admirals admirals;
     private final GameData gameData;
     private final Path dataDirectory;
     private final ShipArtwork shipArtwork;
+    private final Consumer<Admiral> onSelectAdmiral;
+    private final Runnable onNoAdmiralsRemaining;
     private final DeletionConfirmation deletionConfirmation;
-    private final Map<Admiral, AdmiralPanel> workspacesByAdmiral;
-    private final Map<AdmiralPanel, Admiral> admiralsByWorkspace;
+
+    private final Map<Admiral, TrackedAdmiral> trackedByAdmiral = new IdentityHashMap<>();
+    private final PropertyChangeListener admiralsListener = this::handleAdmiralsChange;
+    private final PropertyChangeListener admiralNameListener = this::handleAdmiralPropertyChange;
+
+    private boolean mutatingAdmirals;
+    private boolean disposed;
 
     /**
-     * Creates every startup workspace from the application-owned dependencies.
-     *
-     * @param tabs          outer Admiral tab container owned by AdmiraltyConsole
-     * @param admirals      application-wide Admiral collection
-     * @param gameData      read-only Ship, Assignment, and Event reference data
-     * @param dataDirectory resolved application data directory
-     * @param shipArtwork   application-owned Ship Artwork used by every workspace
-     * @throws NullPointerException  if any dependency is {@code null}
-     * @throws IllegalStateException if construction occurs outside the Swing event thread
-     */
-    public AdmiralWorkspaceHost(
-            JTabbedPane tabs,
-            Admirals admirals,
-            GameData gameData,
-            Path dataDirectory,
-            ShipArtwork shipArtwork) {
-        this(
-                tabs,
-                admirals,
-                gameData,
-                dataDirectory,
-                shipArtwork,
-                admiral -> confirmDeletion(tabs, admiral));
-    }
-
-    /**
-     * Creates every startup workspace with a caller-supplied confirmation boundary
-     * for headless host integration tests.
-     *
-     * @param tabs                 outer Admiral tab container owned by AdmiraltyConsole
-     * @param admirals             application-wide Admiral collection
-     * @param gameData             read-only Ship, Assignment, and Event reference data
-     * @param dataDirectory        resolved application data directory
-     * @param shipArtwork          application-owned Ship Artwork used by every workspace
-     * @param deletionConfirmation selected-Admiral confirmation boundary
-     * @throws NullPointerException  if any dependency is {@code null}
-     * @throws IllegalStateException if construction occurs outside the Swing event thread
+     * Constructs the workspace host backed by the production Cancel-default
+     * modal deletion confirmation dialog anchored to {@code sidebar}'s window.
      */
     AdmiralWorkspaceHost(
-            JTabbedPane tabs,
+            Sidebar<NavTarget> sidebar,
+            SidebarNav<NavTarget> addAdmiralNav,
             Admirals admirals,
             GameData gameData,
             Path dataDirectory,
             ShipArtwork shipArtwork,
+            Consumer<Admiral> onSelectAdmiral,
+            Runnable onNoAdmiralsRemaining) {
+        this(
+                sidebar,
+                addAdmiralNav,
+                admirals,
+                gameData,
+                dataDirectory,
+                shipArtwork,
+                onSelectAdmiral,
+                onNoAdmiralsRemaining,
+                admiral -> confirmDeletionDialog(sidebar, admiral));
+    }
+
+    /**
+     * Package-private constructor injecting a deterministic confirmation boundary
+     * for Headless Glass tests.
+     */
+    AdmiralWorkspaceHost(
+            Sidebar<NavTarget> sidebar,
+            SidebarNav<NavTarget> addAdmiralNav,
+            Admirals admirals,
+            GameData gameData,
+            Path dataDirectory,
+            ShipArtwork shipArtwork,
+            Consumer<Admiral> onSelectAdmiral,
+            Runnable onNoAdmiralsRemaining,
             DeletionConfirmation deletionConfirmation) {
-        Swing.requireEventDispatchThread("construct Admiral workspace tabs");
-        this.tabs = Objects.requireNonNull(tabs, "tabs");
+        FxThread.requireApplicationThread("construct AdmiralWorkspaceHost");
+        this.sidebar = Objects.requireNonNull(sidebar, "sidebar");
+        this.addAdmiralNav = Objects.requireNonNull(addAdmiralNav, "addAdmiralNav");
         this.admirals = Objects.requireNonNull(admirals, "admirals");
         this.gameData = Objects.requireNonNull(gameData, "gameData");
         this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
         this.shipArtwork = Objects.requireNonNull(shipArtwork, "shipArtwork");
+        this.onSelectAdmiral = Objects.requireNonNull(onSelectAdmiral, "onSelectAdmiral");
+        this.onNoAdmiralsRemaining = Objects.requireNonNull(onNoAdmiralsRemaining, "onNoAdmiralsRemaining");
         this.deletionConfirmation = Objects.requireNonNull(deletionConfirmation, "deletionConfirmation");
-        // Runtime Admiral identity is the ownership key even if value equality is added
-        // later; the inverse association resolves deletion without exposing an Admiral
-        // getter from its fixed workspace.
-        this.workspacesByAdmiral = new IdentityHashMap<Admiral, AdmiralPanel>();
-        this.admiralsByWorkspace = new IdentityHashMap<AdmiralPanel, Admiral>();
 
         for (Admiral admiral : admirals.getAdmirals()) {
-            addWorkspace(admiral);
+            trackAdmiral(admiral);
         }
+        this.admirals.addPropertyChangeListener(admiralsListener);
     }
 
     /**
-     * Presents the production confirmation dialog using the host's Swing ancestry.
-     */
-    private static boolean confirmDeletion(JTabbedPane tabs, Admiral admiral) {
-        String question = String.format(MsgConfirmDeleteQuestion, admiral.getName());
-        int result = JOptionPane.showConfirmDialog(
-                SwingUtilities.getWindowAncestor(tabs),
-                question,
-                TitleConfirmDelete,
-                JOptionPane.YES_NO_OPTION);
-        return result == JOptionPane.YES_OPTION;
-    }
-
-    /**
-     * Adds one Admiral to the application collection and creates its single outer
-     * workspace tab.
+     * Lazily constructs and retains the {@link AdmiralWorkspace} for {@code admiral}.
      *
-     * @return the newly added Admiral permanently associated with the new workspace
-     * @throws IllegalStateException if called outside the Swing event thread
+     * @param admiral tracked Admiral
+     * @return retained workspace for {@code admiral}
      */
-    public Admiral addAdmiral() {
-        Swing.requireEventDispatchThread("add an Admiral workspace");
-        Admiral admiral = admirals.addAdmiral();
-        addWorkspace(admiral);
-        return admiral;
+    AdmiralWorkspace workspaceFor(Admiral admiral) {
+        FxThread.requireApplicationThread("resolve Admiral workspace");
+        Objects.requireNonNull(admiral, "admiral");
+        if (disposed) {
+            throw new IllegalStateException("AdmiralWorkspaceHost has been disposed");
+        }
+        TrackedAdmiral entry = trackedByAdmiral.get(admiral);
+        if (entry == null) {
+            throw new IllegalArgumentException("Admiral is not owned by this host");
+        }
+        if (entry.workspace == null) {
+            entry.workspace = new AdmiralWorkspace(
+                    admiral,
+                    gameData,
+                    dataDirectory,
+                    shipArtwork,
+                    () -> deleteAdmiral(admiral));
+        }
+        return entry.workspace;
+    }
+
+    /** Reports whether an {@link AdmiralWorkspace} has been lazily instantiated for {@code admiral}. */
+    boolean hasInstantiatedWorkspace(Admiral admiral) {
+        TrackedAdmiral entry = trackedByAdmiral.get(admiral);
+        return entry != null && entry.workspace != null;
+    }
+
+    /** Returns the live {@link SidebarNav} item for {@code admiral}, or {@code null} if untracked. */
+    SidebarNav<NavTarget> navItemFor(Admiral admiral) {
+        TrackedAdmiral entry = trackedByAdmiral.get(admiral);
+        return entry == null ? null : entry.navItem;
     }
 
     /**
-     * Confirms and removes exactly the selected Admiral workspace. Confirmation is
-     * the mutation boundary: declining leaves every association and subscription
-     * untouched; accepting releases listeners and associations before the Admiral.
+     * Creates a new domain-default Admiral ({@code "New Admiral"}, Federation,
+     * {@code prioritizeActive = true}), inserts its Sidebar item before
+     * {@code New Admiral}, and invokes {@code onSelectAdmiral}.
      *
-     * @return {@code true} when the selected Admiral was confirmed and removed
-     * @throws IllegalStateException if called outside the Swing event thread
+     * @return newly created Admiral
      */
-    public boolean deleteSelectedAdmiral() {
-        Swing.requireEventDispatchThread("delete an Admiral workspace");
-        if (!(tabs.getSelectedComponent() instanceof AdmiralPanel workspace)) {
+    Admiral createNewAdmiral() {
+        FxThread.requireApplicationThread("create New Admiral");
+        if (disposed) {
+            throw new IllegalStateException("AdmiralWorkspaceHost has been disposed");
+        }
+        Admiral created;
+        mutatingAdmirals = true;
+        try {
+            created = admirals.addAdmiral();
+            if (!trackedByAdmiral.containsKey(created)) {
+                trackAdmiral(created);
+            }
+        } finally {
+            mutatingAdmirals = false;
+        }
+        onSelectAdmiral.accept(created);
+        return created;
+    }
+
+    /**
+     * Executes the host-owned deletion sequence for {@code admiral}:
+     * confirm -> detach host listeners -> dispose retained workspace ->
+     * remove Sidebar item -> {@code admirals.removeAdmiral(admiral)} ->
+     * transition selection to remaining Admiral or zero-Admiral empty state.
+     *
+     * @param admiral Admiral requested for deletion
+     * @return {@code true} if confirmed and removed
+     */
+    boolean deleteAdmiral(Admiral admiral) {
+        FxThread.requireApplicationThread("delete Admiral");
+        Objects.requireNonNull(admiral, "admiral");
+        if (disposed) {
             return false;
         }
-        Admiral admiral = admiralsByWorkspace.get(workspace);
-        if (admiral == null || !deletionConfirmation.confirm(admiral)) {
+        TrackedAdmiral entry = trackedByAdmiral.get(admiral);
+        if (entry == null) {
+            return false;
+        }
+        if (!deletionConfirmation.confirm(admiral) || disposed) {
+            return false;
+        }
+        entry = trackedByAdmiral.remove(admiral);
+        if (entry == null) {
             return false;
         }
 
-        admiral.removePropertyChangeListener(this);
-        workspace.dispose();
-        workspacesByAdmiral.remove(admiral);
-        admiralsByWorkspace.remove(workspace);
-        tabs.remove(workspace);
-        admirals.removeAdmiral(admiral);
+        List<Admiral> beforeRemoval = admirals.getAdmirals();
+        int priorIndex = identityIndexOf(beforeRemoval, admiral);
+
+        // 1. Detach host listeners before disposing or mutating Admirals.
+        admiral.removePropertyChangeListener(admiralNameListener);
+        admiral.removeRosterChangeListener(entry.rosterListener);
+
+        // 2. Dispose lazily instantiated workspace if present.
+        if (entry.workspace != null) {
+            entry.workspace.dispose();
+            entry.workspace = null;
+        }
+
+        // 3. Remove Sidebar item.
+        sidebar.getItems().remove(entry.navItem);
+
+        // 4. Remove from Admirals container.
+        mutatingAdmirals = true;
+        try {
+            admirals.removeAdmiral(admiral);
+        } finally {
+            mutatingAdmirals = false;
+        }
+
+        // 5. Transition selection cleanly.
+        List<Admiral> remaining = admirals.getAdmirals();
+        if (remaining.isEmpty()) {
+            onNoAdmiralsRemaining.run();
+        } else {
+            int nextIndex = priorIndex < 0 ? 0 : Math.min(priorIndex, remaining.size() - 1);
+            onSelectAdmiral.accept(remaining.get(nextIndex));
+        }
         return true;
     }
 
     /**
-     * Updates the outer title associated with one renamed Admiral.
-     *
-     * @param event committed Admiral property change
-     * @throws IllegalStateException if invoked outside the Swing event thread
+     * Idempotently detaches all domain listeners and disposes every lazily
+     * instantiated {@link AdmiralWorkspace}.
      */
-    @Override
-    public void propertyChange(PropertyChangeEvent event) {
-        Swing.requireEventDispatchThread("update an Admiral tab title");
-        if (!Admiral.PROP_NAME.equals(event.getPropertyName())) {
+    void dispose() {
+        FxThread.requireApplicationThread("dispose AdmiralWorkspaceHost");
+        if (disposed) {
             return;
         }
-        Admiral admiral = (Admiral) event.getSource();
-        AdmiralPanel workspace = workspacesByAdmiral.get(admiral);
-        int index = tabs.indexOfComponent(workspace);
-        if (index >= 0) {
-            tabs.setTitleAt(index, String.valueOf(event.getNewValue()));
+        disposed = true;
+        admirals.removePropertyChangeListener(admiralsListener);
+        for (Map.Entry<Admiral, TrackedAdmiral> pair : List.copyOf(trackedByAdmiral.entrySet())) {
+            Admiral admiral = pair.getKey();
+            TrackedAdmiral entry = pair.getValue();
+            admiral.removePropertyChangeListener(admiralNameListener);
+            admiral.removeRosterChangeListener(entry.rosterListener);
+            if (entry.workspace != null) {
+                entry.workspace.dispose();
+                entry.workspace = null;
+            }
+        }
+        trackedByAdmiral.clear();
+    }
+
+    /** Returns {@code admiral}'s name or {@code "(Unnamed Admiral)"} when blank. */
+    static String displayName(Admiral admiral) {
+        Objects.requireNonNull(admiral, "admiral");
+        String raw = admiral.getName();
+        return (raw == null || raw.isBlank()) ? LabelUnnamedAdmiral : raw;
+    }
+
+    /**
+     * Builds the Cancel-default destructive confirmation content pane for
+     * {@code Delete Admiral} (#117).
+     */
+    static Parent buildDeletionConfirmationContent(Admiral admiral, Consumer<Boolean> onResult) {
+        Objects.requireNonNull(admiral, "admiral");
+        return ConfirmationDialogs.buildDestructiveContent(
+                TitleConfirmDelete,
+                String.format(MsgConfirmDeleteQuestion, displayName(admiral)),
+                LABEL_DELETE_ADMIRAL_ACTION,
+                onResult);
+    }
+
+    private void trackAdmiral(Admiral admiral) {
+        Label countPill = new Label(formatRosterCounts(admiral.getRoster()));
+        countPill.getStyleClass().add("aso-neutral-badge");
+
+        SidebarNav<NavTarget> navItem = new SidebarNav<>(
+                displayName(admiral),
+                FluentIcon.PERSON.node(16),
+                countPill);
+        navItem.setValue(new AdmiralTarget(admiral));
+
+        RosterChangeListener rosterListener = change -> handleAdmiralRosterChange(admiral, change.getAfter());
+        TrackedAdmiral entry = new TrackedAdmiral(navItem, countPill, rosterListener);
+        trackedByAdmiral.put(admiral, entry);
+
+        int insertIndex = sidebar.getItems().indexOf(addAdmiralNav);
+        if (insertIndex >= 0) {
+            sidebar.getItems().add(insertIndex, navItem);
+        } else {
+            sidebar.getItems().add(navItem);
+        }
+
+        admiral.addPropertyChangeListener(admiralNameListener);
+        admiral.addRosterChangeListener(rosterListener);
+    }
+
+    private void handleAdmiralsChange(PropertyChangeEvent event) {
+        if (disposed || mutatingAdmirals || !Admirals.PROP_ADMIRALS.equals(event.getPropertyName())) {
+            return;
+        }
+        FxThread.requireApplicationThread("synchronize Sidebar Admirals");
+        if (event.getNewValue() instanceof Admiral added && !trackedByAdmiral.containsKey(added)) {
+            trackAdmiral(added);
+        } else if (event.getOldValue() instanceof Admiral removed) {
+            TrackedAdmiral entry = trackedByAdmiral.remove(removed);
+            if (entry != null) {
+                removed.removePropertyChangeListener(admiralNameListener);
+                removed.removeRosterChangeListener(entry.rosterListener);
+                if (entry.workspace != null) {
+                    entry.workspace.dispose();
+                    entry.workspace = null;
+                }
+                sidebar.getItems().remove(entry.navItem);
+                List<Admiral> remaining = admirals.getAdmirals();
+                if (remaining.isEmpty()) {
+                    onNoAdmiralsRemaining.run();
+                }
+            }
         }
     }
 
-    /**
-     * Creates and registers one workspace root and its host title listener.
-     */
-    private void addWorkspace(Admiral admiral) {
-        AdmiralPanel workspace = createWorkspace(admiral);
-        tabs.addTab(admiral.getName(), workspace);
-        workspacesByAdmiral.put(admiral, workspace);
-        admiralsByWorkspace.put(workspace, admiral);
-        admiral.addPropertyChangeListener(this);
+    private void handleAdmiralPropertyChange(PropertyChangeEvent event) {
+        if (disposed
+                || !Admiral.PROP_NAME.equals(event.getPropertyName())
+                || !(event.getSource() instanceof Admiral admiral)) {
+            return;
+        }
+        FxThread.requireApplicationThread("update Sidebar Admiral name");
+        TrackedAdmiral entry = trackedByAdmiral.get(admiral);
+        if (entry != null) {
+            entry.navItem.setText(displayName(admiral));
+        }
     }
 
-    /**
-     * Creates one real workspace root from the host's fixed dependencies.
-     */
-    private AdmiralPanel createWorkspace(Admiral admiral) {
-        return new AdmiralPanel(
-                admiral,
-                gameData,
-                dataDirectory,
-                shipArtwork);
+    private void handleAdmiralRosterChange(Admiral admiral, RosterView after) {
+        if (disposed) {
+            return;
+        }
+        FxThread.requireApplicationThread("update Sidebar Roster counts");
+        TrackedAdmiral entry = trackedByAdmiral.get(admiral);
+        if (entry != null) {
+            entry.countPill.setText(formatRosterCounts(after));
+        }
     }
 
-    /**
-     * Confirms whether one selected Admiral may cross the destructive boundary.
-     */
+    private static String formatRosterCounts(RosterView roster) {
+        return roster.getActiveCards().size() + "/" + roster.getMaintenanceCards().size();
+    }
+
+    private static int identityIndexOf(List<Admiral> list, Admiral target) {
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i) == target) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean confirmDeletionDialog(Sidebar<NavTarget> sidebar, Admiral admiral) {
+        Window owner = sidebar.getScene() != null ? sidebar.getScene().getWindow() : null;
+        return ConfirmationDialogs.showDestructive(
+                owner,
+                TitleConfirmDelete,
+                String.format(MsgConfirmDeleteQuestion, displayName(admiral)),
+                LABEL_DELETE_ADMIRAL_ACTION);
+    }
+
+    private static final class TrackedAdmiral {
+        private final SidebarNav<NavTarget> navItem;
+        private final Label countPill;
+        private final RosterChangeListener rosterListener;
+        private AdmiralWorkspace workspace;
+
+        private TrackedAdmiral(
+                SidebarNav<NavTarget> navItem,
+                Label countPill,
+                RosterChangeListener rosterListener) {
+            this.navItem = navItem;
+            this.countPill = countPill;
+            this.rosterListener = rosterListener;
+        }
+    }
+
+    /** Confirms whether one Admiral may cross the destructive deletion boundary. */
     @FunctionalInterface
     interface DeletionConfirmation {
-
-        /**
-         * Returns {@code true} only when the selected Admiral should be removed.
-         */
         boolean confirm(Admiral admiral);
+    }
+
+    /** Typed Variant A Sidebar navigation target values. */
+    sealed interface NavTarget permits AdmiralTarget, AddAdmiralTarget, StarshipTraitsTarget, ShipUsageTarget {
+    }
+
+    /** Sidebar target referencing one Admiral by runtime identity. */
+    static final class AdmiralTarget implements NavTarget {
+        private final Admiral admiral;
+
+        AdmiralTarget(Admiral admiral) {
+            this.admiral = Objects.requireNonNull(admiral, "admiral");
+        }
+
+        Admiral admiral() {
+            return admiral;
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof AdmiralTarget that && this.admiral == that.admiral;
+        }
+
+        @Override
+        public int hashCode() {
+            return System.identityHashCode(admiral);
+        }
+    }
+
+    record AddAdmiralTarget() implements NavTarget {
+    }
+
+    record StarshipTraitsTarget() implements NavTarget {
+    }
+
+    record ShipUsageTarget() implements NavTarget {
     }
 }

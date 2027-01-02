@@ -342,12 +342,12 @@ public final class SpecialAbility {
 
     private static int clauseKindOrdinal(Clause clause) {
         return switch (clause) {
-            case PerAnyShipClause ignored -> 0;
-            case PerShipCategoryClause ignored -> 1;
-            case WhenAloneClause ignored -> 2;
-            case IgnoreEventsClause ignored -> 3;
-            case CriticalRatingClause ignored -> 4;
-            case MaintenanceClause ignored -> 5;
+            case PerAnyShipClause _ -> 0;
+            case PerShipCategoryClause _ -> 1;
+            case WhenAloneClause _ -> 2;
+            case IgnoreEventsClause _ -> 3;
+            case CriticalRatingClause _ -> 4;
+            case MaintenanceClause _ -> 5;
         };
     }
 
@@ -393,7 +393,7 @@ public final class SpecialAbility {
             return first;
         }
 
-        List<Clause> combinedClauses = new ArrayList<Clause>(first.clauses.size() + rest.length);
+        List<Clause> combinedClauses = new ArrayList<>(first.clauses.size() + rest.length);
         StringBuilder joinedDescription = new StringBuilder();
         boolean hasActive = false;
         boolean hasInert = false;
@@ -411,7 +411,7 @@ public final class SpecialAbility {
         for (SpecialAbility ability : rest) {
             combinedClauses.addAll(ability.clauses);
             if (!ability.description.isEmpty()) {
-                if (joinedDescription.length() > 0) {
+                if (!joinedDescription.isEmpty()) {
                     joinedDescription.append(" and ");
                 }
                 joinedDescription.append(ability.description);
@@ -500,27 +500,32 @@ public final class SpecialAbility {
             }
 
             for (Clause clause : ability.clauses) {
-                if (clause instanceof PerAnyShipClause perAny) {
-                    if (matchesPerAnyShip(perAny, source, targetA)) {
-                        bonusEng += perAny.eng();
-                        bonusTac += perAny.tac();
-                        bonusSci += perAny.sci();
+                switch (clause) {
+                    case PerAnyShipClause perAny -> {
+                        if (matchesPerAnyShip(perAny, source, targetA)) {
+                            bonusEng += perAny.eng();
+                            bonusTac += perAny.tac();
+                            bonusSci += perAny.sci();
+                        }
+                        if (matchesPerAnyShip(perAny, source, targetB)) {
+                            bonusEng += perAny.eng();
+                            bonusTac += perAny.tac();
+                            bonusSci += perAny.sci();
+                        }
                     }
-                    if (matchesPerAnyShip(perAny, source, targetB)) {
-                        bonusEng += perAny.eng();
-                        bonusTac += perAny.tac();
-                        bonusSci += perAny.sci();
+                    case PerShipCategoryClause perCategory -> {
+                        if (matchesPerShipCategory(perCategory, targetA)) {
+                            bonusEng += perCategory.eng();
+                            bonusTac += perCategory.tac();
+                            bonusSci += perCategory.sci();
+                        }
+                        if (matchesPerShipCategory(perCategory, targetB)) {
+                            bonusEng += perCategory.eng();
+                            bonusTac += perCategory.tac();
+                            bonusSci += perCategory.sci();
+                        }
                     }
-                } else if (clause instanceof PerShipCategoryClause perCategory) {
-                    if (matchesPerShipCategory(perCategory, targetA)) {
-                        bonusEng += perCategory.eng();
-                        bonusTac += perCategory.tac();
-                        bonusSci += perCategory.sci();
-                    }
-                    if (matchesPerShipCategory(perCategory, targetB)) {
-                        bonusEng += perCategory.eng();
-                        bonusTac += perCategory.tac();
-                        bonusSci += perCategory.sci();
+                    case WhenAloneClause _, IgnoreEventsClause _, CriticalRatingClause _, MaintenanceClause _ -> {
                     }
                 }
             }
@@ -629,17 +634,12 @@ public final class SpecialAbility {
 
         Matcher ignoreEvents = IGNORE_EVENTS_PATTERN.matcher(text);
         if (ignoreEvents.matches()) {
-            String stat = ignoreEvents.group(1);
-            if (stat.equalsIgnoreCase("ENG")) {
-                return new IgnoreEventsClause(true, false, false, false);
-            }
-            if (stat.equalsIgnoreCase("TAC")) {
-                return new IgnoreEventsClause(false, true, false, false);
-            }
-            if (stat.equalsIgnoreCase("SCI")) {
-                return new IgnoreEventsClause(false, false, true, false);
-            }
-            return null;
+            return switch (ignoreEvents.group(1).toLowerCase(Locale.ROOT)) {
+                case "eng" -> new IgnoreEventsClause(true, false, false, false);
+                case "tac" -> new IgnoreEventsClause(false, true, false, false);
+                case "sci" -> new IgnoreEventsClause(false, false, true, false);
+                default -> null;
+            };
         }
 
         Matcher ignoreAll = IGNORE_ALL_EVENT_MODIFIERS_PATTERN.matcher(text);
@@ -682,28 +682,28 @@ public final class SpecialAbility {
         double sciValue = 1.0d;
         double eventValue = 1.0d;
 
-        if (type1.equals("eng")) {
-            engValue = value;
-        } else if (type1.equals("tac")) {
-            tacValue = value;
-        } else if (type1.equals("sci")) {
-            sciValue = value;
-        } else if (type1.startsWith("all")) {
-            engValue = value;
-            tacValue = value;
-            sciValue = value;
-        } else if (type1.startsWith("event")) {
-            eventValue = value;
+        switch (type1) {
+            case "eng" -> engValue = value;
+            case "tac" -> tacValue = value;
+            case "sci" -> sciValue = value;
+            default -> {
+                if (type1.startsWith("all")) {
+                    engValue = value;
+                    tacValue = value;
+                    sciValue = value;
+                } else if (type1.startsWith("event")) {
+                    eventValue = value;
+                }
+            }
         }
 
         if (type2 != null) {
-            String lowerType2 = type2.toLowerCase(Locale.ROOT);
-            if (lowerType2.equals("eng")) {
-                engValue = value;
-            } else if (lowerType2.equals("tac")) {
-                tacValue = value;
-            } else if (lowerType2.equals("sci")) {
-                sciValue = value;
+            switch (type2.toLowerCase(Locale.ROOT)) {
+                case "eng" -> engValue = value;
+                case "tac" -> tacValue = value;
+                case "sci" -> sciValue = value;
+                default -> {
+                }
             }
         }
 
@@ -739,25 +739,27 @@ public final class SpecialAbility {
         int tacValue = 0;
         int sciValue = 0;
 
-        if (type1.toLowerCase(Locale.ROOT).startsWith("all")) {
-            engValue = value;
-            tacValue = value;
-            sciValue = value;
-        } else if (type1.equalsIgnoreCase("eng")) {
-            engValue = value;
-        } else if (type1.equalsIgnoreCase("tac")) {
-            tacValue = value;
-        } else if (type1.equalsIgnoreCase("sci")) {
-            sciValue = value;
+        String lowerType1 = type1.toLowerCase(Locale.ROOT);
+        switch (lowerType1) {
+            case "eng" -> engValue = value;
+            case "tac" -> tacValue = value;
+            case "sci" -> sciValue = value;
+            default -> {
+                if (lowerType1.startsWith("all")) {
+                    engValue = value;
+                    tacValue = value;
+                    sciValue = value;
+                }
+            }
         }
 
         if (type2 != null) {
-            if (type2.equalsIgnoreCase("eng")) {
-                engValue = value;
-            } else if (type2.equalsIgnoreCase("tac")) {
-                tacValue = value;
-            } else if (type2.equalsIgnoreCase("sci")) {
-                sciValue = value;
+            switch (type2.toLowerCase(Locale.ROOT)) {
+                case "eng" -> engValue = value;
+                case "tac" -> tacValue = value;
+                case "sci" -> sciValue = value;
+                default -> {
+                }
             }
         }
 
@@ -780,25 +782,26 @@ public final class SpecialAbility {
         int tacValue = 0;
         int sciValue = 0;
 
-        if (stat1.equalsIgnoreCase("all stats")) {
-            engValue = value;
-            tacValue = value;
-            sciValue = value;
-        } else if (stat1.equalsIgnoreCase("eng")) {
-            engValue = value;
-        } else if (stat1.equalsIgnoreCase("tac")) {
-            tacValue = value;
-        } else if (stat1.equalsIgnoreCase("sci")) {
-            sciValue = value;
+        switch (stat1.toLowerCase(Locale.ROOT)) {
+            case "all stats" -> {
+                engValue = value;
+                tacValue = value;
+                sciValue = value;
+            }
+            case "eng" -> engValue = value;
+            case "tac" -> tacValue = value;
+            case "sci" -> sciValue = value;
+            default -> {
+            }
         }
 
         if (stat2 != null) {
-            if (stat2.equalsIgnoreCase("eng")) {
-                engValue = value;
-            } else if (stat2.equalsIgnoreCase("tac")) {
-                tacValue = value;
-            } else if (stat2.equalsIgnoreCase("sci")) {
-                sciValue = value;
+            switch (stat2.toLowerCase(Locale.ROOT)) {
+                case "eng" -> engValue = value;
+                case "tac" -> tacValue = value;
+                case "sci" -> sciValue = value;
+                default -> {
+                }
             }
         }
 
@@ -823,16 +826,12 @@ public final class SpecialAbility {
         if (text == null) {
             return Role.None;
         }
-        if (text.equalsIgnoreCase("engship")) {
-            return Role.Eng;
-        }
-        if (text.equalsIgnoreCase("tacship")) {
-            return Role.Tac;
-        }
-        if (text.equalsIgnoreCase("sciship")) {
-            return Role.Sci;
-        }
-        return Role.None;
+        return switch (text.toLowerCase(Locale.ROOT)) {
+            case "engship" -> Role.Eng;
+            case "tacship" -> Role.Tac;
+            case "sciship" -> Role.Sci;
+            default -> Role.None;
+        };
     }
 
     private sealed interface Clause permits

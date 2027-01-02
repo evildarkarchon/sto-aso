@@ -23,8 +23,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.junit.jupiter.api.parallel.Resources;
 
-import javax.xml.bind.JAXBContext;
-import javax.xml.bind.JAXBException;
+import jakarta.xml.bind.JAXBContext;
+import jakarta.xml.bind.JAXBException;
 import java.io.IOException;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.CopyOption;
@@ -42,6 +42,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -327,13 +331,37 @@ class AdmiralsStoreTest {
     void firstRunKeepsDefaultAdmiralWhenInitialSaveFails() throws IOException, AdmiralsStoreException {
         Path unwritableLocation = Files.writeString(tempDir.resolve("unwritable-location"), "occupied");
         AdmiralsStore store = new AdmiralsStore();
+        List<LogRecord> records = new ArrayList<>();
+        Logger logger = Logger.getLogger(AdmiralsStore.class.getName());
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                records.add(record);
+            }
 
-        Admirals loaded = store.loadOrCreate(unwritableLocation, GameData.builder().build());
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        logger.addHandler(handler);
+        Admirals loaded;
+        try {
+            loaded = store.loadOrCreate(unwritableLocation, GameData.builder().build());
+        } finally {
+            logger.removeHandler(handler);
+        }
 
         assertEquals(1, loaded.getAdmirals().size());
         assertEquals("New Admiral", loaded.getAdmirals().getFirst().getName());
         assertEquals("occupied", Files.readString(unwritableLocation));
         assertFalse(Files.exists(unwritableLocation.resolve("admirals.xml")));
+        assertEquals(1, records.size());
+        assertEquals(Level.WARNING, records.getFirst().getLevel());
+        assertInstanceOf(AdmiralsStoreException.class, records.getFirst().getThrown());
     }
 
     /**

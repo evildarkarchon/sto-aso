@@ -17,12 +17,12 @@
 package com.kor.admiralty.enums;
 
 /**
- * Available Ship Statistics ordering tokens over immutable usage rows.
+ * Available Ship Usage ordering tokens over immutable usage rows.
  */
 public enum ShipUsageSortOrder {
 
     Default,
     MostUsed,
-    LeastUsed;
+    LeastUsed
 
 }

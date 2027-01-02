@@ -64,8 +64,8 @@ class ShipFilterTypeSafetyTest {
     }
 
     /**
-     * Verifies valid declarations compile while crossing either factory's order
-     * type is rejected by javac.
+     * Verifies valid headless Ship Filter factory declarations compile while
+     * crossing entry or ordering types is rejected by javac.
      *
      * @param outputDirectory isolated compiler output
      * @throws IOException if compiler resources cannot be closed
@@ -73,6 +73,8 @@ class ShipFilterTypeSafetyTest {
     @Test
     void factoriesRejectUnsupportedEntryAndOrderingPairs(@TempDir Path outputDirectory) throws IOException {
         String imports = """
+                import java.util.List;
+                import com.kor.admiralty.beans.RosterCard;
                 import com.kor.admiralty.beans.Ship;
                 import com.kor.admiralty.beans.ShipUsageRow;
                 import com.kor.admiralty.enums.ShipSortOrder;
@@ -82,11 +84,13 @@ class ShipFilterTypeSafetyTest {
                 """;
         String valid = imports + """
                 final class ValidPairing {
-                    void verify() {
+                    void verify(List<Ship> shipEntries, List<RosterCard> cardEntries, List<ShipUsageRow> usageEntries) {
                         ShipFilter<Ship, ShipSortOrder> ships = ShipFilters.ships();
+                        ShipFilter<RosterCard, ShipSortOrder> cards = ShipFilters.rosterCards();
                         ShipFilter<ShipUsageRow, ShipUsageSortOrder> usage = ShipFilters.usageRows();
-                        ships.withOrder(ShipSortOrder.Default);
-                        usage.withOrder(ShipUsageSortOrder.MostUsed);
+                        ships.withOrder(ShipSortOrder.Default).project(shipEntries);
+                        cards.withOrder(ShipSortOrder.Default).project(cardEntries);
+                        usage.withOrder(ShipUsageSortOrder.MostUsed).project(usageEntries);
                     }
                 }
                 """;
@@ -97,6 +101,13 @@ class ShipFilterTypeSafetyTest {
                     }
                 }
                 """;
+        String invalidCardOrder = imports + """
+                final class InvalidCardOrder {
+                    void verify() {
+                        ShipFilters.rosterCards().withOrder(ShipUsageSortOrder.MostUsed);
+                    }
+                }
+                """;
         String invalidUsageOrder = imports + """
                 final class InvalidUsageOrder {
                     void verify() {
@@ -104,56 +115,19 @@ class ShipFilterTypeSafetyTest {
                     }
                 }
                 """;
+        String invalidUsageEntries = imports + """
+                final class InvalidUsageEntries {
+                    void verify(List<Ship> ships) {
+                        ShipFilters.usageRows().project(ships);
+                    }
+                }
+                """;
 
         assertTrue(compiles(outputDirectory, "ValidPairing", valid));
         assertFalse(compiles(outputDirectory, "InvalidShipOrder", invalidShipOrder));
+        assertFalse(compiles(outputDirectory, "InvalidCardOrder", invalidCardOrder));
         assertFalse(compiles(outputDirectory, "InvalidUsageOrder", invalidUsageOrder));
-    }
-
-    /**
-     * Verifies the named usage view accepts immutable usage rows and their sort
-     * enum, while rejecting canonical Ship ordering and canonical entry sources.
-     *
-     * @param outputDirectory isolated compiler output
-     * @throws IOException if compiler resources cannot be closed
-     */
-    @Test
-    void usageViewRejectsCanonicalEntryAndOrderingPairs(@TempDir Path outputDirectory) throws IOException {
-        String imports = """
-                import java.util.List;
-                import com.kor.admiralty.beans.Ship;
-                import com.kor.admiralty.beans.ShipUsageRow;
-                import com.kor.admiralty.enums.ShipSortOrder;
-                import com.kor.admiralty.enums.ShipUsageSortOrder;
-                import com.kor.admiralty.ui.shipfilter.ShipFilterView;
-                import com.kor.admiralty.ui.shipfilter.ShipFilterViews;
-                """;
-        String valid = imports + """
-                final class ValidUsageView {
-                    void verify(ShipFilterViews views, List<ShipUsageRow> rows) {
-                        ShipFilterView<ShipUsageRow, ShipUsageSortOrder> view = views.shipUsage(rows);
-                        view.orderBy(ShipUsageSortOrder.MostUsed);
-                        view.present(rows);
-                    }
-                }
-                """;
-        String invalidOrder = imports + """
-                final class InvalidUsageViewOrder {
-                    void verify(ShipFilterViews views, List<ShipUsageRow> rows) {
-                        views.shipUsage(rows).orderBy(ShipSortOrder.Default);
-                    }
-                }
-                """;
-        String invalidEntries = imports + """
-                final class InvalidUsageViewEntries {
-                    void verify(ShipFilterViews views, List<Ship> ships) {
-                        views.shipUsage(ships);
-                    }
-                }
-                """;
-        assertTrue(compiles(outputDirectory, "ValidUsageView", valid));
-        assertFalse(compiles(outputDirectory, "InvalidUsageViewOrder", invalidOrder));
-        assertFalse(compiles(outputDirectory, "InvalidUsageViewEntries", invalidEntries));
+        assertFalse(compiles(outputDirectory, "InvalidUsageEntries", invalidUsageEntries));
     }
 
     /**

@@ -107,7 +107,7 @@ public final class GameData {
      * @return an unmodifiable sorted-map copy
      */
     private static <K, V> SortedMap<K, V> immutableCopy(SortedMap<K, V> values) {
-        return Collections.unmodifiableSortedMap(new TreeMap<K, V>(values));
+        return Collections.unmodifiableSortedMap(new TreeMap<>(values));
     }
 
     /**
@@ -159,12 +159,11 @@ public final class GameData {
      */
     public static final class Builder {
 
-        private final List<Ship> ships = new ArrayList<Ship>();
-        private final SortedMap<String, String> renamedShips = new TreeMap<String, String>();
-        private final SortedMap<String, StarshipTrait> traits = new TreeMap<String, StarshipTrait>();
-        private final SortedMap<String, Event> events = new TreeMap<String, Event>();
-        private final SortedMap<String, AssignmentTemplate> assignmentTemplates =
-                new TreeMap<String, AssignmentTemplate>();
+        private final List<Ship> ships = new ArrayList<>();
+        private final SortedMap<String, String> renamedShips = new TreeMap<>();
+        private final SortedMap<String, StarshipTrait> traits = new TreeMap<>();
+        private final SortedMap<String, Event> events = new TreeMap<>();
+        private final SortedMap<String, AssignmentTemplate> assignmentTemplates = new TreeMap<>();
 
         private Builder() {
         }
@@ -178,7 +177,7 @@ public final class GameData {
          */
         public Builder ships(Collection<? extends Ship> ships) {
             Objects.requireNonNull(ships, "ships");
-            List<Ship> validated = new ArrayList<Ship>(ships.size());
+            List<Ship> validated = new ArrayList<>(ships.size());
             for (Ship ship : ships) {
                 validated.add(Objects.requireNonNull(ship, "ship"));
             }
@@ -234,7 +233,7 @@ public final class GameData {
          */
         public Builder events(Collection<Event> events) {
             Objects.requireNonNull(events, "events");
-            List<Event> validated = new ArrayList<Event>(events.size());
+            List<Event> validated = new ArrayList<>(events.size());
             for (Event event : events) {
                 validated.add(Objects.requireNonNull(event, "event"));
             }
@@ -254,7 +253,7 @@ public final class GameData {
          */
         public Builder assignmentTemplates(Collection<AssignmentTemplate> assignmentTemplates) {
             Objects.requireNonNull(assignmentTemplates, "assignmentTemplates");
-            List<AssignmentTemplate> validated = new ArrayList<AssignmentTemplate>(assignmentTemplates.size());
+            List<AssignmentTemplate> validated = new ArrayList<>(assignmentTemplates.size());
             for (AssignmentTemplate template : assignmentTemplates) {
                 validated.add(Objects.requireNonNull(template, "assignmentTemplate"));
             }
@@ -272,7 +271,7 @@ public final class GameData {
          * @return read-only GameData containing immutable reference models
          */
         public GameData build() {
-            SortedMap<String, Ship> shipsByName = new TreeMap<String, Ship>();
+            SortedMap<String, Ship> shipsByName = new TreeMap<>();
             for (Ship ship : ships) {
                 StarshipTrait resolved = GameDataIngestion.resolveStarshipTrait(ship.getTrait(), traits);
                 Ship resolvedShip = resolved.equals(ship.getTrait())

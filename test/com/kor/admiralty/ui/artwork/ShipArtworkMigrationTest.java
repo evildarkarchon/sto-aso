@@ -16,7 +16,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.ImageIO;
-import javax.swing.ImageIcon;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
@@ -35,10 +34,10 @@ import java.util.zip.ZipOutputStream;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Exercises legacy migration through the application-owned Ship Artwork lifetime. */
+/** Exercises legacy migration through the headless ShipArtworkCore lifetime. */
 class ShipArtworkMigrationTest {
     @TempDir
     Path directory;
@@ -55,15 +54,14 @@ class ShipArtworkMigrationTest {
         GameData gameData = GameData.builder().ships(List.of(shuttle)).build();
         List<String> requests = new ArrayList<>();
 
-        try (ShipArtwork artwork = new ShipArtwork(directory, gameData, List.of(),
+        try (ShipArtworkCore core = new ShipArtworkCore(directory, gameData, List.of(),
                 name -> name.equals(shuttle.getIconName()) ? null : resource(name),
                 (name, completed) -> {
                     requests.add(name);
                     completed.accept(null);
                 })) {
             assertEquals(List.of(), requests);
-            assertArchivedPixels(legacy, shuttle.getIconName(),
-                    artwork.forShip(shuttle, ShipArtwork.Presentation.SPECIFIC));
+            assertArchivedPixels(legacy, shuttle.getIconName(), core.specificArtwork(shuttle));
             assertEquals(List.of(shuttle.getIconName()), requests);
         }
 
@@ -81,7 +79,7 @@ class ShipArtworkMigrationTest {
         int[] expected = archivedPixels(legacy, shuttle.getIconName());
         GameData gameData = GameData.builder().ships(List.of(shuttle)).build();
 
-        try (ShipArtwork ignored = new ShipArtwork(directory, gameData, List.of(),
+        try (ShipArtworkCore ignored = new ShipArtworkCore(directory, gameData, List.of(),
                 name -> name.equals(shuttle.getIconName()) ? null : resource(name))) {
             // Migration is a startup concern even when no Ship card is requested.
         }
@@ -89,13 +87,13 @@ class ShipArtworkMigrationTest {
         Files.delete(legacy);
 
         List<String> requests = new ArrayList<>();
-        try (ShipArtwork artwork = new ShipArtwork(directory, gameData, List.of(),
+        try (ShipArtworkCore core = new ShipArtworkCore(directory, gameData, List.of(),
                 name -> name.equals(shuttle.getIconName()) ? null : resource(name),
                 (name, completed) -> {
                     requests.add(name);
                     completed.accept(null);
                 })) {
-            assertArrayEquals(expected, pixels(artwork.forShip(shuttle, ShipArtwork.Presentation.SPECIFIC)));
+            assertArrayEquals(expected, pixels(core.specificArtwork(shuttle)));
             assertEquals(List.of(shuttle.getIconName()), requests,
                     "Migrated pixels must remain due for a real current acquisition");
         }
@@ -109,9 +107,9 @@ class ShipArtworkMigrationTest {
         Ship shuttle = ship("Class F Shuttle", ShipFaction.Federation, Role.Smc, Rarity.Common);
         GameData gameData = GameData.builder().ships(List.of(shuttle)).build();
 
-        try (ShipArtwork artwork = new ShipArtwork(directory, gameData, List.of(),
+        try (ShipArtworkCore core = new ShipArtworkCore(directory, gameData, List.of(),
                 name -> name.equals(shuttle.getIconName()) ? null : resource(name))) {
-            LegacyArtworkMigration.Outcome outcome = artwork.migrationOutcome();
+            LegacyArtworkMigration.Outcome outcome = core.migrationOutcome();
             assertTrue(outcome.archivePresent());
             assertNull(outcome.archiveError());
             assertEquals(1, outcome.matched());
@@ -119,16 +117,15 @@ class ShipArtworkMigrationTest {
             assertEquals(1, outcome.unreadable());
             assertEquals(0, outcome.unmatched());
             assertEquals(2, outcome.details().size());
-            assertEquals("Class_F_Shuttle.png", outcome.details().get(0).filename());
-            assertEquals("Class F Shuttle", outcome.details().get(0).shipName());
-            assertEquals(LegacyArtworkMigration.Disposition.MATCHED, outcome.details().get(0).disposition());
-            assertEquals(LegacyArtworkMigration.Reason.MIGRATED, outcome.details().get(0).reason());
+            assertEquals("Class_F_Shuttle.png", outcome.details().getFirst().filename());
+            assertEquals("Class F Shuttle", outcome.details().getFirst().shipName());
+            assertEquals(LegacyArtworkMigration.Disposition.MATCHED, outcome.details().getFirst().disposition());
+            assertEquals(LegacyArtworkMigration.Reason.MIGRATED, outcome.details().getFirst().reason());
             assertEquals("Broken_Artwork.png", outcome.details().get(1).filename());
             assertEquals(LegacyArtworkMigration.Disposition.UNREADABLE, outcome.details().get(1).disposition());
             assertEquals(LegacyArtworkMigration.Reason.UNREADABLE_IMAGE, outcome.details().get(1).reason());
             assertFalse(outcome.details().get(1).explanation().isBlank());
-            assertArchivedPixels(legacy, shuttle.getIconName(),
-                    artwork.forShip(shuttle, ShipArtwork.Presentation.SPECIFIC));
+            assertArchivedPixels(legacy, shuttle.getIconName(), core.specificArtwork(shuttle));
         }
         assertArrayEquals(original, Files.readAllBytes(legacy));
     }
@@ -141,9 +138,9 @@ class ShipArtworkMigrationTest {
         Ship shuttle = ship("Class F Shuttle", ShipFaction.Federation, Role.Smc, Rarity.Common);
         GameData gameData = GameData.builder().ships(List.of(shuttle)).build();
 
-        try (ShipArtwork artwork = new ShipArtwork(directory, gameData, List.of(), resource ->
+        try (ShipArtworkCore core = new ShipArtworkCore(directory, gameData, List.of(), resource ->
                 resource.equals(shuttle.getIconName()) ? null : resource(resource))) {
-            LegacyArtworkMigration.Outcome outcome = artwork.migrationOutcome();
+            LegacyArtworkMigration.Outcome outcome = core.migrationOutcome();
             assertEquals(1, outcome.matched());
             assertEquals(1, outcome.migrated());
             assertEquals(0, outcome.unreadable());
@@ -163,7 +160,7 @@ class ShipArtworkMigrationTest {
         Path legacy = copyFixture("recognizable.zip");
         byte[] original = Files.readAllBytes(legacy);
         Ship shuttle = ship("Class F Shuttle", ShipFaction.Federation, Role.Smc, Rarity.Common);
-        try (ShipArtwork ignored = new ShipArtwork(directory,
+        try (ShipArtworkCore ignored = new ShipArtworkCore(directory,
                 GameData.builder().ships(List.of(shuttle)).build(), List.of(),
                 name -> name.equals(shuttle.getIconName()) ? null : resource(name))) {
             // Closing persists only the stale pixels recognized by this GameData.
@@ -171,11 +168,11 @@ class ShipArtworkMigrationTest {
         assertEquals(1, new ShipArtworkArchive(directory, Files::move).load().legacy().size());
 
         Ship remaining = ship("Other Ship", ShipFaction.Federation, Role.Eng, Rarity.Common);
-        try (ShipArtwork artwork = new ShipArtwork(directory,
+        try (ShipArtworkCore core = new ShipArtworkCore(directory,
                 GameData.builder().ships(List.of(remaining)).build(), List.of(),
                 ShipArtworkMigrationTest::resource)) {
-            assertEquals(0, artwork.migrationOutcome().matched());
-            assertEquals(2, artwork.migrationOutcome().unmatched());
+            assertEquals(0, core.migrationOutcome().matched());
+            assertEquals(2, core.migrationOutcome().unmatched());
         }
 
         assertTrue(new ShipArtworkArchive(directory, Files::move).load().legacy().isEmpty());
@@ -189,10 +186,10 @@ class ShipArtworkMigrationTest {
         byte[] original = Files.readAllBytes(legacy);
         Ship shuttle = ship("Class F Shuttle", ShipFaction.Federation, Role.Smc, Rarity.Common);
 
-        try (ShipArtwork artwork = new ShipArtwork(directory,
+        try (ShipArtworkCore core = new ShipArtworkCore(directory,
                 GameData.builder().ships(List.of(shuttle)).build(), List.of(),
                 name -> name.equals(shuttle.getIconName()) ? null : resource(name))) {
-            LegacyArtworkMigration.Outcome outcome = artwork.migrationOutcome();
+            LegacyArtworkMigration.Outcome outcome = core.migrationOutcome();
             assertEquals(0, outcome.matched());
             assertEquals(0, outcome.migrated());
             assertEquals(1, outcome.unreadable());
@@ -216,10 +213,10 @@ class ShipArtworkMigrationTest {
         Path legacy = writeLegacyEntry("A_B.png", validPng());
         byte[] original = Files.readAllBytes(legacy);
 
-        try (ShipArtwork artwork = new ShipArtwork(directory,
+        try (ShipArtworkCore core = new ShipArtworkCore(directory,
                 GameData.builder().ships(List.of(first, second)).build(), List.of(),
                 ShipArtworkMigrationTest::resource)) {
-            LegacyArtworkMigration.Outcome outcome = artwork.migrationOutcome();
+            LegacyArtworkMigration.Outcome outcome = core.migrationOutcome();
             assertEquals(0, outcome.matched());
             assertEquals(0, outcome.migrated());
             assertEquals(0, outcome.unreadable());
@@ -241,10 +238,10 @@ class ShipArtworkMigrationTest {
         Files.write(legacy, original);
         Ship shuttle = ship("Class F Shuttle", ShipFaction.Federation, Role.Smc, Rarity.Common);
 
-        try (ShipArtwork artwork = new ShipArtwork(directory,
+        try (ShipArtworkCore core = new ShipArtworkCore(directory,
                 GameData.builder().ships(List.of(shuttle)).build(), List.of(),
                 name -> name.equals(shuttle.getIconName()) ? null : resource(name))) {
-            LegacyArtworkMigration.Outcome outcome = artwork.migrationOutcome();
+            LegacyArtworkMigration.Outcome outcome = core.migrationOutcome();
             assertTrue(outcome.archivePresent());
             assertFalse(outcome.archiveError().isBlank());
             assertEquals(0, outcome.migrated());
@@ -262,14 +259,13 @@ class ShipArtworkMigrationTest {
         byte[] original = Files.readAllBytes(legacy);
         Ship shuttle = ship("Class F Shuttle", ShipFaction.Federation, Role.Smc, Rarity.Common);
 
-        try (ShipArtwork artwork = new ShipArtwork(directory,
+        try (ShipArtworkCore core = new ShipArtworkCore(directory,
                 GameData.builder().ships(List.of(shuttle)).build(), List.of(),
                 name -> name.equals(shuttle.getIconName()) ? null : resource(name),
                 (name, completed) -> completed.accept(null), Instant::now,
                 (source, target, options) -> { throw new IOException("scripted v2 installation failure"); })) {
-            assertEquals(1, artwork.migrationOutcome().migrated());
-            assertArchivedPixels(legacy, shuttle.getIconName(),
-                    artwork.forShip(shuttle, ShipArtwork.Presentation.SPECIFIC));
+            assertEquals(1, core.migrationOutcome().migrated());
+            assertArchivedPixels(legacy, shuttle.getIconName(), core.specificArtwork(shuttle));
         }
 
         assertArrayEquals(original, Files.readAllBytes(legacy));
@@ -281,29 +277,27 @@ class ShipArtworkMigrationTest {
     void currentVersionedArtworkWinsAndLegacyIsOnlyReportedAsMatched() throws Exception {
         Ship shuttle = ship("Class F Shuttle", ShipFaction.Federation, Role.Smc, Rarity.Common);
         GameData gameData = GameData.builder().ships(List.of(shuttle)).build();
-        try (ShipArtwork artwork = new ShipArtwork(directory, gameData, List.of(),
+        try (ShipArtworkCore core = new ShipArtworkCore(directory, gameData, List.of(),
                 name -> name.equals(shuttle.getIconName()) ? null : resource(name),
                 (name, completed) -> completed.accept(solidSource(Color.MAGENTA)))) {
-            artwork.forShip(shuttle, ShipArtwork.Presentation.SPECIFIC);
+            core.specificArtwork(shuttle);
         }
         Path legacy = copyFixture("recognizable.zip");
         byte[] original = Files.readAllBytes(legacy);
         List<String> requests = new ArrayList<>();
 
-        try (ShipArtwork artwork = new ShipArtwork(directory, gameData, List.of(),
+        try (ShipArtworkCore core = new ShipArtworkCore(directory, gameData, List.of(),
                 name -> name.equals(shuttle.getIconName()) ? null : resource(name),
                 (name, completed) -> {
                     requests.add(name);
                     completed.accept(null);
                 })) {
-            LegacyArtworkMigration.Outcome outcome = artwork.migrationOutcome();
+            LegacyArtworkMigration.Outcome outcome = core.migrationOutcome();
             assertEquals(1, outcome.matched());
             assertEquals(0, outcome.migrated());
             assertEquals(LegacyArtworkMigration.Reason.ALREADY_CURRENT,
                     outcome.details().getFirst().reason());
-            assertEquals(Color.MAGENTA.getRGB(),
-                    ((BufferedImage) artwork.forShip(shuttle, ShipArtwork.Presentation.SPECIFIC)
-                            .getImage()).getRGB(32, 32));
+            assertEquals(Color.MAGENTA.getRGB(), core.specificArtwork(shuttle).getRGB(32, 32));
             assertEquals(List.of(), requests);
         }
         assertArrayEquals(original, Files.readAllBytes(legacy));
@@ -364,7 +358,7 @@ class ShipArtworkMigrationTest {
     }
 
     /** Compares all composed ARGB pixels against frozen legacy output. */
-    private static void assertArchivedPixels(Path archive, String key, ImageIcon actual) throws IOException {
+    private static void assertArchivedPixels(Path archive, String key, BufferedImage actual) throws IOException {
         assertArrayEquals(archivedPixels(archive, key), pixels(actual));
     }
 
@@ -377,8 +371,8 @@ class ShipArtworkMigrationTest {
         }
     }
 
-    /** Reads the defensive image snapshot returned by the stable artwork handle. */
-    private static int[] pixels(ImageIcon artwork) {
-        return ((BufferedImage) artwork.getImage()).getRGB(0, 0, 64, 64, null, 0, 64);
+    /** Reads composed ARGB pixels from the headless core output. */
+    private static int[] pixels(BufferedImage artwork) {
+        return artwork.getRGB(0, 0, 64, 64, null, 0, 64);
     }
 }

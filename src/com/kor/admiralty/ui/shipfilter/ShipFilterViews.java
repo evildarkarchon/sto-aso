@@ -1,18 +1,6 @@
-/**
+/*
  * Copyright (C) 2026 Dave Kor
- * <p>
- * This program is free software: you can redistribute it and/or modify
- * it under the terms of the GNU General Public License as published by
- * the Free Software Foundation, either version 3 of the License, or
- * (at your option) any later version.
- * <p>
- * This program is distributed in the hope that it will be useful,
- * but WITHOUT ANY WARRANTY; without even the implied warranty of
- * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
- * GNU General Public License for more details.
- * <p>
- * You should have received a copy of the GNU General Public License
- * along with this program. If not, see <https://www.gnu.org/licenses/>.
+ * SPDX-License-Identifier: GPL-3.0-or-later
  */
 package com.kor.admiralty.ui.shipfilter;
 
@@ -23,41 +11,36 @@ import com.kor.admiralty.enums.PlayerFaction;
 import com.kor.admiralty.enums.ShipSortOrder;
 import com.kor.admiralty.enums.ShipUsageSortOrder;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
-import com.kor.admiralty.ui.renderers.RosterCardCellRenderer;
-import com.kor.admiralty.ui.renderers.ShipCellRenderer;
-import com.kor.admiralty.ui.renderers.StarshipTraitCellRenderer;
-import com.kor.admiralty.ui.renderers.UsageCountCellRenderer;
+import com.kor.admiralty.ui.cards.ShipCardCells;
+import com.kor.admiralty.ui.resources.FxThread;
+import com.kor.admiralty.ui.resources.Strings;
+import com.kor.admiralty.ui.resources.UiImages;
+import javafx.beans.binding.Bindings;
+import javafx.geometry.Insets;
+import javafx.geometry.Pos;
+import javafx.scene.Parent;
+import javafx.scene.Scene;
+import javafx.scene.control.Button;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
+import javafx.stage.Modality;
+import javafx.stage.Stage;
+import javafx.stage.StageStyle;
+import javafx.stage.Window;
 
-import javax.swing.*;
-import java.awt.*;
+import java.net.URL;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
-import static com.kor.admiralty.ui.resources.Strings.ShipSelectionPanel.LabelCancel;
-import static com.kor.admiralty.ui.resources.Strings.ShipSelectionPanel.LabelOkay;
-
-/**
- * Internal modal boundary used to exercise dialog outcomes without opening a
- * native window in focused tests.
- */
-@FunctionalInterface
-interface ShipFilterDialog {
-
-    /**
-     * Presents one configured selection surface and returns a Swing option code.
-     *
-     * @param owner   owning workspace window
-     * @param content configured selection content
-     * @param title   dialog title
-     * @return Swing option result
-     */
-    int show(Window owner, ShipFilterView<?, ?> content, String title);
-}
+import static com.kor.admiralty.ui.resources.Strings.ShipFilter.LabelCancel;
 
 /**
- * Named production paths for Swing presentations backed by the Ship Filter
- * module. Renderer and layout choices remain owned by this factory.
+ * Named JavaFX factories and modal selection dialogs backed by the Ship Filter
+ * module. Cell factories, layout choices, and modal geometry remain encapsulated
+ * here (ADR-0004, ADR-0009).
  */
 public final class ShipFilterViews {
 
@@ -68,19 +51,16 @@ public final class ShipFilterViews {
      * Binds the application-owned Ship Artwork lifetime shared by views created
      * from this factory.
      *
-     * @param artwork immediate artwork for canonical Ships
+     * @param artwork application-owned Ship Artwork lifetime
      * @throws NullPointerException if {@code artwork} is null
      */
     public ShipFilterViews(ShipArtwork artwork) {
-        this(artwork, ShipFilterViews::showOptionDialog);
+        this(artwork, ShipFilterViews::showModalDialog);
     }
 
     /**
-     * Binds deterministic modal behavior for focused presentation tests while
-     * production continues to use the native Swing option dialog.
-     *
-     * @param artwork immediate artwork for canonical Ships
-     * @param dialog  modal option boundary
+     * Package-private constructor injecting a deterministic non-blocking dialog
+     * seam for tests.
      */
     ShipFilterViews(ShipArtwork artwork, ShipFilterDialog dialog) {
         this.artwork = Objects.requireNonNull(artwork, "artwork");
@@ -88,264 +68,344 @@ public final class ShipFilterViews {
     }
 
     /**
-     * Shows the established native reusable-Ship option dialog.
-     *
-     * @param owner   owning workspace window
-     * @param content configured Ship Filter presentation
-     * @param title   action-specific dialog title
-     * @return Swing option outcome
-     */
-    private static int showOptionDialog(Window owner, ShipFilterView<?, ?> content, String title) {
-        return JOptionPane.showOptionDialog(
-                owner,
-                content,
-                title,
-                JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE,
-                null,
-                new String[]{LabelOkay, LabelCancel},
-                LabelOkay);
-    }
-
-    /**
-     * Presents one configured named selection path and translates the modal
-     * result to the shared immutable accepted-or-empty contract.
-     *
-     * @param owner owning workspace window, or {@code null} before attachment
-     * @param view  fully configured named selection presentation
-     * @param title validated action-specific dialog title
-     * @param <E>   selected entry type
-     * @param <O>   ordering type paired with the entry type
-     * @return immutable accepted entries in visible order, or an empty immutable list
-     */
-    private <E, O> List<E> showSelectionDialog(
-            Window owner,
-            ShipFilterView<E, O> view,
-            String title) {
-        int option = dialog.show(owner, view, title);
-        return option == JOptionPane.OK_OPTION ? view.selectedEntries() : List.of();
-    }
-
-    /**
-     * Creates reusable Ship selection with the complete module-owned Admiral
-     * faction profile and canonical Ship ordering.
-     *
-     * @param faction    Admiral faction selecting the initial profile
-     * @param candidates reusable Ship candidates from GameData
-     * @return configured reusable Ship selection presentation
-     * @throws IllegalStateException if called outside the event-dispatch thread
-     * @throws NullPointerException  if an argument or required Ship fact is null
+     * Creates reusable Ship selection with the Admiral faction profile, canonical
+     * Ship ordering, and right-side {@link ShipDetailsView}.
      */
     public ShipFilterView<Ship, ShipSortOrder> reusableShipSelection(
             PlayerFaction faction,
             Collection<? extends Ship> candidates) {
-        return new ShipFilterView<Ship, ShipSortOrder>(
+        return new ShipFilterView<>(
                 ShipFilters.shipsForAdmiral(Objects.requireNonNull(faction, "faction")),
                 Objects.requireNonNull(candidates, "candidates"),
-                new ShipCellRenderer(artwork),
+                ShipCardCells.ships(artwork),
                 ShipFilterView.Presentation.SHIP_SELECTION,
                 artwork);
     }
 
     /**
-     * Creates One-Time Ship selection with the complete module-owned Admiral
-     * faction and Tier 6 profile installed before the first projection.
-     * Canonically equal Ship types are presented once in canonical order.
-     *
-     * @param faction    Admiral faction selecting the complete initial profile
-     * @param candidates One-Time Ship candidates from GameData
-     * @return configured One-Time Ship selection presentation
-     * @throws IllegalStateException if called outside the event-dispatch thread
-     * @throws NullPointerException  if an argument or required Ship fact is null
+     * Creates One-Time Ship selection with the Admiral faction and Tier 6 profile,
+     * canonical type deduplication, and right-side {@link ShipDetailsView}.
      */
     public ShipFilterView<Ship, ShipSortOrder> oneTimeShipSelection(
             PlayerFaction faction,
             Collection<? extends Ship> candidates) {
-        return new ShipFilterView<Ship, ShipSortOrder>(
+        return new ShipFilterView<>(
                 ShipFilters.oneTimeShipsForAdmiral(Objects.requireNonNull(faction, "faction")),
                 Objects.requireNonNull(candidates, "candidates"),
-                new ShipCellRenderer(artwork),
+                ShipCardCells.ships(artwork),
                 ShipFilterView.Presentation.SHIP_SELECTION,
                 artwork);
     }
 
     /**
-     * Creates the compact list-only RosterCard selection path. Filtering and
-     * stable canonical ordering are supplied by the module's internal adapter,
-     * while every projected entry retains its exact card identity.
-     *
-     * @param candidates exact RosterCard identities available for selection
-     * @return configured list-only RosterCard selection presentation
-     * @throws IllegalStateException if called outside the event-dispatch thread
-     * @throws NullPointerException  if an argument or required Ship fact is null
+     * Creates the list-only {@link RosterCard} selection path preserving every
+     * exact card identity without {@link ShipDetailsView}.
      */
     public ShipFilterView<RosterCard, ShipSortOrder> rosterCardSelection(
             Collection<? extends RosterCard> candidates) {
-        return new ShipFilterView<RosterCard, ShipSortOrder>(
+        return new ShipFilterView<>(
                 ShipFilters.rosterCards(),
                 Objects.requireNonNull(candidates, "candidates"),
-                RosterCardCellRenderer.shipCards(artwork),
+                ShipCardCells.rosterCards(artwork),
                 ShipFilterView.Presentation.CARD_SELECTION,
                 artwork);
     }
 
     /**
-     * Presents immutable Ship Statistics rows with usage artwork and the shared
-     * filter controls. Most Used ordering is installed before the first projection.
-     *
-     * @param rows immutable usage snapshots, retaining their exact row identities
-     * @return list-only usage presentation accepting only usage-row ordering
-     * @throws IllegalStateException if called outside the event-dispatch thread
-     * @throws NullPointerException  if rows or required Ship facts are null
+     * Creates the Ship Usage list presentation initialized in {@code MostUsed} order.
      */
     public ShipFilterView<ShipUsageRow, ShipUsageSortOrder> shipUsage(
             Collection<? extends ShipUsageRow> rows) {
-        return new ShipFilterView<ShipUsageRow, ShipUsageSortOrder>(
+        return new ShipFilterView<>(
                 ShipFilters.usageRows().withOrder(ShipUsageSortOrder.MostUsed),
-                rows,
-                new UsageCountCellRenderer(artwork),
+                Objects.requireNonNull(rows, "rows"),
+                ShipCardCells.shipUsage(artwork),
                 ShipFilterView.Presentation.SHIP_USAGE,
                 artwork);
     }
 
     /**
-     * Embeds Active or Maintenance cards with canonical ordering, owned artwork,
-     * and the established card-sized scrolling. Requires the event-dispatch thread.
-     *
-     * @param cards exact reusable Roster cards to present
-     * @return embedded reusable Roster presentation
-     * @throws NullPointerException  if cards or required Ship facts are null
-     * @throws IllegalStateException if called outside the event-dispatch thread
+     * Creates the reusable Roster card list view with collapsible Ship Filter and
+     * {@code SPECIFIC} Ship Artwork.
      */
     public ShipFilterView<RosterCard, ShipSortOrder> reusableRoster(
             Collection<? extends RosterCard> cards) {
-        return new ShipFilterView<RosterCard, ShipSortOrder>(
+        return new ShipFilterView<>(
                 ShipFilters.rosterCards(),
-                cards,
-                RosterCardCellRenderer.shipCards(artwork),
+                Objects.requireNonNull(cards, "cards"),
+                ShipCardCells.rosterCards(artwork),
                 ShipFilterView.Presentation.REUSABLE_ROSTER,
                 artwork);
     }
 
     /**
-     * Embeds One-Time cards in stable canonical order, preserving every exact
-     * copy, quantity label, artwork, and the established scrolling behavior.
-     *
-     * @param cards exact One-Time Roster cards to present
-     * @return embedded One-Time Roster presentation
-     * @throws NullPointerException  if cards or required Ship facts are null
-     * @throws IllegalStateException if called outside the event-dispatch thread
+     * Creates the One-Time Roster card list view preserving every copy with
+     * {@code "(1x) "} labels and offline {@code GENERIC} Ship Artwork.
      */
     public ShipFilterView<RosterCard, ShipSortOrder> oneTimeRoster(
             Collection<? extends RosterCard> cards) {
-        return new ShipFilterView<RosterCard, ShipSortOrder>(
+        return new ShipFilterView<>(
                 ShipFilters.rosterCards(),
-                cards,
-                RosterCardCellRenderer.shipCards(artwork),
+                Objects.requireNonNull(cards, "cards"),
+                ShipCardCells.rosterCards(artwork),
                 ShipFilterView.Presentation.ONE_TIME_ROSTER,
                 artwork);
     }
 
     /**
-     * Embeds trait-bearing reusable Roster cards with the established Ship and
-     * Starship Trait columns. Trait-only visibility persists across replacements.
-     *
-     * @param cards reusable Roster cards, including Ships without a Starship Trait
-     * @return embedded Roster Starship Trait presentation
-     * @throws NullPointerException  if cards or required Ship facts are null
-     * @throws IllegalStateException if called outside the event-dispatch thread
+     * Creates the per-Admiral Starship Traits view displaying trait-bearing
+     * reusable Roster cards with {@code SPECIFIC} Ship Artwork.
      */
     public ShipFilterView<RosterCard, ShipSortOrder> rosterStarshipTraits(
             Collection<? extends RosterCard> cards) {
-        return new ShipFilterView<RosterCard, ShipSortOrder>(
+        return new ShipFilterView<>(
                 ShipFilters.rosterCards(),
-                cards,
-                RosterCardCellRenderer.starshipTraitCards(artwork),
+                Objects.requireNonNull(cards, "cards"),
+                ShipCardCells.rosterStarshipTraits(artwork),
                 ShipFilterView.Presentation.ROSTER_TRAITS,
                 artwork);
     }
 
     /**
-     * Presents trait-bearing GameData Ships in canonical order with generic
-     * artwork and the standalone viewer's established Starship Trait columns.
-     * Trait-only visibility persists across entry replacements.
-     *
-     * @param ships GameData Ships, including Ships without a Starship Trait
-     * @return embedded GameData Starship Trait presentation
-     * @throws NullPointerException  if Ships or required Ship facts are null
-     * @throws IllegalStateException if called outside the event-dispatch thread
+     * Creates the GameData Starship Traits view displaying trait-bearing
+     * GameData Ships with uniform offline {@code GENERIC} Ship Artwork.
      */
     public ShipFilterView<Ship, ShipSortOrder> gameDataStarshipTraits(
             Collection<? extends Ship> ships) {
-        return new ShipFilterView<Ship, ShipSortOrder>(
+        return new ShipFilterView<>(
                 ShipFilters.ships(),
-                ships,
-                new StarshipTraitCellRenderer(artwork),
+                Objects.requireNonNull(ships, "ships"),
+                ShipCardCells.gameDataStarshipTraits(artwork),
                 ShipFilterView.Presentation.GAME_DATA_TRAITS,
                 artwork);
     }
 
     /**
-     * Opens the named reusable Ship selection path and returns an immutable
-     * visible-order selection only after explicit acceptance.
-     *
-     * @param owner      owning workspace window, or {@code null} before attachment
-     * @param faction    Admiral faction selecting the complete initial profile
-     * @param candidates reusable Ship candidates from GameData
-     * @param title      action-specific dialog title
-     * @return immutable accepted Ships in visible order, or an empty immutable list
-     * @throws IllegalStateException if called outside the event-dispatch thread
-     * @throws NullPointerException  if a required argument or Ship fact is null
+     * Opens the modal Add Reusable Ships dialog and returns immutable accepted
+     * Ships in visible order, or an empty list if cancelled or closed.
      */
     public List<Ship> chooseReusableShips(
             Window owner,
             PlayerFaction faction,
             Collection<? extends Ship> candidates,
             String title) {
+        FxThread.requireApplicationThread("open reusable Ship selection dialog");
         Objects.requireNonNull(title, "title");
         ShipFilterView<Ship, ShipSortOrder> view = reusableShipSelection(faction, candidates);
-        return showSelectionDialog(owner, view, title);
+        return List.copyOf(dialog.show(owner, view, title, DialogKind.ADD));
     }
 
     /**
-     * Opens the named One-Time Ship selection path and returns an immutable
-     * visible-order selection only after explicit acceptance.
-     *
-     * @param owner      owning workspace window, or {@code null} before attachment
-     * @param faction    Admiral faction selecting the complete One-Time profile
-     * @param candidates One-Time Ship candidates from GameData
-     * @param title      action-specific dialog title
-     * @return immutable accepted Ships in visible order, or an empty immutable list
-     * @throws IllegalStateException if called outside the event-dispatch thread
-     * @throws NullPointerException  if a required argument or Ship fact is null
+     * Opens the modal Add One-Time Ships dialog and returns immutable accepted
+     * Ships in visible order, or an empty list if cancelled or closed.
      */
     public List<Ship> chooseOneTimeShips(
             Window owner,
             PlayerFaction faction,
             Collection<? extends Ship> candidates,
             String title) {
+        FxThread.requireApplicationThread("open One-Time Ship selection dialog");
         Objects.requireNonNull(title, "title");
         ShipFilterView<Ship, ShipSortOrder> view = oneTimeShipSelection(faction, candidates);
-        return showSelectionDialog(owner, view, title);
+        return List.copyOf(dialog.show(owner, view, title, DialogKind.ADD));
     }
 
     /**
-     * Opens the named RosterCard selection path and returns immutable exact card
-     * identities in visible order only after explicit acceptance.
-     *
-     * @param owner      owning workspace window, or {@code null} before attachment
-     * @param candidates exact RosterCard identities available for selection
-     * @param title      action-specific dialog title
-     * @return immutable accepted cards in visible order, or an empty immutable list
-     * @throws IllegalStateException if called outside the event-dispatch thread
-     * @throws NullPointerException  if a required argument or Ship fact is null
+     * Opens the modal Remove Roster Cards dialog and returns immutable exact card
+     * identities in visible order, or an empty list if cancelled or closed.
      */
     public List<RosterCard> chooseRosterCards(
             Window owner,
             Collection<? extends RosterCard> candidates,
             String title) {
+        FxThread.requireApplicationThread("open Roster card selection dialog");
         Objects.requireNonNull(title, "title");
         ShipFilterView<RosterCard, ShipSortOrder> view = rosterCardSelection(candidates);
-        return showSelectionDialog(owner, view, title);
+        return List.copyOf(dialog.show(owner, view, title, DialogKind.REMOVE));
+    }
+
+    /**
+     * Builds the modal selection dialog root pane pairing {@code view} with a live
+     * {@code "Add (N)"} / {@code "Remove (N)"} default button, {@code "Cancel"} button,
+     * and immediate single-item double-click acceptance.
+     *
+     * @throws IllegalStateException if invoked outside the JavaFX Application Thread
+     */
+    static <E, O> Parent buildSelectionDialogContent(
+            ShipFilterView<E, O> view,
+            DialogKind kind,
+            Consumer<List<E>> onAccept,
+            Runnable onCancel) {
+        FxThread.requireApplicationThread("build Ship Filter selection dialog content");
+        Objects.requireNonNull(view, "view");
+        Objects.requireNonNull(kind, "kind");
+        Objects.requireNonNull(onAccept, "onAccept");
+        Objects.requireNonNull(onCancel, "onCancel");
+
+        Button primaryButton = new Button();
+        primaryButton.getStyleClass().add("aso-accent-button");
+        primaryButton.setDefaultButton(true);
+        primaryButton.textProperty().bind(Bindings.createStringBinding(
+                () -> kind.actionVerb() + " (" + view.selectedCount() + ")",
+                view.selectedCountProperty()));
+        primaryButton.disableProperty().bind(view.selectedCountProperty().lessThanOrEqualTo(0));
+        primaryButton.setOnAction(event -> {
+            List<E> selected = view.selectedEntries();
+            if (!selected.isEmpty()) {
+                onAccept.accept(selected);
+            }
+        });
+
+        Button cancelButton = new Button(LabelCancel);
+        cancelButton.getStyleClass().add("aso-subtle-button");
+        cancelButton.setCancelButton(true);
+        cancelButton.setOnAction(event -> onCancel.run());
+
+        view.onActivation(entry -> onAccept.accept(List.of(entry)));
+
+        HBox footer = new HBox(8, cancelButton, primaryButton);
+        footer.setAlignment(Pos.CENTER_RIGHT);
+        footer.getStyleClass().add("aso-dialog-footer");
+
+        BorderPane root = new BorderPane();
+        root.getStyleClass().add("aso-shell-root");
+        BorderPane.setMargin(view, new Insets(12));
+        root.setCenter(view);
+        root.setBottom(footer);
+        return root;
+    }
+
+    /**
+     * Creates the configured modal {@link StageStyle#DECORATED} selection dialog
+     * stage without blocking on {@code showAndWait()}, enabling Headless Glass
+     * verification of modality, window icon, and theme propagation.
+     */
+    static <E, O> Stage createModalDialogStage(
+            Window owner,
+            ShipFilterView<E, O> view,
+            String title,
+            DialogKind kind,
+            Consumer<List<E>> onAccept) {
+        FxThread.requireApplicationThread("create Ship Filter modal dialog stage");
+        Objects.requireNonNull(view, "view");
+        Objects.requireNonNull(title, "title");
+        Objects.requireNonNull(kind, "kind");
+        Objects.requireNonNull(onAccept, "onAccept");
+
+        Stage stage = new Stage(StageStyle.DECORATED);
+        stage.initModality(Modality.WINDOW_MODAL);
+        if (owner != null) {
+            stage.initOwner(owner);
+        }
+        stage.setTitle(title);
+        stage.setResizable(true);
+        stage.setMinWidth(kind.minWidth());
+        stage.setMinHeight(kind.minHeight());
+        stage.getIcons().setAll(UiImages.appImage());
+
+        Parent content = buildSelectionDialogContent(
+                view,
+                kind,
+                accepted -> {
+                    onAccept.accept(List.copyOf(accepted));
+                    stage.close();
+                },
+                stage::close);
+
+        Scene scene = new Scene(content, kind.prefWidth(), kind.prefHeight());
+        propagateTheme(owner, scene);
+        stage.setScene(scene);
+        return stage;
+    }
+
+    private static <E, O> List<E> showModalDialog(
+            Window owner,
+            ShipFilterView<E, O> view,
+            String title,
+            DialogKind kind) {
+        FxThread.requireApplicationThread("show Ship Filter modal dialog");
+        AtomicReference<List<E>> result = new AtomicReference<>(List.of());
+        Stage stage = createModalDialogStage(owner, view, title, kind, result::set);
+        try {
+            stage.showAndWait();
+        } finally {
+            view.dispose();
+        }
+        return result.get();
+    }
+
+    private static void propagateTheme(Window owner, Scene targetScene) {
+        FxThread.requireApplicationThread("propagate theme");
+        Objects.requireNonNull(targetScene, "targetScene");
+        if (owner != null && owner.getScene() != null) {
+            Scene ownerScene = owner.getScene();
+            if (!ownerScene.getStylesheets().isEmpty()) {
+                for (String stylesheet : ownerScene.getStylesheets()) {
+                    if (!targetScene.getStylesheets().contains(stylesheet)) {
+                        targetScene.getStylesheets().add(stylesheet);
+                    }
+                }
+            } else {
+                addDefaultStylesheet(targetScene);
+            }
+            if (ownerScene.getRoot() != null && targetScene.getRoot() != null) {
+                targetScene.getRoot().getStyleClass().removeAll("theme-dark", "theme-light");
+                if (ownerScene.getRoot().getStyleClass().contains("theme-dark")) {
+                    targetScene.getRoot().getStyleClass().add("theme-dark");
+                } else if (ownerScene.getRoot().getStyleClass().contains("theme-light")) {
+                    targetScene.getRoot().getStyleClass().add("theme-light");
+                }
+            }
+            targetScene.getPreferences().setColorScheme(ownerScene.getPreferences().getColorScheme());
+        } else {
+            addDefaultStylesheet(targetScene);
+        }
+    }
+
+    private static void addDefaultStylesheet(Scene scene) {
+        URL overrides = Strings.class.getResource("fluent-overrides.css");
+        if (overrides != null && !scene.getStylesheets().contains(overrides.toExternalForm())) {
+            scene.getStylesheets().add(overrides.toExternalForm());
+        }
+    }
+
+    /** Modal selection geometry and primary-action verb per Issue #117. */
+    enum DialogKind {
+        ADD("Add", 880, 620, 680, 480),
+        REMOVE("Remove", 640, 620, 520, 480);
+
+        private final String actionVerb;
+        private final double prefWidth;
+        private final double prefHeight;
+        private final double minWidth;
+        private final double minHeight;
+
+        DialogKind(String actionVerb, double prefWidth, double prefHeight, double minWidth, double minHeight) {
+            this.actionVerb = actionVerb;
+            this.prefWidth = prefWidth;
+            this.prefHeight = prefHeight;
+            this.minWidth = minWidth;
+            this.minHeight = minHeight;
+        }
+
+        String actionVerb() {
+            return actionVerb;
+        }
+
+        double prefWidth() {
+            return prefWidth;
+        }
+
+        double prefHeight() {
+            return prefHeight;
+        }
+
+        double minWidth() {
+            return minWidth;
+        }
+
+        double minHeight() {
+            return minHeight;
+        }
     }
 }

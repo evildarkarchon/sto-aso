@@ -62,7 +62,7 @@ class SolutionTest {
     @Test
     void assignmentSolutionRejectsNegativeRevisionNullArrayWrongLengthEmptyAndHoleySlots() {
         List<RosterCard> cards = activeCards(2);
-        RosterCard first = cards.get(0);
+        RosterCard first = cards.getFirst();
         RosterCard second = cards.get(1);
 
         assertAll(
@@ -102,7 +102,7 @@ class SolutionTest {
     @Test
     void assignmentSolutionAcceptsContiguousPrefixesNonFiniteScoresAndClonesDefensively() {
         List<RosterCard> cards = activeCards(3);
-        RosterCard first = cards.get(0);
+        RosterCard first = cards.getFirst();
         RosterCard second = cards.get(1);
         RosterCard third = cards.get(2);
         RosterCard[] sourceSlots = new RosterCard[]{first, second, null};
@@ -144,7 +144,7 @@ class SolutionTest {
     @Test
     void compositeSolutionRejectsNullInvalidCountNullElementsAndMixedRevisions() {
         List<RosterCard> cards = activeCards(Globals.MAX_ASSIGNMENTS + 1);
-        AssignmentSolution first = singleCardSolution(1L, 1.0d, cards.get(0));
+        AssignmentSolution first = singleCardSolution(1L, 1.0d, cards.getFirst());
         AssignmentSolution second = singleCardSolution(1L, 2.0d, cards.get(1));
         AssignmentSolution third = singleCardSolution(1L, 3.0d, cards.get(2));
         AssignmentSolution fourth = singleCardSolution(1L, 4.0d, cards.get(3));
@@ -168,7 +168,7 @@ class SolutionTest {
     @Test
     void compositeSolutionAcceptsOneToMaxMatchingChildrenAllowsDuplicateCardsAndClonesDefensively() {
         List<RosterCard> cards = activeCards(3);
-        RosterCard firstCard = cards.get(0);
+        RosterCard firstCard = cards.getFirst();
         RosterCard secondCard = cards.get(1);
         RosterCard thirdCard = cards.get(2);
         AssignmentSolution first = new AssignmentSolution(

@@ -39,7 +39,7 @@ public class Admirals {
      */
     public Admirals(GameData gameData) {
         this.gameData = Objects.requireNonNull(gameData, "gameData");
-        this.admirals = new ArrayList<Admiral>();
+        this.admirals = new ArrayList<>();
         this.admirals.add(new Admiral(gameData));
         this.change = new PropertyChangeSupport(this);
     }
@@ -75,7 +75,7 @@ public class Admirals {
     public static Admirals restore(GameData gameData, Collection<Admiral> restoredAdmirals) {
         Objects.requireNonNull(gameData, "gameData");
         Objects.requireNonNull(restoredAdmirals, "restoredAdmirals");
-        List<Admiral> copy = new ArrayList<Admiral>(restoredAdmirals.size());
+        List<Admiral> copy = new ArrayList<>(restoredAdmirals.size());
         for (Admiral admiral : restoredAdmirals) {
             copy.add(Objects.requireNonNull(admiral, "restoredAdmirals contains null"));
         }
@@ -88,7 +88,7 @@ public class Admirals {
      * @return current Admirals in container order
      */
     public List<Admiral> getAdmirals() {
-        return Collections.unmodifiableList(new ArrayList<Admiral>(admirals));
+        return List.copyOf(admirals);
     }
 
     /**
@@ -113,7 +113,7 @@ public class Admirals {
      * types
      */
     public Set<Ship> getCurrentRosterShipTypes() {
-        Set<Ship> shipTypes = new TreeSet<Ship>();
+        Set<Ship> shipTypes = new TreeSet<>();
         for (Admiral admiral : admirals) {
             for (RosterCard card : admiral.getRoster().getCards()) {
                 shipTypes.add(card.getShip());
@@ -155,10 +155,10 @@ public class Admirals {
      */
     public List<ShipUsageRow> getShipUsageRows(Collection<Admiral> admirals) {
         Objects.requireNonNull(admirals, "admirals");
-        Map<Ship, Integer> deploymentCounts = new TreeMap<Ship, Integer>();
-        Set<Ship> currentRosterShipTypes = new TreeSet<Ship>();
+        Map<Ship, Integer> deploymentCounts = new TreeMap<>();
+        Set<Ship> currentRosterShipTypes = new TreeSet<>();
         // One-Time cards count as current Roster members but use generic artwork.
-        Set<Ship> reusableRosterShipTypes = new TreeSet<Ship>();
+        Set<Ship> reusableRosterShipTypes = new TreeSet<>();
         for (Admiral admiral : admirals) {
             Objects.requireNonNull(admiral, "admiral");
             for (RosterCard card : admiral.getRoster().getCards()) {
@@ -179,9 +179,9 @@ public class Admirals {
             }
         }
 
-        Set<Ship> projectedShipTypes = new TreeSet<Ship>(currentRosterShipTypes);
+        Set<Ship> projectedShipTypes = new TreeSet<>(currentRosterShipTypes);
         projectedShipTypes.addAll(deploymentCounts.keySet());
-        List<ShipUsageRow> rows = new ArrayList<ShipUsageRow>(projectedShipTypes.size());
+        List<ShipUsageRow> rows = new ArrayList<>(projectedShipTypes.size());
         for (Ship ship : projectedShipTypes) {
             rows.add(new ShipUsageRow(
                     ship,
@@ -189,7 +189,7 @@ public class Admirals {
                     currentRosterShipTypes.contains(ship),
                     reusableRosterShipTypes.contains(ship)));
         }
-        return Collections.unmodifiableList(rows);
+        return List.copyOf(rows);
     }
 
     /**

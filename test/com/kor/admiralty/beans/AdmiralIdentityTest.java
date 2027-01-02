@@ -109,7 +109,7 @@ class AdmiralIdentityTest {
         assertEquals(2, events.size());
         assertEquals(List.of("", "Kathryn Janeway"), observedNames);
 
-        PropertyChangeEvent cleared = events.get(0);
+        PropertyChangeEvent cleared = events.getFirst();
         assertEquals(Admiral.PROP_NAME, cleared.getPropertyName());
         assertEquals(initialName, cleared.getOldValue());
         assertEquals("", cleared.getNewValue());

@@ -66,10 +66,10 @@ public class Admiral {
                 gameData,
                 "New Admiral",
                 PlayerFaction.Federation,
-                Collections.emptyList(),
-                Collections.emptyList(),
-                Collections.emptyList(),
-                Collections.emptyMap(),
+                List.of(),
+                List.of(),
+                List.of(),
+                Map.of(),
                 true);
     }
 
@@ -116,7 +116,7 @@ public class Admiral {
         this.prioritizeActive = prioritizeActive;
         this.assignments = EMPTY_ASSIGNMENTS;
         this.change = new PropertyChangeSupport(this);
-        this.rosterChangeListeners = new ArrayList<RosterChangeListener>();
+        this.rosterChangeListeners = new ArrayList<>();
         this.planningRevision = 0L;
     }
 
@@ -178,7 +178,7 @@ public class Admiral {
      */
     private static Map<String, Integer> canonicalUsage(GameData gameData, Map<Ship, Integer> usageCounts) {
         Objects.requireNonNull(usageCounts, "usageCounts");
-        Map<String, Integer> canonicalUsage = new HashMap<String, Integer>();
+        Map<String, Integer> canonicalUsage = new HashMap<>();
         for (Map.Entry<Ship, Integer> entry : usageCounts.entrySet()) {
             Ship suppliedShip = Objects.requireNonNull(entry.getKey(), "usageCounts contains null Ship");
             Integer count = Objects.requireNonNull(entry.getValue(), "usageCounts contains null count");
@@ -350,7 +350,7 @@ public class Admiral {
         advancePlanningRevision();
         // A snapshot permits listeners to add or remove subscriptions safely during
         // synchronous notification.
-        for (RosterChangeListener listener : new ArrayList<RosterChangeListener>(rosterChangeListeners)) {
+        for (RosterChangeListener listener : new ArrayList<>(rosterChangeListeners)) {
             listener.rosterChanged(rosterChange);
         }
     }
@@ -404,7 +404,7 @@ public class Admiral {
      * @return unmodifiable usage counts keyed by canonical Ship name
      */
     public Map<String, Integer> getUsageCounts() {
-        return Collections.unmodifiableMap(new HashMap<String, Integer>(usage));
+        return Map.copyOf(usage);
     }
 
     /**
@@ -512,7 +512,7 @@ public class Admiral {
         }
         long nextRevision = Math.incrementExact(planningRevision);
         List<Assignment> oldAssignments = assignments;
-        ArrayList<Assignment> updated = new ArrayList<Assignment>(oldAssignments);
+        ArrayList<Assignment> updated = new ArrayList<>(oldAssignments);
         updated.set(index, assignment);
         List<Assignment> newAssignments = List.copyOf(updated);
         this.assignments = newAssignments;
@@ -541,7 +541,7 @@ public class Admiral {
         }
         long nextRevision = Math.incrementExact(planningRevision);
         List<Assignment> oldAssignments = assignments;
-        ArrayList<Assignment> updated = new ArrayList<Assignment>(oldAssignments);
+        ArrayList<Assignment> updated = new ArrayList<>(oldAssignments);
         for (int index = 0; index < numAssignments; index++) {
             updated.set(index, Assignment.empty());
         }
@@ -575,13 +575,13 @@ public class Admiral {
             return new DeploymentRejection.StaleSolution(solution.getPlanningRevision(), planningRevision);
         }
         Roster.DeploymentPlan deploymentPlan = roster.prepareDeployment(selectedCards);
-        DeploymentRejection rejection = deploymentPlan.getRejection();
-        if (rejection != null) {
+        if (deploymentPlan instanceof Roster.DeploymentPlan.Rejected(DeploymentRejection rejection)) {
             return rejection;
         }
+        Roster.DeploymentPlan.Ready readyPlan = (Roster.DeploymentPlan.Ready) deploymentPlan;
 
-        Map<String, Integer> updatedUsage = new HashMap<String, Integer>(usage);
-        for (RosterCard card : deploymentPlan.getCards()) {
+        Map<String, Integer> updatedUsage = new HashMap<>(usage);
+        for (RosterCard card : readyPlan.cards()) {
             String shipName = card.getShip().getName();
             updatedUsage.put(shipName, Math.addExact(updatedUsage.getOrDefault(shipName, 0), 1));
         }
@@ -593,12 +593,12 @@ public class Admiral {
         // mutations inside a RosterChangeListener cannot alter the PROP_USAGE payload.
         Map<String, Integer> previousUsage = Map.copyOf(usage);
         Map<String, Integer> nextUsage = Map.copyOf(updatedUsage);
-        RosterChange rosterChange = roster.commitDeployment(deploymentPlan);
+        RosterChange rosterChange = roster.commitDeployment(readyPlan);
         usage.clear();
         usage.putAll(updatedUsage);
         publishRosterChange(rosterChange);
         change.firePropertyChange(PROP_USAGE, previousUsage, nextUsage);
-        return new Deployment(deploymentPlan.getCards(), rosterChange);
+        return new Deployment(readyPlan.cards(), rosterChange);
     }
 
     /**

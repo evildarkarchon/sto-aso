@@ -19,21 +19,19 @@ package com.kor.admiralty.io;
 import com.kor.admiralty.beans.*;
 import com.kor.admiralty.enums.PlayerFaction;
 
-import javax.xml.bind.JAXBContext;
-import javax.xml.bind.JAXBException;
-import javax.xml.bind.Marshaller;
-import javax.xml.bind.Unmarshaller;
-import javax.xml.bind.annotation.XmlAttribute;
-import javax.xml.bind.annotation.XmlElement;
-import javax.xml.bind.annotation.XmlRootElement;
-import javax.xml.bind.annotation.XmlType;
+import jakarta.xml.bind.JAXBContext;
+import jakarta.xml.bind.JAXBException;
+import jakarta.xml.bind.Marshaller;
+import jakarta.xml.bind.Unmarshaller;
+import jakarta.xml.bind.annotation.XmlAttribute;
+import jakarta.xml.bind.annotation.XmlElement;
+import jakarta.xml.bind.annotation.XmlRootElement;
+import jakarta.xml.bind.annotation.XmlType;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 import static com.kor.admiralty.Globals.FILENAME_ADMIRALS;
 
@@ -42,7 +40,7 @@ import static com.kor.admiralty.Globals.FILENAME_ADMIRALS;
  */
 public final class AdmiralsStore {
 
-    private static final Logger LOGGER = Logger.getLogger(AdmiralsStore.class.getName());
+    private static final System.Logger LOGGER = System.getLogger(AdmiralsStore.class.getName());
 
     private final JAXBContext jaxbContext;
     private final AtomicFileReplacement.FileMover fileMover;
@@ -92,11 +90,11 @@ public final class AdmiralsStore {
      * @return fully initialized Admirals containing canonical Roster state
      */
     private static Admirals restore(PersistedAdmirals persisted, GameData gameData) {
-        List<Admiral> restoredAdmirals = new ArrayList<Admiral>();
+        List<Admiral> restoredAdmirals = new ArrayList<>();
         for (PersistedAdmiral persistedAdmiral : persisted.getAdmirals()) {
             List<Ship> maintenance = canonicalReusableShips(persistedAdmiral.getMaintenance(), gameData);
             List<Ship> active = canonicalReusableShips(persistedAdmiral.getActive(), gameData);
-            Set<Ship> maintenanceShips = new LinkedHashSet<Ship>(maintenance);
+            Set<Ship> maintenanceShips = new LinkedHashSet<>(maintenance);
             // A legacy conflict is repaired conservatively so the reusable Ship is not made
             // deployable.
             active.removeIf(maintenanceShips::contains);
@@ -125,7 +123,7 @@ public final class AdmiralsStore {
      * @return canonical known Ships without duplicates, in first-seen order
      */
     private static List<Ship> canonicalReusableShips(List<String> names, GameData gameData) {
-        return new ArrayList<Ship>(new LinkedHashSet<Ship>(canonicalShips(names, gameData)));
+        return new ArrayList<>(new LinkedHashSet<>(canonicalShips(names, gameData)));
     }
 
     /**
@@ -138,7 +136,7 @@ public final class AdmiralsStore {
      * @return canonical known Ships in saved order
      */
     private static List<Ship> canonicalShips(List<String> names, GameData gameData) {
-        List<Ship> canonical = new ArrayList<Ship>();
+        List<Ship> canonical = new ArrayList<>();
         for (String name : names) {
             Ship ship = gameData.ship(name);
             if (ship != null) {
@@ -161,7 +159,7 @@ public final class AdmiralsStore {
      *                                  integer range
      */
     private static Map<Ship, Integer> canonicalUsage(Map<String, Integer> usage, GameData gameData) {
-        Map<Ship, Integer> canonical = new HashMap<Ship, Integer>();
+        Map<Ship, Integer> canonical = new HashMap<>();
         for (Map.Entry<String, Integer> entry : usage.entrySet()) {
             if (entry.getValue() == null || entry.getValue() < 0) {
                 throw new IllegalArgumentException("Ship usage counts must be non-negative: " + entry.getKey());
@@ -184,7 +182,7 @@ public final class AdmiralsStore {
      * @return wire values ready for marshalling
      */
     private static PersistedAdmirals persist(Admirals admirals) {
-        List<PersistedAdmiral> persistedAdmirals = new ArrayList<PersistedAdmiral>();
+        List<PersistedAdmiral> persistedAdmirals = new ArrayList<>();
         for (Admiral admiral : admirals.getAdmirals()) {
             PersistedAdmiral persistedAdmiral = new PersistedAdmiral();
             persistedAdmiral.setName(admiral.getName());
@@ -193,7 +191,7 @@ public final class AdmiralsStore {
             persistedAdmiral.setActive(cardNames(roster.getActiveCardsInRosterOrder()));
             persistedAdmiral.setMaintenance(cardNames(roster.getMaintenanceCardsInRosterOrder()));
             persistedAdmiral.setOneTime(cardNames(roster.getOneTimeCardsInRosterOrder()));
-            persistedAdmiral.setUsage(new HashMap<String, Integer>(admiral.getUsageCounts()));
+            persistedAdmiral.setUsage(new HashMap<>(admiral.getUsageCounts()));
             persistedAdmiral.setPrioritizeActive(admiral.getPrioritizeActive());
             persistedAdmirals.add(persistedAdmiral);
         }
@@ -211,7 +209,7 @@ public final class AdmiralsStore {
      * @return mutable names owned by the private JAXB wire value
      */
     private static List<String> cardNames(Collection<RosterCard> cards) {
-        List<String> names = new ArrayList<String>(cards.size());
+        List<String> names = new ArrayList<>(cards.size());
         for (RosterCard card : cards) {
             names.add(card.getShip().getName());
         }
@@ -241,7 +239,7 @@ public final class AdmiralsStore {
                 save(directory, admirals);
             } catch (AdmiralsStoreException cause) {
                 // Bundled GameData can live in a read-only installation directory.
-                LOGGER.log(Level.WARNING,
+                LOGGER.log(System.Logger.Level.WARNING,
                         "Unable to save initial Admirals XML to " + file
                                 + "; continuing with an in-memory Admiral. Changes may be lost.",
                         cause);
@@ -296,7 +294,7 @@ public final class AdmiralsStore {
          * Supplies the historical one-Admiral default when an empty root is restored.
          */
         public PersistedAdmirals() {
-            admirals = new ArrayList<PersistedAdmiral>();
+            admirals = new ArrayList<>();
             admirals.add(new PersistedAdmiral());
         }
 
@@ -332,10 +330,10 @@ public final class AdmiralsStore {
         public PersistedAdmiral() {
             name = "New Admiral";
             faction = PlayerFaction.Federation;
-            active = new ArrayList<String>();
-            maintenance = new ArrayList<String>();
-            oneTime = new ArrayList<String>();
-            usage = new HashMap<String, Integer>();
+            active = new ArrayList<>();
+            maintenance = new ArrayList<>();
+            oneTime = new ArrayList<>();
+            usage = new HashMap<>();
             prioritizeActive = true;
         }
 

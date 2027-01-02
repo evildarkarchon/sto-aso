@@ -99,7 +99,7 @@ public final class GameDataRefreshOutcome {
         if (diagnostics.isEmpty()) {
             return this;
         }
-        List<Throwable> combinedDiagnostics = new ArrayList<Throwable>(cleanupDiagnostics);
+        List<Throwable> combinedDiagnostics = new ArrayList<>(cleanupDiagnostics);
         combinedDiagnostics.addAll(diagnostics);
         return new GameDataRefreshOutcome(
                 status,

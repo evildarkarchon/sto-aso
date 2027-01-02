@@ -378,4 +378,33 @@ class AdmiralsProjectionTest {
                 () -> assertThrows(NullPointerException.class,
                         () -> admirals.getShipUsageRows(first, null)));
     }
+
+    /**
+     * Verifies {@link ShipUsageRow} preserves validation, record value equality,
+     * hash consistency, and its custom string format.
+     */
+    @Test
+    void shipUsageRowPreservesValueEqualityValidationAndCustomToString() {
+        Ship enterprise = ship("U.S.S. Enterprise");
+        Ship defiant = ship("U.S.S. Defiant");
+        ShipUsageRow first = new ShipUsageRow(enterprise, 4, true, true);
+        ShipUsageRow equal = new ShipUsageRow(enterprise, 4, true, true);
+        ShipUsageRow differentShip = new ShipUsageRow(defiant, 4, true, true);
+        ShipUsageRow differentCount = new ShipUsageRow(enterprise, 5, true, true);
+        ShipUsageRow differentCurrent = new ShipUsageRow(enterprise, 4, false, true);
+        ShipUsageRow differentReusable = new ShipUsageRow(enterprise, 4, true, false);
+
+        assertAll(
+                () -> assertEquals(first, equal),
+                () -> assertEquals(first.hashCode(), equal.hashCode()),
+                () -> assertNotEquals(first, differentShip),
+                () -> assertNotEquals(first, differentCount),
+                () -> assertNotEquals(first, differentCurrent),
+                () -> assertNotEquals(first, differentReusable),
+                () -> assertEquals(
+                        "U.S.S. Enterprise {deployments=4, inCurrentRoster=true}",
+                        first.toString()),
+                () -> assertThrows(NullPointerException.class, () -> new ShipUsageRow(null, 0, false, false)),
+                () -> assertThrows(IllegalArgumentException.class, () -> new ShipUsageRow(enterprise, -1, false, false)));
+    }
 }

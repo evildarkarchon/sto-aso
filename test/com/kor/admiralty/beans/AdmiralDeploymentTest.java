@@ -254,7 +254,7 @@ class AdmiralDeploymentTest {
         assertEquals(List.of(deployment.getRosterChange()), rosterEvents);
         assertEquals(1, propertyEvents.size());
         assertEquals(2, observedRosters.size());
-        assertSame(deployment.getRosterChange().getAfter(), observedRosters.get(0));
+        assertSame(deployment.getRosterChange().getAfter(), observedRosters.getFirst());
         assertSame(deployment.getRosterChange().getAfter(), observedRosters.get(1));
         assertEquals(List.of(expectedAfter, expectedAfter), observedUsage);
         assertEquals(List.of(planningRevisionBefore + 1, planningRevisionBefore + 1), observedRevisions);

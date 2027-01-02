@@ -7,144 +7,278 @@ package com.kor.admiralty.ui.artwork;
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.beans.StarshipTrait;
-import com.kor.admiralty.enums.*;
+import com.kor.admiralty.enums.Rarity;
+import com.kor.admiralty.enums.Role;
+import com.kor.admiralty.enums.ShipFaction;
+import com.kor.admiralty.enums.Tier;
 import com.kor.admiralty.io.GameData;
+import com.kor.admiralty.ui.FxTest;
+import com.kor.admiralty.ui.FxToolkitExtension;
+import javafx.application.Platform;
+import javafx.beans.property.ReadOnlyObjectProperty;
+import javafx.scene.image.Image;
+import javafx.scene.image.ImageView;
+import javafx.scene.image.PixelFormat;
+import javafx.scene.image.WritableImage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import javax.swing.*;
-import java.awt.*;
+import java.awt.Color;
 import java.awt.image.BufferedImage;
-import java.nio.file.Path;
 import java.lang.ref.WeakReference;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-/** Exercises asynchronous completion through the stable public artwork handle. */
+/** Exercises asynchronous JavaFX ShipArtwork delivery, pixel parity, thread confinement, close semantics, and GC non-retention. */
+@FxTest
 class ShipArtworkLiveTest {
     @TempDir
     Path directory;
 
-    /** Rubber-stamp labels must invalidate their host, without keeping that host alive. */
+    /** Bound ImageViews must update live without artwork retaining unreachable ImageViews. */
     @Test
-    void rendererOwnersAreCoalescedAndWeaklyHeld() throws Exception {
+    void boundImageViewsUpdateLiveAndAbandonedViewsAreCollectible() {
         AtomicReference<Consumer<BufferedImage>> completion = new AtomicReference<>();
         Ship ship = new Ship(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
                 "renderer-live", 0, 0, 0, SpecialAbility.none(), StarshipTrait.none());
-        try (ShipArtwork artwork = new ShipArtwork(directory, GameData.builder().ships(List.of(ship)).build(),
-                List.of(), name -> ShipArtworkLiveTest.class.getResourceAsStream(
-                        "/com/kor/admiralty/ui/resources/" + name),
+        try (ShipArtwork artwork = ShipArtworkTestFixture.scripted(directory, List.of(ship),
                 (name, done) -> completion.set(done))) {
-            ImageIcon icon = artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
-            Owner host = new Owner();
-            AtomicReference<WeakReference<Owner>> abandoned = new AtomicReference<>();
-            AtomicReference<WeakReference<Owner>> collectionProbe = new AtomicReference<>();
-            SwingUtilities.invokeAndWait(() -> {
-                CellRendererPane pane = new CellRendererPane();
-                host.add(pane);
-                JPanel renderer = new JPanel();
-                JLabel label = new JLabel();
-                renderer.add(label);
-                pane.add(renderer);
-                paint(icon, label);
-                paint(icon, renderer);
-                host.repaints = 0;
-                abandoned.set(paintAbandonedOwner(icon));
-                collectionProbe.set(new WeakReference<>(new Owner()));
+            ReadOnlyObjectProperty<Image> property = FxToolkitExtension.fxCall(
+                    () -> artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC));
+            ImageView activeView = FxToolkitExtension.fxCall(() -> {
+                ImageView view = new ImageView();
+                view.imageProperty().bind(property);
+                return view;
             });
-            // No sleep or native window is needed: only the weakly tracked owner is collectible.
-            for (int attempt = 0; attempt < 30 && !abandoned.get().refersTo(null); attempt++) {
+            WeakReference<ImageView> abandoned = FxToolkitExtension.fxCall(() -> bindAbandonedView(property));
+            WeakReference<ImageView> collectionProbe = new WeakReference<>(new ImageView());
+
+            for (int attempt = 0; attempt < 30 && (!abandoned.refersTo(null) || !collectionProbe.refersTo(null)); attempt++) {
                 System.gc();
             }
+
             completion.get().accept(source(Color.CYAN));
-            SwingUtilities.invokeAndWait(() -> {
-                assertEquals(1, host.repaints);
-                assertTrue(host.repaintOnEdt);
-                assertEquals(Color.CYAN.getRGB(), pixel(icon));
+            FxToolkitExtension.drainFxQueue();
+
+            FxToolkitExtension.fxRunAndWait(() -> {
+                assertNotNull(activeView.getImage());
+                assertEquals(Color.CYAN.getRGB(), centerPixel(activeView.getImage()));
             });
-            // Explicit GC is advisory; distinguish a VM ignoring it from artwork retaining a view.
-            assumeTrue(collectionProbe.get().refersTo(null), "VM did not collect the unrelated control owner");
-            assertTrue(abandoned.get().refersTo(null), "Artwork retained an unreachable paint owner");
+
+            assumeTrue(collectionProbe.refersTo(null), "VM did not collect the unrelated control ImageView");
+            assertTrue(abandoned.refersTo(null), "ShipArtwork retained an unreachable bound ImageView");
         }
     }
 
-    /** Queued acquisition must preserve the last visible pixels once the lifetime is closed. */
+    /** Queued FX updates must preserve the last visible image once close() has begun. */
     @Test
-    void closingBeforeEventDispatchRejectsCompletion() throws Exception {
+    void closingBeforeFxDispatchRejectsCompletion() {
         AtomicReference<Consumer<BufferedImage>> completion = new AtomicReference<>();
         Ship ship = new Ship(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
                 "closed-live", 0, 0, 0, SpecialAbility.none(), StarshipTrait.none());
-        try (ShipArtwork artwork = new ShipArtwork(directory, GameData.builder().ships(List.of(ship)).build(),
-                List.of(), name -> ShipArtworkLiveTest.class.getResourceAsStream(
-                        "/com/kor/admiralty/ui/resources/" + name),
+        try (ShipArtwork artwork = ShipArtworkTestFixture.scripted(directory, List.of(ship),
                 (name, done) -> completion.set(done))) {
-            ImageIcon icon = artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
-            int fallback = pixel(icon);
-            SwingUtilities.invokeAndWait(() -> {
+            ReadOnlyObjectProperty<Image> property = FxToolkitExtension.fxCall(
+                    () -> artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC));
+            int fallback = FxToolkitExtension.fxCall(() -> centerPixel(property.get()));
+
+            FxToolkitExtension.fxRunAndWait(() -> {
                 completion.get().accept(source(Color.MAGENTA));
                 artwork.close();
             });
-            SwingUtilities.invokeAndWait(() -> assertEquals(fallback, pixel(icon)));
+            FxToolkitExtension.drainFxQueue();
+
+            FxToolkitExtension.fxRunAndWait(() -> assertEquals(fallback, centerPixel(property.get())));
         }
     }
 
-    /** Drops all strong test references after painting, making owner retention observable. */
-    private static WeakReference<Owner> paintAbandonedOwner(ImageIcon icon) {
-        Owner owner = new Owner();
-        paint(icon, owner);
-        return new WeakReference<>(owner);
+    /** Identical refreshed pixels skip Platform.runLater and never fire spurious property invalidations. */
+    @Test
+    void unchangedRefreshSkipsPropertyChangeAndPreservesImageInstance() {
+        Ship ship = new Ship(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
+                "unchanged-live", 0, 0, 0, SpecialAbility.none(), StarshipTrait.none());
+        AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
+        List<Consumer<BufferedImage>> requests = new ArrayList<>();
+        ShipArtworkCore core = new ShipArtworkCore(directory, GameData.builder().ships(List.of(ship)).build(),
+                List.of(), name -> ShipArtworkLiveTest.class.getResourceAsStream(
+                        "/com/kor/admiralty/ui/resources/" + name),
+                (name, done) -> requests.add(done), now::get);
+        try (ShipArtwork artwork = new ShipArtwork(core)) {
+            ReadOnlyObjectProperty<Image> property = FxToolkitExtension.fxCall(
+                    () -> artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC));
+            requests.getFirst().accept(source(Color.MAGENTA));
+            FxToolkitExtension.drainFxQueue();
+
+            Image initialAcquired = FxToolkitExtension.fxCall(property::get);
+            AtomicInteger changes = new AtomicInteger();
+            FxToolkitExtension.fxRunAndWait(() -> property.addListener((obs, oldImg, newImg) -> changes.incrementAndGet()));
+
+            now.updateAndGet(time -> time.plus(Duration.ofDays(7)));
+            FxToolkitExtension.fxRunAndWait(() -> artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC));
+            assertEquals(2, requests.size());
+            requests.getLast().accept(source(Color.MAGENTA));
+            FxToolkitExtension.drainFxQueue();
+
+            FxToolkitExtension.fxRunAndWait(() -> {
+                assertSame(initialAcquired, property.get());
+                assertEquals(Color.MAGENTA.getRGB(), centerPixel(property.get()));
+                assertEquals(0, changes.get(), "Identical pixels must not fire a redundant property change");
+            });
+        }
     }
 
-    /** Completion must wait for the EDT, preserve identity, and repaint each visible owner once. */
+    /** First remote acquisition producing identical pixels to initial artwork deduplicates in FxArtworkHandle. */
     @Test
-    void completionReplacesExistingPixelsOnEventThread() throws Exception {
+    void firstAcquisitionMatchingInitialPixelsDeduplicatesBeforeFxDispatch() throws Exception {
+        Ship ship = new Ship(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
+                "same-as-generic", 0, 0, 0, SpecialAbility.none(), StarshipTrait.none());
+        BufferedImage fedBackground = javax.imageio.ImageIO.read(
+                ShipArtworkLiveTest.class.getResource("/com/kor/admiralty/ui/resources/fed_bkg.png"));
+        AtomicReference<Consumer<BufferedImage>> completion = new AtomicReference<>();
+        try (ShipArtwork artwork = ShipArtworkTestFixture.scripted(directory, List.of(ship),
+                (name, done) -> completion.set(done))) {
+            ReadOnlyObjectProperty<Image> property = FxToolkitExtension.fxCall(
+                    () -> artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC));
+            Image initial = FxToolkitExtension.fxCall(property::get);
+            AtomicInteger changes = new AtomicInteger();
+            FxToolkitExtension.fxRunAndWait(() -> property.addListener((obs, oldImg, newImg) -> changes.incrementAndGet()));
+
+            completion.get().accept(fedBackground);
+            FxToolkitExtension.drainFxQueue();
+
+            FxToolkitExtension.fxRunAndWait(() -> {
+                assertSame(initial, property.get(),
+                        "Identical composed pixels must deduplicate before Platform.runLater");
+                assertEquals(0, changes.get());
+            });
+        }
+    }
+
+    /** Completion must wait for the FX Application Thread, preserve property identity, and notify listeners on FX thread. */
+    @Test
+    void completionReplacesImageOnFxApplicationThreadPreservingPropertyIdentity() {
         Ship ship = new Ship(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
                 "missing-live", 0, 0, 0, SpecialAbility.none(), StarshipTrait.none());
         AtomicReference<Consumer<BufferedImage>> completion = new AtomicReference<>();
-        try (ShipArtwork artwork = new ShipArtwork(directory, GameData.builder().ships(List.of(ship)).build(),
-                List.of(), name -> ShipArtworkLiveTest.class.getResourceAsStream(
-                        "/com/kor/admiralty/ui/resources/" + name),
+        try (ShipArtwork artwork = ShipArtworkTestFixture.scripted(directory, List.of(ship),
                 (name, done) -> completion.set(done))) {
-            ImageIcon icon = artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
-            ImageIcon generic = artwork.forShip(ship, ShipArtwork.Presentation.GENERIC);
-            int fallback = pixel(icon);
-            Owner owner = new Owner();
-            Owner hidden = new Owner();
-            SwingUtilities.invokeAndWait(() -> {
-                paint(icon, owner);
-                paint(icon, owner);
-                paint(icon, hidden);
-                hidden.showing = false;
-                owner.repaints = 0;
-                hidden.repaints = 0;
-                // Completing on a worker while the EDT is occupied exposes premature replacement.
+            ReadOnlyObjectProperty<Image> specific = FxToolkitExtension.fxCall(
+                    () -> artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC));
+            ReadOnlyObjectProperty<Image> generic = FxToolkitExtension.fxCall(
+                    () -> artwork.forShip(ship, ShipArtwork.Presentation.GENERIC));
+            int fallback = FxToolkitExtension.fxCall(() -> centerPixel(specific.get()));
+
+            AtomicInteger changeCount = new AtomicInteger();
+            AtomicBoolean notifiedOnFxThread = new AtomicBoolean(false);
+            FxToolkitExtension.fxRunAndWait(() -> {
+                specific.addListener((obs, oldImg, newImg) -> {
+                    changeCount.incrementAndGet();
+                    notifiedOnFxThread.set(Platform.isFxApplicationThread());
+                });
+                // Completing on a worker while the FX thread is occupied exposes premature off-FX mutation.
                 Thread worker = new Thread(() -> completion.get().accept(source(Color.MAGENTA)));
                 worker.start();
                 try {
                     worker.join();
-                } catch (InterruptedException failure) {
+                } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
-                    throw new AssertionError(failure);
+                    throw new AssertionError(interrupted);
                 }
-                assertEquals(fallback, pixel(icon));
-                assertEquals(0, owner.repaints);
+                assertEquals(fallback, centerPixel(specific.get()),
+                        "Off-FX completion must not mutate property before FX thread dispatch");
+                assertEquals(0, changeCount.get());
             });
-            SwingUtilities.invokeAndWait(() -> {
-                assertEquals(Color.MAGENTA.getRGB(), pixel(icon));
-                assertEquals(fallback, pixel(generic));
-                assertSame(icon, artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC));
-                assertEquals(1, owner.repaints);
-                assertTrue(owner.repaintOnEdt);
-                assertEquals(0, hidden.repaints);
+
+            FxToolkitExtension.drainFxQueue();
+
+            FxToolkitExtension.fxRunAndWait(() -> {
+                assertEquals(Color.MAGENTA.getRGB(), centerPixel(specific.get()));
+                assertEquals(fallback, centerPixel(generic.get()));
+                assertSame(specific, artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC));
+                assertEquals(1, changeCount.get());
+                assertTrue(notifiedOnFxThread.get(), "Property listeners must run on the FX Application Thread");
+                WritableImage writable = assertInstanceOf(WritableImage.class, specific.get());
+                assertThrows(UnsupportedOperationException.class, writable::getPixelWriter);
             });
         }
     }
 
-    /** Supplies decoded external pixels independently of the artwork composition implementation. */
+    /** Verifies BufferedImage -> INT_ARGB_PRE PixelBuffer conversion preserves opaque and translucent pixels exactly. */
+    @Test
+    void bufferedImageToPixelBufferRoundTripPreservesOpaqueAndTranslucentPixels() {
+        BufferedImage synthetic = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        int[] expectedStraight = new int[64 * 64];
+        int[] expectedPremul = new int[64 * 64];
+        int[] alphas = {0x00, 0x40, 0x80, 0xC0, 0xFF};
+        for (int y = 0; y < 64; y++) {
+            for (int x = 0; x < 64; x++) {
+                int a = alphas[(x + y) % alphas.length];
+                int r = (x * 4) & 0xFF;
+                int g = (y * 4) & 0xFF;
+                int b = ((x + y) * 2) & 0xFF;
+                int argb = (a << 24) | (r << 16) | (g << 8) | b;
+                synthetic.setRGB(x, y, argb);
+                int idx = y * 64 + x;
+                expectedStraight[idx] = argb;
+                if (a == 0xFF) {
+                    expectedPremul[idx] = argb;
+                } else if (a == 0) {
+                    expectedPremul[idx] = 0;
+                } else {
+                    int pr = (r * a + 127) / 255;
+                    int pg = (g * a + 127) / 255;
+                    int pb = (b * a + 127) / 255;
+                    expectedPremul[idx] = (a << 24) | (pr << 16) | (pg << 8) | pb;
+                }
+            }
+        }
+
+        int[] extracted = FxArtworkHandle.extractArgb(synthetic);
+        assertArrayEquals(expectedStraight, extracted);
+        int[] premultiplied = FxArtworkHandle.premultiplyArgb(extracted);
+        assertArrayEquals(expectedPremul, premultiplied);
+
+        FxToolkitExtension.fxRunAndWait(() -> {
+            Image fxImage = FxArtworkHandle.toReadOnlyImage(64, 64, premultiplied);
+            WritableImage writable = assertInstanceOf(WritableImage.class, fxImage);
+            assertThrows(UnsupportedOperationException.class, writable::getPixelWriter);
+
+            int[] readBackPremul = new int[64 * 64];
+            fxImage.getPixelReader().getPixels(
+                    0, 0, 64, 64,
+                    PixelFormat.getIntArgbPreInstance(),
+                    readBackPremul, 0, 64);
+            assertArrayEquals(expectedPremul, readBackPremul,
+                    "PixelBuffer-backed WritableImage must round-trip INT_ARGB_PRE bit-for-bit");
+
+            // Every opaque pixel must also round-trip bit-for-bit as straight INT_ARGB.
+            for (int y = 0; y < 64; y++) {
+                for (int x = 0; x < 64; x++) {
+                    int idx = y * 64 + x;
+                    if (((expectedStraight[idx] >>> 24) & 0xFF) == 0xFF) {
+                        assertEquals(expectedStraight[idx], fxImage.getPixelReader().getArgb(x, y));
+                    }
+                }
+            }
+        });
+    }
+
+    private static WeakReference<ImageView> bindAbandonedView(ReadOnlyObjectProperty<Image> property) {
+        ImageView view = new ImageView();
+        view.imageProperty().bind(property);
+        return new WeakReference<>(view);
+    }
+
     private static BufferedImage source(Color color) {
         BufferedImage image = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
         var graphics = image.createGraphics();
@@ -157,37 +291,7 @@ class ShipArtworkLiveTest {
         return image;
     }
 
-    /** Reads a visible center pixel through the defensive public snapshot. */
-    private static int pixel(ImageIcon icon) {
-        return ((BufferedImage) icon.getImage()).getRGB(32, 32);
-    }
-
-    /** Simulates Swing painting with the actual component passed to the image handle. */
-    private static void paint(ImageIcon icon, Component owner) {
-        var graphics = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB).createGraphics();
-        try {
-            icon.paintIcon(owner, graphics, 0, 0);
-        } finally {
-            graphics.dispose();
-        }
-    }
-
-    /** Models native visibility in headless tests and records public repaint requests. */
-    private static final class Owner extends JComponent {
-        boolean showing = true;
-        int repaints;
-        boolean repaintOnEdt;
-
-        @Override
-        public boolean isShowing() {
-            return showing;
-        }
-
-        /** Records the thread on which artwork asks Swing to repaint. */
-        @Override
-        public void repaint() {
-            repaints++;
-            repaintOnEdt = SwingUtilities.isEventDispatchThread();
-        }
+    private static int centerPixel(Image image) {
+        return image.getPixelReader().getArgb(32, 32);
     }
 }

@@ -36,7 +36,7 @@ public final class ShipArtworkTool {
     static final DirectoryProbe DEFAULT_DIRECTORY_PROBE =
             path -> Files.readAttributes(path, BasicFileAttributes.class).isDirectory();
     static final OnlineArtworkOpener DEFAULT_ONLINE_OPENER =
-            (directory, gameData) -> ShipArtwork.open(directory, gameData, List.of());
+            (directory, gameData) -> ShipArtworkCore.open(directory, gameData, List.of());
 
     private ShipArtworkTool() { }
 
@@ -270,23 +270,23 @@ public final class ShipArtworkTool {
             throws GameDataLoadException, IOException {
         if (report.archiveStatus.equals("invalid")) return;
         GameData gameData = GameData.load(directory);
-        ShipArtwork artwork = onlineRefresh ? onlineOpener.open(directory, gameData)
-                : new ShipArtwork(directory, gameData, List.of(),
+        ShipArtworkCore core = onlineRefresh ? onlineOpener.open(directory, gameData)
+                : new ShipArtworkCore(directory, gameData, List.of(),
                         ShipArtworkTool::resource, ShipArtworkTool::refuseAcquisition,
                         Instant::now, fileMover);
-        try (artwork) {
-            report.legacy = artwork.migrationOutcome();
+        try (core) {
+            report.legacy = core.migrationOutcome();
             if (onlineRefresh) {
                 try {
-                    report.onlineRefresh = artwork.refreshOnlineAndAwait(gameData.ships());
+                    report.onlineRefresh = core.refreshOnlineAndAwait(gameData.ships());
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     throw new IOException("Online refresh interrupted", interrupted);
                 }
             }
         }
-        if (artwork.persistenceFailure() != null) {
-            throw new IOException("Cannot install migrated v2 archive", artwork.persistenceFailure());
+        if (core.persistenceFailure() != null) {
+            throw new IOException("Cannot install migrated v2 archive", core.persistenceFailure());
         }
         report.legacyFindings();
         if (report.onlineRefresh != null && report.onlineRefresh.failed() > 0) {
@@ -356,16 +356,16 @@ public final class ShipArtworkTool {
         boolean isDirectory(Path path) throws IOException;
     }
 
-    /** Opens the production artwork lifetime, substitutable with scripted HTTP in tests. */
+    /** Opens the production artwork core, substitutable with scripted HTTP in tests. */
     @FunctionalInterface
     interface OnlineArtworkOpener {
-        /** Returns an artwork lifetime with production source validation and composition. */
-        ShipArtwork open(Path directory, GameData gameData);
+        /** Returns a headless artwork core with production source validation and composition. */
+        ShipArtworkCore open(Path directory, GameData gameData);
     }
 
     private record Finding(String code, String message) { }
 
-    /** Error is intentional: ShipArtwork turns RuntimeException from an adapter into a retry. */
+    /** Error is intentional: ShipArtworkCore turns RuntimeException from an adapter into a retry. */
     private static final class OfflineAcquisitionAttempt extends AssertionError {
         private OfflineAcquisitionAttempt(String name) {
             super("Offline migration attempted network acquisition for " + name);
@@ -382,7 +382,7 @@ public final class ShipArtworkTool {
         private int sources;
         private LegacyArtworkMigration.Outcome legacy;
         private boolean migrationInstalled;
-        private ShipArtwork.RefreshOutcome onlineRefresh;
+        private ShipArtworkCore.RefreshOutcome onlineRefresh;
         private String cleanupStatus;
         private Path cleanupTarget;
         private final List<Finding> findings = new ArrayList<>();

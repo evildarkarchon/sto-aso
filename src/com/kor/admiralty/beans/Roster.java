@@ -166,9 +166,9 @@ final class Roster {
             throw new IllegalArgumentException("A deployment must select at least one Roster card");
         }
         Map<RosterCardId, RosterCard> currentCardsById = currentCardsById();
-        Set<RosterCardId> selectedIds = new LinkedHashSet<RosterCardId>();
-        Map<String, Integer> requestedOneTimeQuantities = new LinkedHashMap<String, Integer>();
-        Map<String, Ship> requestedOneTimeShips = new LinkedHashMap<String, Ship>();
+        Set<RosterCardId> selectedIds = new LinkedHashSet<>();
+        Map<String, Integer> requestedOneTimeQuantities = new LinkedHashMap<>();
+        Map<String, Ship> requestedOneTimeShips = new LinkedHashMap<>();
         for (RosterCard card : cards) {
             if (!selectedIds.add(card.getId())) {
                 return rejectedDeployment(new DeploymentRejection.DuplicateCard(card));
@@ -193,7 +193,7 @@ final class Roster {
             }
         }
 
-        List<RosterCard> selectedCards = new ArrayList<RosterCard>(cards.size());
+        List<RosterCard> selectedCards = new ArrayList<>(cards.size());
         for (RosterCard card : cards) {
             RosterCard currentCard = currentCardsById.get(card.getId());
             if (currentCard == null
@@ -223,11 +223,10 @@ final class Roster {
                 }
             }
         }
-        return new DeploymentPlan(
+        return new DeploymentPlan.Ready(
                 view,
-                Collections.unmodifiableList(selectedCards),
-                updated,
-                null);
+                List.copyOf(selectedCards),
+                updated);
     }
 
     /**
@@ -245,13 +244,16 @@ final class Roster {
      */
     RosterChange commitDeployment(DeploymentPlan deploymentPlan) {
         Objects.requireNonNull(deploymentPlan, "deploymentPlan");
-        if (deploymentPlan.rejection != null) {
-            throw new IllegalArgumentException("A rejected deployment plan cannot be committed");
-        }
-        if (deploymentPlan.sourceView != view) {
-            throw new IllegalStateException("Roster changed after deployment validation");
-        }
-        return commit(deploymentPlan.updatedState);
+        return switch (deploymentPlan) {
+            case DeploymentPlan.Rejected _ ->
+                    throw new IllegalArgumentException("A rejected deployment plan cannot be committed");
+            case DeploymentPlan.Ready(RosterView sourceView, _, WorkingState updatedState) -> {
+                if (sourceView != view) {
+                    throw new IllegalStateException("Roster changed after deployment validation");
+                }
+                yield commit(updatedState);
+            }
+        };
     }
 
     /**
@@ -262,11 +264,7 @@ final class Roster {
      * @throws NullPointerException if {@code rejection} is null
      */
     private DeploymentPlan rejectedDeployment(DeploymentRejection rejection) {
-        return new DeploymentPlan(
-                view,
-                Collections.emptyList(),
-                null,
-                Objects.requireNonNull(rejection, "rejection"));
+        return new DeploymentPlan.Rejected(Objects.requireNonNull(rejection, "rejection"));
     }
 
     /**
@@ -276,7 +274,7 @@ final class Roster {
      * @return current cards keyed by identity
      */
     private Map<RosterCardId, RosterCard> currentCardsById() {
-        Map<RosterCardId, RosterCard> cardsById = new LinkedHashMap<RosterCardId, RosterCard>();
+        Map<RosterCardId, RosterCard> cardsById = new LinkedHashMap<>();
         for (RosterCard card : state.reusableCardsByShipName.values()) {
             cardsById.put(card.getId(), card);
         }
@@ -333,7 +331,7 @@ final class Roster {
             return null;
         }
 
-        Map<String, Integer> updatedQuantities = new LinkedHashMap<String, Integer>();
+        Map<String, Integer> updatedQuantities = new LinkedHashMap<>();
         for (Map.Entry<String, Integer> entry : requested.quantitiesByName.entrySet()) {
             List<RosterCard> currentCards = state.oneTimeCardsByShipName.get(entry.getKey());
             int currentQuantity = currentCards == null ? 0 : currentCards.size();
@@ -371,8 +369,8 @@ final class Roster {
      */
     private CanonicalOneTimeQuantities canonicalOneTimeQuantities(Collection<Ship> ships) {
         Objects.requireNonNull(ships, "ships");
-        Map<String, Ship> canonicalShips = new LinkedHashMap<String, Ship>();
-        Map<String, Integer> quantities = new LinkedHashMap<String, Integer>();
+        Map<String, Ship> canonicalShips = new LinkedHashMap<>();
+        Map<String, Integer> quantities = new LinkedHashMap<>();
         for (Ship ship : ships) {
             Ship canonicalShip = canonicalShip(ship);
             String canonicalName = canonicalShip.getName();
@@ -417,7 +415,7 @@ final class Roster {
             int quantity) {
         List<RosterCard> cards = cardsByShipName.computeIfAbsent(
                 shipName,
-                ignored -> new ArrayList<RosterCard>());
+                ignored -> new ArrayList<>());
         while (cards.size() < quantity) {
             cards.add(new RosterCard(
                     createCardId(),
@@ -582,7 +580,7 @@ final class Roster {
         for (Ship ship : ships) {
             Ship canonicalShip = canonicalShip(ship);
             state.oneTimeCardsByShipName
-                    .computeIfAbsent(canonicalShip.getName(), ignored -> new ArrayList<RosterCard>())
+                    .computeIfAbsent(canonicalShip.getName(), ignored -> new ArrayList<>())
                     .add(new RosterCard(
                             createCardId(),
                             canonicalShip,
@@ -603,7 +601,7 @@ final class Roster {
      */
     private Map<String, Ship> canonicalShips(Collection<Ship> ships) {
         Objects.requireNonNull(ships, "ships");
-        Map<String, Ship> canonicalShips = new LinkedHashMap<String, Ship>();
+        Map<String, Ship> canonicalShips = new LinkedHashMap<>();
         for (Ship ship : ships) {
             Ship canonicalShip = canonicalShip(ship);
             canonicalShips.putIfAbsent(canonicalShip.getName(), canonicalShip);
@@ -624,12 +622,12 @@ final class Roster {
      */
     private Map<RosterCardId, String> currentNamesFor(Collection<RosterCard> cards) {
         Objects.requireNonNull(cards, "cards");
-        Map<RosterCardId, String> currentNames = new LinkedHashMap<RosterCardId, String>();
+        Map<RosterCardId, String> currentNames = new LinkedHashMap<>();
         for (Map.Entry<String, RosterCard> entry : state.reusableCardsByShipName.entrySet()) {
             currentNames.put(entry.getValue().getId(), entry.getKey());
         }
 
-        Map<RosterCardId, String> selectedNames = new LinkedHashMap<RosterCardId, String>();
+        Map<RosterCardId, String> selectedNames = new LinkedHashMap<>();
         for (RosterCard card : cards) {
             Objects.requireNonNull(card, "cards contains null");
             String currentName = currentNames.get(card.getId());
@@ -706,7 +704,7 @@ final class Roster {
     private List<RosterCard> cardsInRosterOrder(
             List<String> names,
             Map<String, RosterCard> snapshotCards) {
-        List<RosterCard> cards = new ArrayList<RosterCard>();
+        List<RosterCard> cards = new ArrayList<>();
         for (String name : names) {
             cards.add(snapshotCards.get(name));
         }
@@ -723,11 +721,11 @@ final class Roster {
     private List<RosterCard> cardsInNaturalOrder(
             List<String> names,
             Map<String, RosterCard> snapshotCards) {
-        List<RosterCard> cards = new ArrayList<RosterCard>();
+        List<RosterCard> cards = new ArrayList<>();
         for (String name : names) {
             cards.add(snapshotCards.get(name));
         }
-        cards.sort((left, right) -> left.getShip().compareTo(right.getShip()));
+        cards.sort(Comparator.comparing(RosterCard::getShip));
         return cards;
     }
 
@@ -741,7 +739,7 @@ final class Roster {
      */
     private List<RosterCard> oneTimeCardsInNaturalOrder(Map<String, List<RosterCard>> cardsByShipName) {
         List<RosterCard> cards = oneTimeCardsInRosterOrder(cardsByShipName);
-        cards.sort((left, right) -> left.getShip().compareTo(right.getShip()));
+        cards.sort(Comparator.comparing(RosterCard::getShip));
         return cards;
     }
 
@@ -753,7 +751,7 @@ final class Roster {
      * @return identity-bearing copies in stable Roster order
      */
     private List<RosterCard> oneTimeCardsInRosterOrder(Map<String, List<RosterCard>> cardsByShipName) {
-        List<RosterCard> cards = new ArrayList<RosterCard>();
+        List<RosterCard> cards = new ArrayList<>();
         for (List<RosterCard> shipCards : cardsByShipName.values()) {
             cards.addAll(shipCards);
         }
@@ -788,10 +786,10 @@ final class Roster {
          * Roster together.
          */
         private WorkingState() {
-            reusableCardsByShipName = new LinkedHashMap<String, RosterCard>();
-            oneTimeCardsByShipName = new LinkedHashMap<String, List<RosterCard>>();
-            activeOrder = new ArrayList<String>();
-            maintenanceOrder = new ArrayList<String>();
+            reusableCardsByShipName = new LinkedHashMap<>();
+            oneTimeCardsByShipName = new LinkedHashMap<>();
+            activeOrder = new ArrayList<>();
+            maintenanceOrder = new ArrayList<>();
         }
 
         /**
@@ -802,80 +800,50 @@ final class Roster {
          * @param source committed state to copy
          */
         private WorkingState(WorkingState source) {
-            reusableCardsByShipName = new LinkedHashMap<String, RosterCard>(source.reusableCardsByShipName);
-            oneTimeCardsByShipName = new LinkedHashMap<String, List<RosterCard>>();
+            reusableCardsByShipName = new LinkedHashMap<>(source.reusableCardsByShipName);
+            oneTimeCardsByShipName = new LinkedHashMap<>();
             for (Map.Entry<String, List<RosterCard>> entry : source.oneTimeCardsByShipName.entrySet()) {
-                oneTimeCardsByShipName.put(entry.getKey(), new ArrayList<RosterCard>(entry.getValue()));
+                oneTimeCardsByShipName.put(entry.getKey(), new ArrayList<>(entry.getValue()));
             }
-            activeOrder = new ArrayList<String>(source.activeOrder);
-            maintenanceOrder = new ArrayList<String>(source.maintenanceOrder);
+            activeOrder = new ArrayList<>(source.activeOrder);
+            maintenanceOrder = new ArrayList<>(source.maintenanceOrder);
         }
     }
 
     /**
      * Holds canonical Ship facts and occurrence counts produced by one complete
-     * input validation pass.
+     * input validation pass, retaining insertion order so historical XML output
+     * remains deterministic after aggregation.
+     *
+     * @param shipsByName      canonical Ship facts keyed by canonical name
+     * @param quantitiesByName requested occurrence counts keyed by the same names
      */
     private record CanonicalOneTimeQuantities(Map<String, Ship> shipsByName, Map<String, Integer> quantitiesByName) {
-
-        /**
-         * Retains insertion order so historical XML output remains deterministic after
-         * aggregation.
-         *
-         * @param shipsByName      canonical Ship facts keyed by canonical name
-         * @param quantitiesByName requested occurrence counts keyed by the same names
-         */
-        private CanonicalOneTimeQuantities {
-        }
     }
 
     /**
      * Holds either one validated mixed-card Roster transaction or its expected
      * rejection.
      */
-    static final class DeploymentPlan {
-
-        private final RosterView sourceView;
-        private final List<RosterCard> cards;
-        private final WorkingState updatedState;
-        private final DeploymentRejection rejection;
+    sealed interface DeploymentPlan permits DeploymentPlan.Ready, DeploymentPlan.Rejected {
 
         /**
-         * Captures the immutable validation result and any working state prepared for
-         * commit.
+         * Validated deployment plan ready to commit against its source Roster view.
          *
          * @param sourceView   Roster view against which validation ran
-         * @param cards        exact current cards selected for a successful plan
-         * @param updatedState complete prepared Roster state for a successful plan
-         * @param rejection    expected conflict for a rejected plan
+         * @param cards        exact current cards selected for this plan
+         * @param updatedState complete prepared Roster state for commit
          */
-        private DeploymentPlan(
-                RosterView sourceView,
-                List<RosterCard> cards,
-                WorkingState updatedState,
-                DeploymentRejection rejection) {
-            this.sourceView = sourceView;
-            this.cards = cards;
-            this.updatedState = updatedState;
-            this.rejection = rejection;
+        record Ready(RosterView sourceView, List<RosterCard> cards, WorkingState updatedState)
+                implements DeploymentPlan {
         }
 
         /**
-         * Returns the expected conflict found during validation.
+         * Expected conflict found during deployment validation.
          *
-         * @return rejection, or {@code null} when this plan is ready to commit
+         * @param rejection structured deployment rejection
          */
-        DeploymentRejection getRejection() {
-            return rejection;
-        }
-
-        /**
-         * Returns the exact current cards selected by a successful plan.
-         *
-         * @return immutable selected-card list, or an empty list for a rejection
-         */
-        List<RosterCard> getCards() {
-            return cards;
+        record Rejected(DeploymentRejection rejection) implements DeploymentPlan {
         }
     }
 }

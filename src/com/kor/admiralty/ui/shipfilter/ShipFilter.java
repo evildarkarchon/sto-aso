@@ -281,8 +281,25 @@ public final class ShipFilter<E, O> {
     }
 
     /**
+     * Returns a derived immutable filter allowing all 21 classified filter values
+     * while preserving this filter's adapter, ordering, and duplicate policy.
+     *
+     * @return all-visible derived Ship Filter
+     */
+    ShipFilter<E, O> allowAllClassified() {
+        return new ShipFilter<>(
+                adapter,
+                order,
+                CLASSIFIED_FACTIONS,
+                CLASSIFIED_ROLES,
+                CLASSIFIED_TIERS,
+                CLASSIFIED_RARITIES,
+                duplicatePolicy);
+    }
+
+    /**
      * Returns the classified factions allowed by this immutable filter for the
-     * module-owned Swing controls.
+     * module-owned filter controls.
      *
      * @return immutable allowed faction values
      */
@@ -292,7 +309,7 @@ public final class ShipFilter<E, O> {
 
     /**
      * Returns the classified roles allowed by this immutable filter for the
-     * module-owned Swing controls.
+     * module-owned filter controls.
      *
      * @return immutable allowed role values
      */
@@ -302,7 +319,7 @@ public final class ShipFilter<E, O> {
 
     /**
      * Returns the classified tiers allowed by this immutable filter for the
-     * module-owned Swing controls.
+     * module-owned filter controls.
      *
      * @return immutable allowed tier values
      */
@@ -312,7 +329,7 @@ public final class ShipFilter<E, O> {
 
     /**
      * Returns the classified rarities allowed by this immutable filter for the
-     * module-owned Swing controls.
+     * module-owned filter controls.
      *
      * @return immutable allowed rarity values
      */
@@ -322,7 +339,7 @@ public final class ShipFilter<E, O> {
 
     /**
      * Resolves one displayed entry to the canonical Ship used by module-owned
-     * Swing details and activation behavior.
+     * details and activation behavior.
      *
      * @param entry displayed entry
      * @return canonical Ship facts for the entry

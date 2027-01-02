@@ -30,7 +30,6 @@ import com.kor.admiralty.ui.artwork.ShipArtwork;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import javax.swing.SwingUtilities;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Modifier;
@@ -467,15 +466,16 @@ class AppSessionTest {
         CountDownLatch blockerStarted = new CountDownLatch(1);
         CountDownLatch blockerInterrupted = new CountDownLatch(1);
         AtomicBoolean workerThreadIsDaemon = new AtomicBoolean(false);
-        AtomicBoolean workerThreadIsEdt = new AtomicBoolean(true);
+        AtomicBoolean workerThreadIsUiThread = new AtomicBoolean(true);
         AtomicReference<String> workerThreadName = new AtomicReference<>();
         AtomicBoolean queuedRefreshInvoked = new AtomicBoolean(false);
         AtomicReference<Runnable> queuedTask = new AtomicReference<>();
+        Thread testThread = Thread.currentThread();
 
         realDaemonExecutor.execute(() -> {
             Thread current = Thread.currentThread();
             workerThreadIsDaemon.set(current.isDaemon());
-            workerThreadIsEdt.set(SwingUtilities.isEventDispatchThread());
+            workerThreadIsUiThread.set(current == testThread || isUiEventThread(current));
             workerThreadName.set(current.getName());
             blockerStarted.countDown();
             try {
@@ -503,7 +503,7 @@ class AppSessionTest {
 
         assertAll(
                 () -> assertTrue(workerThreadIsDaemon.get(), "Refresh executor must use a daemon thread"),
-                () -> assertFalse(workerThreadIsEdt.get(), "Refresh executor must run off the EDT"),
+                () -> assertFalse(workerThreadIsUiThread.get(), "Refresh executor must run off any UI thread"),
                 () -> assertEquals("aso-gamedata-refresh", workerThreadName.get(),
                         "Refresh executor must retain its canonical daemon thread name"),
                 () -> assertTrue(blockerInterrupted.await(5, TimeUnit.SECONDS),
@@ -525,18 +525,20 @@ class AppSessionTest {
     @Test
     void currentOutcomeLogsInfoOffEdtOnRefreshDaemonThread() throws Exception {
         AtomicInteger calls = new AtomicInteger();
-        AtomicBoolean invokedOnEdt = new AtomicBoolean(true);
+        AtomicBoolean invokedOnUiThread = new AtomicBoolean(true);
+        Thread testThread = Thread.currentThread();
 
         RecordingHandler handler = scheduleAndRecord("outcome-current", () -> {
             calls.incrementAndGet();
-            invokedOnEdt.set(SwingUtilities.isEventDispatchThread());
+            Thread current = Thread.currentThread();
+            invokedOnUiThread.set(current == testThread || isUiEventThread(current));
             return current();
         }, 1);
 
         LogRecord record = handler.records().getFirst();
         assertAll(
                 () -> assertEquals(1, calls.get()),
-                () -> assertFalse(invokedOnEdt.get(), "Refresh must run off the EDT"),
+                () -> assertFalse(invokedOnUiThread.get(), "Refresh must run off any UI thread"),
                 () -> assertEquals(Level.INFO, record.getLevel()),
                 () -> assertEquals("GameData Refresh found the installed GameData current.", record.getMessage()),
                 () -> assertNull(record.getThrown()),
@@ -633,9 +635,9 @@ class AppSessionTest {
 
         List<LogRecord> records = handler.records();
         assertAll(
-                () -> assertEquals(Level.INFO, records.get(0).getLevel()),
-                () -> assertTrue(records.get(0).getMessage().contains("current")),
-                () -> assertFalse(records.get(0).getMessage().contains("failed")),
+                () -> assertEquals(Level.INFO, records.getFirst().getLevel()),
+                () -> assertTrue(records.getFirst().getMessage().contains("current")),
+                () -> assertFalse(records.getFirst().getMessage().contains("failed")),
                 () -> assertCleanupWarning(records.get(1), GameDataRefreshOutcome.Status.CURRENT, firstCleanup),
                 () -> assertCleanupWarning(records.get(2), GameDataRefreshOutcome.Status.CURRENT, secondCleanup),
                 () -> assertTrue(handler.allPublishedOffEventDispatchThread()),
@@ -659,10 +661,10 @@ class AppSessionTest {
 
         List<LogRecord> records = handler.records();
         assertAll(
-                () -> assertEquals(Level.INFO, records.get(0).getLevel()),
-                () -> assertTrue(records.get(0).getMessage().contains("ships.csv")),
-                () -> assertTrue(records.get(0).getMessage().contains("restart ASO")),
-                () -> assertFalse(records.get(0).getMessage().contains("failed")),
+                () -> assertEquals(Level.INFO, records.getFirst().getLevel()),
+                () -> assertTrue(records.getFirst().getMessage().contains("ships.csv")),
+                () -> assertTrue(records.getFirst().getMessage().contains("restart ASO")),
+                () -> assertFalse(records.getFirst().getMessage().contains("failed")),
                 () -> assertCleanupWarning(records.get(1), GameDataRefreshOutcome.Status.REFRESHED, cleanupDiagnostic),
                 () -> assertTrue(handler.allPublishedOffEventDispatchThread()),
                 () -> assertTrue(handler.allPublishedOnRefreshDaemonThread()));
@@ -764,7 +766,7 @@ class AppSessionTest {
         AppSession session = openSession(dataDirectory, () -> interruptingDelegate);
         RecordingHandler handler = new RecordingHandler(1);
         SESSION_LOGGER.addHandler(handler);
-        try {
+        try (session) {
             session.scheduleGameDataRefresh(new GameDataRefresh(dataDirectory));
             assertTrue(taskInFlight.await(5, TimeUnit.SECONDS), "Refresh task must enter daemon thread");
 
@@ -774,7 +776,6 @@ class AppSessionTest {
             assertTrue(realDaemonExecutor.awaitTermination(5, TimeUnit.SECONDS),
                     "Daemon refresh executor must terminate promptly");
         } finally {
-            session.close();
             realDaemonExecutor.shutdownNow();
             SESSION_LOGGER.removeHandler(handler);
         }
@@ -788,6 +789,69 @@ class AppSessionTest {
                 () -> assertInstanceOf(InterruptedException.class, record.getThrown()),
                 () -> assertTrue(handler.allPublishedOffEventDispatchThread()),
                 () -> assertTrue(handler.allPublishedOnRefreshDaemonThread()));
+    }
+
+    /**
+     * Verifies a session's post-refresh outcome listener receives each completed
+     * outcome and a RuntimeException thrown by the listener is logged as a
+     * WARNING without obscuring the primary outcome log.
+     *
+     * @throws Exception if fixture setup or background execution fails
+     */
+    @Test
+    void refreshOutcomeListenerReceivesOutcomeAndRuntimeFailureRemainsNonfatal() throws Exception {
+        Path dataDirectory = prepareGameDataDirectory("outcome-listener");
+        GameData gameData = GameData.load(dataDirectory);
+        AdmiralsStore store = new AdmiralsStore();
+        Admirals admirals = new Admirals(gameData);
+        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
+        AtomicReference<GameDataRefreshOutcome> observed = new AtomicReference<>();
+        IllegalStateException listenerFailure = new IllegalStateException("post-refresh hook failure");
+        GameDataRefreshOutcome outcome = refreshed(Set.of("ships.csv"));
+        RecordingExecutorService executor = new RecordingExecutorService(null);
+
+        AppSession session = new AppSession(
+                dataDirectory,
+                gameData,
+                admirals,
+                store::save,
+                artwork,
+                () -> executor,
+                received -> {
+                    observed.set(received);
+                    throw listenerFailure;
+                });
+
+        List<LogRecord> records = new ArrayList<>();
+        Handler capture = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                records.add(record);
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        SESSION_LOGGER.addHandler(capture);
+        try (session) {
+            session.scheduleGameDataRefresh(() -> outcome);
+            assertDoesNotThrow(() -> executor.executedTasks.getFirst().run());
+        } finally {
+            SESSION_LOGGER.removeHandler(capture);
+        }
+
+        assertAll(
+                () -> assertSame(outcome, observed.get()),
+                () -> assertEquals(2, records.size()),
+                () -> assertEquals(Level.WARNING, records.getFirst().getLevel()),
+                () -> assertSame(listenerFailure, records.getFirst().getThrown()),
+                () -> assertEquals(Level.INFO, records.get(1).getLevel()),
+                () -> assertTrue(records.get(1).getMessage().contains("ships.csv")));
     }
 
     /**
@@ -811,7 +875,7 @@ class AppSessionTest {
 
         RecordingHandler handler = new RecordingHandler(2);
         SESSION_LOGGER.addHandler(handler);
-        try {
+        try (session) {
             session.scheduleGameDataRefresh(() -> {
                 refreshInFlight.countDown();
                 // Simulate an uninterruptible post-interrupt commit phase during shutdownNow()
@@ -847,16 +911,15 @@ class AppSessionTest {
 
             assertTrue(handler.await(), "Post-close completed refresh must still emit its outcome logs");
         } finally {
-            session.close();
             SESSION_LOGGER.removeHandler(handler);
         }
 
         List<LogRecord> records = handler.records();
         assertAll(
                 () -> assertThrows(IllegalStateException.class, session::gameData),
-                () -> assertEquals(Level.INFO, records.get(0).getLevel()),
-                () -> assertTrue(records.get(0).getMessage().contains("ships.csv")),
-                () -> assertTrue(records.get(0).getMessage().contains("restart ASO")),
+                () -> assertEquals(Level.INFO, records.getFirst().getLevel()),
+                () -> assertTrue(records.getFirst().getMessage().contains("ships.csv")),
+                () -> assertTrue(records.getFirst().getMessage().contains("restart ASO")),
                 () -> assertCleanupWarning(records.get(1), GameDataRefreshOutcome.Status.REFRESHED, cleanupDiagnostic),
                 () -> assertTrue(handler.allPublishedOffEventDispatchThread()),
                 () -> assertTrue(handler.allPublishedOnRefreshDaemonThread()));
@@ -902,13 +965,12 @@ class AppSessionTest {
 
         RecordingHandler handler = new RecordingHandler(1);
         SESSION_LOGGER.addHandler(handler);
-        try {
+        try (session) {
             session.scheduleGameDataRefresh(refreshOperation);
             Runnable dispatched = executor.executedTasks.getFirst();
             dispatchAssertion.accept(dispatched);
             assertTrue(handler.await());
         } finally {
-            session.close();
             SESSION_LOGGER.removeHandler(handler);
         }
 
@@ -938,12 +1000,11 @@ class AppSessionTest {
 
         RecordingHandler handler = new RecordingHandler(expectedRecords);
         SESSION_LOGGER.addHandler(handler);
-        try {
+        try (session) {
             session.scheduleGameDataRefresh(refreshOperation);
             assertTrue(handler.await(), "Expected " + expectedRecords + " GameData Refresh log record(s)");
             return handler;
         } finally {
-            session.close();
             SESSION_LOGGER.removeHandler(handler);
         }
     }
@@ -1148,7 +1209,7 @@ class AppSessionTest {
         public synchronized void publish(LogRecord record) {
             Thread publisher = Thread.currentThread();
             records.add(record);
-            allPublishedOffEventDispatchThread &= !SwingUtilities.isEventDispatchThread();
+            allPublishedOffEventDispatchThread &= !isUiEventThread(publisher);
             allPublishedOnRefreshDaemonThread &= publisher.isDaemon()
                     && "aso-gamedata-refresh".equals(publisher.getName());
             expectedRecords.countDown();
@@ -1179,5 +1240,10 @@ class AppSessionTest {
         private synchronized boolean allPublishedOnRefreshDaemonThread() {
             return allPublishedOnRefreshDaemonThread;
         }
+    }
+
+    private static boolean isUiEventThread(Thread thread) {
+        String name = thread.getName();
+        return name != null && (name.startsWith("JavaFX Application Thread") || name.startsWith("AWT-EventQueue"));
     }
 }

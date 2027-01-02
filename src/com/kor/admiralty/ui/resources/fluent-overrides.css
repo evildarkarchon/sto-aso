@@ -1,0 +1,701 @@
+/*
+ * Copyright (C) 2026 Dave Kor
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ *
+ * Windows 11 Fluent surface hierarchy, corner radii, hairline strokes,
+ * Always-Dark STO Ship Card polarity, and semantic ASO tokens layered over
+ * AtlantaFX 3.0.0 (ADR-0004).
+ */
+
+/* ==========================================================================
+   1. Base Fluent Surface Tokens (Light Default + Dark Override)
+   ========================================================================== */
+
+.root {
+    -fx-font-family: "Segoe UI Variable Text", "Segoe UI", "SF Pro Text", system-ui, sans-serif;
+    -fx-font-size: 13px;
+
+    -aso-canvas-bg: #F3F3F3;
+    -aso-layer-bg: #FBFBFB;
+    -aso-surface-bg: #FFFFFF;
+    -aso-surface-subtle: #F6F6F6;
+    -aso-surface-hover: rgba(0, 0, 0, 0.037);
+    -aso-header-bg: #F3F3F3;
+    -aso-border-subtle: rgba(0, 0, 0, 0.075);
+    -aso-border-strong: rgba(0, 0, 0, 0.14);
+    -aso-fg-primary: #1A1A1A;
+    -aso-fg-secondary: #5C5C5C;
+    -aso-fg-tertiary: #757575;
+
+    /* Default accent fallback (overridden dynamically by FluentThemeController) */
+    -aso-accent: #0067C0;
+    -aso-accent-text: #0067C0;
+    -aso-accent-hover: #005A9E;
+    -aso-accent-on: #FFFFFF;
+    -aso-accent-subtle: rgba(0, 103, 192, 0.12);
+    -aso-accent-border: rgba(0, 103, 192, 0.35);
+
+    /* Semantic Danger & Stale-Solution Tokens (Light) */
+    -aso-danger: #C42B1C;
+    -aso-danger-hover: #A52215;
+    -aso-danger-on: #FFFFFF;
+    -aso-stale-fg: #9D5D00;
+    -aso-stale-bg: rgba(193, 117, 0, 0.14);
+    -aso-stale-border: rgba(193, 117, 0, 0.36);
+
+    /* Semantic Assignment Stat Status Tokens (Light) */
+    -aso-stat-met: #0F7B0F;
+    -aso-stat-met-bg: rgba(15, 123, 15, 0.11);
+    -aso-stat-met-border: rgba(15, 123, 15, 0.28);
+    -aso-stat-unmet: #C42B1C;
+    -aso-stat-unmet-bg: rgba(196, 43, 28, 0.09);
+    -aso-stat-unmet-border: rgba(196, 43, 28, 0.24);
+
+    /* Always-Dark STO Ship Card Polarity (locked unconditionally in Light & Dark) */
+    -aso-card-bg: #0E1422;
+    -aso-card-bg-hover: #162036;
+    -aso-card-bg-selected: #1D2D4C;
+    -aso-card-border: rgba(148, 163, 184, 0.28);
+    -aso-card-border-selected: -aso-accent;
+    -aso-card-fg: #F1F5F9;
+    -aso-card-fg-muted: #CBD5E1;
+    -aso-card-stat-pill-bg: rgba(255, 255, 255, 0.10);
+    -aso-card-artwork-well: #080B14;
+
+    /* Bright STO Rarity Tokens on Always-Dark Ship Cards */
+    -aso-rarity-common: #F8FAFC;
+    -aso-rarity-uncommon: #4ADE80;
+    -aso-rarity-rare: #38BDF8;
+    -aso-rarity-veryrare: #C084FC;
+    -aso-rarity-ultrarare: #A5B4FC;
+    -aso-rarity-epic: #FBBF24;
+
+    -color-bg-default: -aso-surface-bg;
+    -color-bg-subtle: -aso-canvas-bg;
+    -color-border-default: -aso-border-strong;
+    -color-border-subtle: -aso-border-subtle;
+}
+
+.root.theme-dark {
+    -aso-canvas-bg: #202020;
+    -aso-layer-bg: #272727;
+    -aso-surface-bg: #2C2C2C;
+    -aso-surface-subtle: #252525;
+    -aso-surface-hover: rgba(255, 255, 255, 0.06);
+    -aso-header-bg: #202020;
+    -aso-border-subtle: rgba(255, 255, 255, 0.08);
+    -aso-border-strong: rgba(255, 255, 255, 0.15);
+    -aso-fg-primary: #F5F5F5;
+    -aso-fg-secondary: #B8B8B8;
+    -aso-fg-tertiary: #8E8E8E;
+
+    /* Semantic Danger & Stale-Solution Tokens (Dark) */
+    -aso-danger: #E85D66;
+    -aso-danger-hover: #F2747C;
+    -aso-danger-on: #1A090A;
+    -aso-stale-fg: #FCE100;
+    -aso-stale-bg: rgba(252, 225, 0, 0.16);
+    -aso-stale-border: rgba(252, 225, 0, 0.36);
+
+    /* Semantic Assignment Stat Status Tokens (Dark) */
+    -aso-stat-met: #6CCB5F;
+    -aso-stat-met-bg: rgba(108, 203, 95, 0.16);
+    -aso-stat-met-border: rgba(108, 203, 95, 0.34);
+    -aso-stat-unmet: #FF99A4;
+    -aso-stat-unmet-bg: rgba(255, 153, 164, 0.14);
+    -aso-stat-unmet-border: rgba(255, 153, 164, 0.30);
+}
+
+@media (prefers-color-scheme: dark) {
+    .root {
+        -aso-canvas-bg: #202020;
+        -aso-layer-bg: #272727;
+        -aso-surface-bg: #2C2C2C;
+        -aso-surface-subtle: #252525;
+        -aso-surface-hover: rgba(255, 255, 255, 0.06);
+        -aso-header-bg: #202020;
+        -aso-border-subtle: rgba(255, 255, 255, 0.08);
+        -aso-border-strong: rgba(255, 255, 255, 0.15);
+        -aso-fg-primary: #F5F5F5;
+        -aso-fg-secondary: #B8B8B8;
+        -aso-fg-tertiary: #8E8E8E;
+
+        -aso-danger: #E85D66;
+        -aso-danger-hover: #F2747C;
+        -aso-danger-on: #1A090A;
+        -aso-stale-fg: #FCE100;
+        -aso-stale-bg: rgba(252, 225, 0, 0.16);
+        -aso-stale-border: rgba(252, 225, 0, 0.36);
+
+        -aso-stat-met: #6CCB5F;
+        -aso-stat-met-bg: rgba(108, 203, 95, 0.16);
+        -aso-stat-met-border: rgba(108, 203, 95, 0.34);
+        -aso-stat-unmet: #FF99A4;
+        -aso-stat-unmet-bg: rgba(255, 153, 164, 0.14);
+        -aso-stat-unmet-border: rgba(255, 153, 164, 0.30);
+    }
+}
+
+/* ==========================================================================
+   2. Application Shell, HeaderBar, & Fluent Surfaces
+   ========================================================================== */
+
+.aso-shell-root {
+    -fx-background-color: -aso-canvas-bg;
+}
+
+.aso-header-bar {
+    -fx-background-color: -aso-header-bg;
+    -fx-border-color: transparent transparent -aso-border-subtle transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-min-height: 44px;
+    -fx-pref-height: 44px;
+    -fx-padding: 0 6 0 10;
+}
+
+.aso-app-title {
+    -fx-font-size: 13px;
+    -fx-font-weight: 600;
+    -fx-text-fill: -aso-fg-primary;
+}
+
+.aso-header-chip {
+    -fx-background-color: transparent;
+    -fx-background-radius: 5px;
+    -fx-border-color: transparent;
+    -fx-border-radius: 5px;
+    -fx-padding: 5 9 5 9;
+    -fx-text-fill: -aso-fg-primary;
+    -fx-font-size: 12px;
+    -fx-cursor: hand;
+}
+
+.aso-header-chip:hover {
+    -fx-background-color: -aso-surface-hover;
+}
+
+.aso-header-chip:selected,
+.aso-header-chip.active {
+    -fx-background-color: -aso-accent-subtle;
+    -fx-border-color: -aso-accent-border;
+    -fx-text-fill: -aso-accent-text;
+}
+
+.aso-header-chip:selected .fluent-icon-path,
+.aso-header-chip.active .fluent-icon-path {
+    -fx-fill: -aso-accent-text;
+}
+
+.fluent-icon-path {
+    -fx-fill: -aso-fg-primary;
+}
+
+.aso-accent-button {
+    -fx-background-color: -aso-accent;
+    -fx-text-fill: -aso-accent-on;
+    -fx-background-radius: 5px;
+    -fx-border-color: transparent;
+    -fx-border-radius: 5px;
+    -fx-font-weight: 600;
+    -fx-padding: 6 14 6 14;
+    -fx-cursor: hand;
+}
+
+.aso-accent-button:hover {
+    -fx-background-color: -aso-accent-hover;
+}
+
+.aso-accent-button .fluent-icon-path {
+    -fx-fill: -aso-accent-on;
+}
+
+.aso-danger-button {
+    -fx-background-color: -aso-danger;
+    -fx-text-fill: -aso-danger-on;
+    -fx-background-radius: 5px;
+    -fx-border-color: transparent;
+    -fx-border-radius: 5px;
+    -fx-font-weight: 600;
+    -fx-padding: 6 14 6 14;
+    -fx-cursor: hand;
+}
+
+.aso-danger-button:hover {
+    -fx-background-color: -aso-danger-hover;
+}
+
+.aso-danger-button .fluent-icon-path {
+    -fx-fill: -aso-danger-on;
+}
+
+.aso-subtle-button {
+    -fx-background-color: -aso-surface-bg;
+    -fx-text-fill: -aso-fg-primary;
+    -fx-background-radius: 5px;
+    -fx-border-color: -aso-border-strong;
+    -fx-border-radius: 5px;
+    -fx-border-width: 1px;
+    -fx-padding: 5 11 5 11;
+    -fx-cursor: hand;
+}
+
+.aso-subtle-button:hover {
+    -fx-background-color: -aso-surface-hover;
+}
+
+.aso-icon-button {
+    -fx-background-color: -aso-surface-bg;
+    -fx-background-radius: 5px;
+    -fx-border-color: -aso-border-strong;
+    -fx-border-radius: 5px;
+    -fx-border-width: 1px;
+    -fx-padding: 6;
+    -fx-cursor: hand;
+}
+
+.aso-icon-button:hover {
+    -fx-background-color: -aso-surface-hover;
+}
+
+/* Keyboard-only Fluent Focus Ring */
+.button:focus-visible,
+.toggle-button:focus-visible,
+.hyperlink:focus-visible,
+.check-box:focus-visible > .box,
+.combo-box:focus-visible,
+.text-field:focus-visible,
+.text-area:focus-visible,
+.slider:focus-visible > .thumb,
+.list-view:focus-visible,
+.titled-pane:focus-visible > .title {
+    -fx-border-color: -aso-accent;
+    -fx-effect: dropshadow(gaussian, -aso-accent-border, 4, 0.35, 0, 0);
+}
+
+.aso-content-surface {
+    -fx-background-color: -aso-layer-bg;
+    -fx-background-radius: 8px 0 0 0;
+    -fx-border-color: -aso-border-subtle transparent transparent -aso-border-subtle;
+    -fx-border-width: 1 0 0 1;
+    -fx-border-radius: 8px 0 0 0;
+}
+
+.aso-card-panel {
+    -fx-background-color: -aso-surface-bg;
+    -fx-background-radius: 8px;
+    -fx-border-color: -aso-border-subtle;
+    -fx-border-width: 1px;
+    -fx-border-radius: 8px;
+    -fx-padding: 12;
+}
+
+.aso-section-title {
+    -fx-font-size: 16px;
+    -fx-font-weight: 600;
+    -fx-text-fill: -aso-fg-primary;
+}
+
+.aso-pane-title {
+    -fx-font-size: 13px;
+    -fx-font-weight: 600;
+    -fx-text-fill: -aso-fg-primary;
+}
+
+.aso-muted-label {
+    -fx-font-size: 12px;
+    -fx-text-fill: -aso-fg-secondary;
+}
+
+.aso-count-badge {
+    -fx-background-color: -aso-accent-subtle;
+    -fx-text-fill: -aso-accent-text;
+    -fx-font-size: 11px;
+    -fx-font-weight: 600;
+    -fx-background-radius: 10px;
+    -fx-padding: 2 8 2 8;
+}
+
+.aso-stale-badge {
+    -fx-background-color: -aso-stale-bg;
+    -fx-text-fill: -aso-stale-fg;
+    -fx-border-color: -aso-stale-border;
+    -fx-border-width: 1px;
+    -fx-border-radius: 10px;
+    -fx-background-radius: 10px;
+    -fx-font-size: 11px;
+    -fx-font-weight: 600;
+    -fx-padding: 2 9 2 9;
+}
+
+.aso-segmented {
+    -fx-background-color: -aso-surface-subtle;
+    -fx-background-radius: 6px;
+    -fx-border-color: -aso-border-strong;
+    -fx-border-radius: 6px;
+    -fx-border-width: 1px;
+    -fx-padding: 2;
+}
+
+.aso-segmented-btn {
+    -fx-background-color: transparent;
+    -fx-text-fill: -aso-fg-secondary;
+    -fx-background-radius: 4px;
+    -fx-border-color: transparent;
+    -fx-border-radius: 4px;
+    -fx-padding: 4 11 4 11;
+    -fx-font-size: 12px;
+    -fx-font-weight: 500;
+    -fx-cursor: hand;
+}
+
+.aso-segmented-btn:hover {
+    -fx-background-color: -aso-surface-hover;
+    -fx-text-fill: -aso-fg-primary;
+}
+
+.aso-segmented-btn:selected {
+    -fx-background-color: -aso-surface-bg;
+    -fx-text-fill: -aso-fg-primary;
+    -fx-font-weight: 600;
+    -fx-border-color: -aso-border-subtle;
+    -fx-effect: dropshadow(gaussian, rgba(0, 0, 0, 0.08), 3, 0, 0, 1);
+}
+
+.aso-pivot-bar {
+    -fx-border-color: transparent transparent -aso-border-subtle transparent;
+    -fx-border-width: 0 0 1 0;
+    -fx-padding: 0 4 0 4;
+}
+
+.aso-pivot-tab {
+    -fx-background-color: transparent;
+    -fx-text-fill: -aso-fg-secondary;
+    -fx-border-color: transparent transparent transparent transparent;
+    -fx-border-width: 0 0 2.5 0;
+    -fx-padding: 7 14 7 14;
+    -fx-font-size: 13px;
+    -fx-font-weight: 500;
+    -fx-background-radius: 5 5 0 0;
+    -fx-cursor: hand;
+}
+
+.aso-pivot-tab:hover {
+    -fx-background-color: -aso-surface-hover;
+    -fx-text-fill: -aso-fg-primary;
+}
+
+.aso-pivot-tab:selected {
+    -fx-text-fill: -aso-fg-primary;
+    -fx-font-weight: 600;
+    -fx-border-color: transparent transparent -aso-accent transparent;
+}
+
+.aso-neutral-badge {
+    -fx-background-color: -aso-surface-hover;
+    -fx-text-fill: -aso-fg-secondary;
+    -fx-font-size: 11px;
+    -fx-font-weight: 600;
+    -fx-background-radius: 10px;
+    -fx-padding: 1 7 1 7;
+}
+
+/* ==========================================================================
+   3. Fluent Sidebar Navigation
+   ========================================================================== */
+
+.aso-sidebar {
+    -fx-background-color: -aso-canvas-bg;
+    -fx-padding: 6 6 8 6;
+}
+
+.aso-sidebar .sidebar-cell {
+    -fx-background-radius: 5px;
+}
+
+/* ==========================================================================
+   4. Always-Dark STO Ship Cards, Rarity Colors & Starship Trait Rich Text
+   ========================================================================== */
+
+.aso-ship-list {
+    -fx-background-color: transparent;
+    -fx-padding: 2;
+}
+
+.aso-ship-list .list-cell {
+    -fx-background-color: transparent;
+    -fx-padding: 3 4 3 4;
+}
+
+.aso-ship-list .list-cell:filled:selected,
+.aso-ship-list .list-cell:filled:selected:focused {
+    -fx-background-color: transparent;
+}
+
+.aso-ship-card {
+    -fx-background-color: -aso-card-bg;
+    -fx-background-radius: 7px;
+    -fx-border-color: -aso-card-border;
+    -fx-border-width: 1px;
+    -fx-border-radius: 7px;
+    -fx-padding: 7 10 7 7;
+}
+
+.aso-ship-card:hover {
+    -fx-background-color: -aso-card-bg-hover;
+}
+
+.aso-ship-card.selected {
+    -fx-background-color: -aso-card-bg-selected;
+    -fx-border-color: -aso-card-border-selected;
+    -fx-border-width: 1.5px;
+}
+
+.aso-ship-card.empty-slot {
+    -fx-border-style: dashed;
+    -fx-opacity: 0.72;
+}
+
+.aso-artwork-frame {
+    -fx-background-color: -aso-card-artwork-well;
+    -fx-background-radius: 5px;
+    -fx-border-color: rgba(255, 255, 255, 0.14);
+    -fx-border-width: 1px;
+    -fx-border-radius: 5px;
+    -fx-padding: 2;
+}
+
+.aso-ship-name {
+    -fx-font-size: 13px;
+    -fx-font-weight: 700;
+    -fx-text-fill: -aso-rarity-common;
+}
+
+.aso-ship-name.rarity-common { -fx-text-fill: -aso-rarity-common; }
+.aso-ship-name.rarity-uncommon { -fx-text-fill: -aso-rarity-uncommon; }
+.aso-ship-name.rarity-rare { -fx-text-fill: -aso-rarity-rare; }
+.aso-ship-name.rarity-veryrare { -fx-text-fill: -aso-rarity-veryrare; }
+.aso-ship-name.rarity-ultrarare { -fx-text-fill: -aso-rarity-ultrarare; }
+.aso-ship-name.rarity-epic { -fx-text-fill: -aso-rarity-epic; }
+
+.aso-ship-stat-pill {
+    -fx-background-color: rgba(255, 255, 255, 0.10);
+    -fx-background-radius: 4px;
+    -fx-padding: 2 7 2 5;
+}
+
+.aso-ship-stat-value {
+    -fx-font-size: 12px;
+    -fx-font-weight: 600;
+    -fx-text-fill: -aso-card-fg;
+}
+
+.aso-ship-ability {
+    -fx-font-size: 11.5px;
+    -fx-text-fill: -aso-card-fg-muted;
+}
+
+.aso-ship-meta-tag {
+    -fx-font-size: 10.5px;
+    -fx-text-fill: -aso-card-fg-muted;
+    -fx-background-color: rgba(255, 255, 255, 0.10);
+    -fx-background-radius: 4px;
+    -fx-padding: 1 6 1 6;
+}
+
+.aso-usage-count {
+    -fx-font-size: 17px;
+    -fx-font-weight: 700;
+    -fx-text-fill: -aso-card-fg;
+}
+
+.aso-usage-caption {
+    -fx-font-size: 10px;
+    -fx-text-fill: -aso-card-fg-muted;
+}
+
+/* Starship Trait CommonMark -> TextFlow */
+.trait-title {
+    -fx-fill: -aso-card-fg;
+    -fx-font-size: 12.5px;
+    -fx-font-weight: 700;
+    -fx-font-style: italic;
+}
+
+.trait-attr {
+    -fx-fill: -aso-card-fg-muted;
+    -fx-font-size: 11.5px;
+}
+
+.trait-heading {
+    -fx-fill: -aso-card-fg;
+    -fx-font-size: 12px;
+    -fx-font-weight: 700;
+}
+
+.trait-body {
+    -fx-fill: -aso-card-fg-muted;
+    -fx-font-size: 11.5px;
+}
+
+.trait-bold {
+    -fx-font-weight: 700;
+}
+
+.trait-italic {
+    -fx-font-style: italic;
+}
+
+.trait-code {
+    -fx-font-family: "Cascadia Mono", "Consolas", "SF Mono", monospace;
+    -fx-font-size: 11px;
+    -fx-fill: -aso-card-fg;
+}
+
+.trait-bullet-dot {
+    -fx-text-fill: -aso-accent-text;
+    -fx-font-weight: 700;
+}
+
+/* ==========================================================================
+   5. Assignment Stat Requirement Badges & Collapsible Ship Filter
+   ========================================================================== */
+
+.aso-stat-caption {
+    -fx-font-size: 11px;
+    -fx-font-weight: 500;
+    -fx-text-fill: -aso-fg-secondary;
+}
+
+.aso-stat-badge {
+    -fx-background-radius: 6px;
+    -fx-border-radius: 6px;
+    -fx-border-width: 1px;
+    -fx-padding: 4 8 4 8;
+}
+
+.aso-stat-badge.stat-met {
+    -fx-background-color: -aso-stat-met-bg;
+    -fx-border-color: -aso-stat-met-border;
+}
+
+.aso-stat-badge.stat-unmet {
+    -fx-background-color: -aso-stat-unmet-bg;
+    -fx-border-color: -aso-stat-unmet-border;
+}
+
+.aso-stat-badge-label {
+    -fx-font-size: 10.5px;
+    -fx-font-weight: 700;
+    -fx-text-fill: -aso-fg-secondary;
+}
+
+.aso-stat-badge-value-met {
+    -fx-font-size: 12.5px;
+    -fx-font-weight: 700;
+    -fx-text-fill: -aso-stat-met;
+}
+
+.aso-stat-badge-value-unmet {
+    -fx-font-size: 12.5px;
+    -fx-font-weight: 700;
+    -fx-text-fill: -aso-stat-unmet;
+}
+
+.aso-stat-badge-req {
+    -fx-font-size: 12px;
+    -fx-font-weight: 600;
+    -fx-text-fill: -aso-fg-primary;
+}
+
+.aso-filter-pane > .title {
+    -fx-background-color: -aso-surface-bg;
+    -fx-background-radius: 6px;
+    -fx-border-color: -aso-border-subtle;
+    -fx-border-radius: 6px;
+    -fx-padding: 6 10 6 10;
+}
+
+.aso-filter-pane > .content {
+    -fx-background-color: -aso-surface-bg;
+    -fx-border-color: -aso-border-subtle;
+    -fx-border-width: 0 1 1 1;
+    -fx-border-radius: 0 0 6px 6px;
+    -fx-padding: 10;
+}
+
+.aso-numbers-pane > .title {
+    -fx-padding: 4 10 4 10;
+}
+
+.aso-numbers-pane > .content {
+    -fx-padding: 6 8 8 8;
+}
+
+.aso-numeric-field {
+    -fx-font-size: 12px;
+    -fx-padding: 3 6 3 6;
+}
+
+.aso-filter-link {
+    -fx-text-fill: -aso-accent-text;
+    -fx-font-size: 11px;
+    -fx-padding: 0 2 0 2;
+    -fx-border-color: transparent;
+    -fx-underline: false;
+}
+
+.aso-filter-link:hover {
+    -fx-underline: true;
+}
+
+.aso-details-heading {
+    -fx-font-size: 11px;
+    -fx-font-weight: 600;
+    -fx-text-fill: -aso-fg-secondary;
+}
+
+.aso-details-value {
+    -fx-font-size: 12.5px;
+    -fx-text-fill: -aso-fg-primary;
+}
+
+.aso-empty-placeholder {
+    -fx-padding: 24;
+    -fx-alignment: center;
+}
+
+.aso-dialog-footer {
+    -fx-background-color: -aso-surface-subtle;
+    -fx-border-color: -aso-border-subtle transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+    -fx-padding: 12 16 12 16;
+}
+
+.aso-warning-label {
+    -fx-font-size: 12px;
+    -fx-text-fill: -aso-stale-fg;
+    -fx-background-color: -aso-stale-bg;
+    -fx-border-color: -aso-stale-border;
+    -fx-border-width: 1px;
+    -fx-border-radius: 5px;
+    -fx-background-radius: 5px;
+    -fx-padding: 6 10 6 10;
+}
+
+.aso-error-badge {
+    -fx-background-color: -aso-danger;
+    -fx-background-radius: 18px;
+    -fx-min-width: 34px;
+    -fx-min-height: 34px;
+    -fx-max-width: 34px;
+    -fx-max-height: 34px;
+}
+
+.aso-error-badge .fluent-icon-path {
+    -fx-fill: -aso-danger-on;
+}
+
+.aso-stack-trace {
+    -fx-font-family: "Cascadia Mono", "Consolas", "SF Mono", monospace;
+    -fx-font-size: 11.5px;
+}

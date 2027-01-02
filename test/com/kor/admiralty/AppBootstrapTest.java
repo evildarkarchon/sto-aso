@@ -22,6 +22,8 @@ import com.kor.admiralty.io.AdmiralsStoreException;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.io.GameDataLoadException;
 import com.kor.admiralty.io.GameDataRefresh;
+import com.kor.admiralty.io.GameDataRefreshOutcome;
+import com.kor.admiralty.io.GameDataRefreshOutcome.FailureCategory;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -30,15 +32,20 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Modifier;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.FileTime;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.logging.Handler;
@@ -47,6 +54,9 @@ import java.util.logging.LogRecord;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
 
+import static com.kor.admiralty.io.GameDataRefreshOutcomeTestFixture.current;
+import static com.kor.admiralty.io.GameDataRefreshOutcomeTestFixture.failed;
+import static com.kor.admiralty.io.GameDataRefreshOutcomeTestFixture.refreshed;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
@@ -502,7 +512,7 @@ class AppBootstrapTest {
         assertAll(
                 () -> assertTrue(scheduler.scheduledRefreshes.isEmpty()),
                 () -> assertEquals(2, warnings.size(), "Both IOException and SecurityException must log WARNING"),
-                () -> assertInstanceOf(IOException.class, warnings.get(0).getThrown()),
+                () -> assertInstanceOf(IOException.class, warnings.getFirst().getThrown()),
                 () -> assertInstanceOf(SecurityException.class, warnings.get(1).getThrown()));
     }
 
@@ -677,6 +687,899 @@ class AppBootstrapTest {
     }
 
     /**
+     * Verifies Tier 1 explicit overrides take precedence over every launch mode:
+     * {@code -Daso.data.dir} beats {@code ASO_DATA_DIR}, non-blank
+     * {@code ASO_DATA_DIR} beats jpackage and ADR-0001 directories, and blank
+     * override values fall through cleanly.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
+    @Test
+    void explicitOverrideSystemPropertyBeatsEnvironmentVariableAndAllOtherTiers() throws Exception {
+        Path executableDirectory = Files.createDirectory(tempDir.resolve("executable"));
+        Path workingDirectory = Files.createDirectory(tempDir.resolve("working"));
+        Path propertyOverride = tempDir.resolve("prop-override");
+        Path envOverride = tempDir.resolve("env-override");
+        copyGameData(executableDirectory);
+        copyGameData(workingDirectory);
+
+        AppBootstrap propertyWins = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of(
+                                "aso.data.dir", propertyOverride.toString(),
+                                "jpackage.app-path", "/opt/sto-aso/bin/STO-ASO",
+                                "os.name", "Linux",
+                                "user.home", tempDir.resolve("home").toString()),
+                        Map.of("ASO_DATA_DIR", envOverride.toString())));
+
+        AppBootstrap envWinsWhenPropertyBlank = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of(
+                                "aso.data.dir", "   ",
+                                "jpackage.app-path", "/opt/sto-aso/bin/STO-ASO",
+                                "os.name", "Linux",
+                                "user.home", tempDir.resolve("home").toString()),
+                        Map.of("ASO_DATA_DIR", envOverride.toString())));
+
+        AppBootstrap blankOverridesFallThroughToAdr0001 = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of("aso.data.dir", ""),
+                        Map.of("ASO_DATA_DIR", "  \t ")));
+
+        assertAll(
+                () -> assertEquals(propertyOverride, propertyWins.resolveDataDirectory()),
+                () -> assertEquals(envOverride, envWinsWhenPropertyBlank.resolveDataDirectory()),
+                () -> assertEquals(executableDirectory, blankOverridesFallThroughToAdr0001.resolveDataDirectory()));
+    }
+
+    /**
+     * Verifies jpackage launches resolve OS-standard per-user data directories
+     * across Windows, macOS, and Linux, while non-jpackage launches preserve
+     * ADR-0001 fallback order.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
+    @Test
+    void jpackageLaunchesResolveOsPerUserDirectoriesAndNonJpackagePreservesAdr0001() throws Exception {
+        Path executableDirectory = Files.createDirectory(tempDir.resolve("executable"));
+        Path workingDirectory = Files.createDirectory(tempDir.resolve("working"));
+        copyGameData(executableDirectory);
+        Path localAppData = tempDir.resolve("win-local-appdata");
+        Path userHome = tempDir.resolve("user-home");
+        Path xdgDataHome = tempDir.resolve("xdg-data");
+
+        AppBootstrap windowsLocalAppData = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of(
+                                "jpackage.app-path", "C:\\Program Files\\STO-ASO\\STO-ASO.exe",
+                                "os.name", "Windows 11",
+                                "user.home", userHome.toString()),
+                        Map.of("LOCALAPPDATA", localAppData.toString())));
+
+        AppBootstrap windowsBlankLocalAppDataFallback = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of(
+                                "jpackage.app-path", "C:\\Program Files\\STO-ASO\\STO-ASO.exe",
+                                "os.name", "Windows 11",
+                                "user.home", userHome.toString()),
+                        Map.of("LOCALAPPDATA", "   ")));
+
+        AppBootstrap macOsDefault = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of(
+                                "jpackage.app-path", "/Applications/STO-ASO.app/Contents/MacOS/STO-ASO",
+                                "os.name", "Mac OS X",
+                                "user.home", userHome.toString()),
+                        Map.of()));
+
+        AppBootstrap linuxXdgDataHome = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of(
+                                "jpackage.app-path", "/opt/sto-aso/bin/STO-ASO",
+                                "os.name", "Linux",
+                                "user.home", userHome.toString()),
+                        Map.of("XDG_DATA_HOME", xdgDataHome.toString())));
+
+        AppBootstrap linuxBlankXdgFallback = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of(
+                                "jpackage.app-path", "/opt/sto-aso/bin/STO-ASO",
+                                "os.name", "Linux",
+                                "user.home", userHome.toString()),
+                        Map.of("XDG_DATA_HOME", "  ")));
+
+        AppBootstrap linuxHomeEnvFallback = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of(
+                                "jpackage.app-path", "/opt/sto-aso/bin/STO-ASO",
+                                "os.name", "Linux"),
+                        Map.of("HOME", userHome.toString())));
+
+        AppBootstrap nonJpackageIgnoresPerUserEnv = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of(
+                                "jpackage.app-path", "   ",
+                                "os.name", "Windows 11",
+                                "user.home", userHome.toString()),
+                        Map.of("LOCALAPPDATA", localAppData.toString())));
+
+        assertAll(
+                () -> assertEquals(localAppData.resolve("STO-ASO"), windowsLocalAppData.resolveDataDirectory()),
+                () -> assertEquals(
+                        userHome.resolve("AppData").resolve("Local").resolve("STO-ASO"),
+                        windowsBlankLocalAppDataFallback.resolveDataDirectory()),
+                () -> assertEquals(
+                        userHome.resolve("Library").resolve("Application Support").resolve("STO-ASO"),
+                        macOsDefault.resolveDataDirectory()),
+                () -> assertEquals(xdgDataHome.resolve("sto-aso"), linuxXdgDataHome.resolveDataDirectory()),
+                () -> assertEquals(
+                        userHome.resolve(".local").resolve("share").resolve("sto-aso"),
+                        linuxBlankXdgFallback.resolveDataDirectory()),
+                () -> assertEquals(
+                        userHome.resolve(".local").resolve("share").resolve("sto-aso"),
+                        linuxHomeEnvFallback.resolveDataDirectory()),
+                () -> assertEquals(executableDirectory, nonJpackageIgnoresPerUserEnv.resolveDataDirectory()));
+    }
+
+    /**
+     * Verifies Windows and Linux jpackage bundles support opt-in portable mode
+     * via {@code portable.marker} (taking precedence over legacy
+     * {@code ships.csv}) and legacy {@code $ROOTDIR/ships.csv}, while macOS
+     * always ignores portable markers and Tier 1 overrides beat portable mode.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
+    @Test
+    void jpackagePortableModeAppliesOnlyOnWindowsAndLinuxAndNeverOnMacOs() throws Exception {
+        Path executableDirectory = Files.createDirectory(tempDir.resolve("executable"));
+        Path workingDirectory = Files.createDirectory(tempDir.resolve("working"));
+        Path userHome = tempDir.resolve("user-home");
+        Path localAppData = tempDir.resolve("local-appdata");
+        Path xdgDataHome = tempDir.resolve("xdg-data");
+
+        Path bothMarkersRoot = Files.createDirectory(tempDir.resolve("root-both-markers"));
+        Files.writeString(bothMarkersRoot.resolve("portable.marker"), "");
+        copyGameData(bothMarkersRoot);
+
+        Path legacyShipsRoot = Files.createDirectory(tempDir.resolve("root-legacy-ships"));
+        copyGameData(legacyShipsRoot);
+
+        Path emptyRoot = Files.createDirectory(tempDir.resolve("root-empty"));
+        Path explicitOverride = tempDir.resolve("explicit-override");
+
+        AppBootstrap winPortableMarker = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of(
+                                "jpackage.app-path", bothMarkersRoot.resolve("STO-ASO.exe").toString(),
+                                "aso.app.root", bothMarkersRoot.toString(),
+                                "os.name", "Windows 11",
+                                "user.home", userHome.toString()),
+                        Map.of("LOCALAPPDATA", localAppData.toString())));
+
+        AppBootstrap winLegacyShips = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of(
+                                "jpackage.app-path", legacyShipsRoot.resolve("STO-ASO.exe").toString(),
+                                "aso.app.root", legacyShipsRoot.toString(),
+                                "os.name", "Windows 11",
+                                "user.home", userHome.toString()),
+                        Map.of("LOCALAPPDATA", localAppData.toString())));
+
+        AppBootstrap linuxPortableMarker = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of(
+                                "jpackage.app-path", bothMarkersRoot.resolve("bin/STO-ASO").toString(),
+                                "aso.app.root", bothMarkersRoot.toString(),
+                                "os.name", "Linux",
+                                "user.home", userHome.toString()),
+                        Map.of("XDG_DATA_HOME", xdgDataHome.toString())));
+
+        AppBootstrap linuxLegacyShips = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of(
+                                "jpackage.app-path", legacyShipsRoot.resolve("bin/STO-ASO").toString(),
+                                "aso.app.root", legacyShipsRoot.toString(),
+                                "os.name", "Linux",
+                                "user.home", userHome.toString()),
+                        Map.of("XDG_DATA_HOME", xdgDataHome.toString())));
+
+        AppBootstrap macIgnoresBothPortableMarkers = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of(
+                                "jpackage.app-path", "/Applications/STO-ASO.app/Contents/MacOS/STO-ASO",
+                                "aso.app.root", bothMarkersRoot.toString(),
+                                "os.name", "Mac OS X",
+                                "user.home", userHome.toString()),
+                        Map.of()));
+
+        AppBootstrap macIgnoresLegacyShips = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of(
+                                "jpackage.app-path", "/Applications/STO-ASO.app/Contents/MacOS/STO-ASO",
+                                "aso.app.root", legacyShipsRoot.toString(),
+                                "os.name", "Darwin",
+                                "user.home", userHome.toString()),
+                        Map.of()));
+
+        AppBootstrap winWithoutMarkersUsesDefault = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of(
+                                "jpackage.app-path", emptyRoot.resolve("STO-ASO.exe").toString(),
+                                "aso.app.root", emptyRoot.toString(),
+                                "os.name", "Windows 11",
+                                "user.home", userHome.toString()),
+                        Map.of("LOCALAPPDATA", localAppData.toString())));
+
+        AppBootstrap explicitBeatsPortable = new AppBootstrap(
+                executableDirectory,
+                workingDirectory,
+                mapEnvironment(
+                        Map.of(
+                                "jpackage.app-path", bothMarkersRoot.resolve("STO-ASO.exe").toString(),
+                                "aso.app.root", bothMarkersRoot.toString(),
+                                "os.name", "Windows 11",
+                                "user.home", userHome.toString()),
+                        Map.of(
+                                "LOCALAPPDATA", localAppData.toString(),
+                                "ASO_DATA_DIR", explicitOverride.toString())));
+
+        Path expectedMacDefault = userHome.resolve("Library").resolve("Application Support").resolve("STO-ASO");
+        assertAll(
+                () -> assertEquals(bothMarkersRoot.resolve("data"), winPortableMarker.resolveDataDirectory()),
+                () -> assertEquals(legacyShipsRoot, winLegacyShips.resolveDataDirectory()),
+                () -> assertEquals(bothMarkersRoot.resolve("data"), linuxPortableMarker.resolveDataDirectory()),
+                () -> assertEquals(legacyShipsRoot, linuxLegacyShips.resolveDataDirectory()),
+                () -> assertEquals(expectedMacDefault, macIgnoresBothPortableMarkers.resolveDataDirectory()),
+                () -> assertEquals(expectedMacDefault, macIgnoresLegacyShips.resolveDataDirectory()),
+                () -> assertEquals(localAppData.resolve("STO-ASO"), winWithoutMarkersUsesDefault.resolveDataDirectory()),
+                () -> assertEquals(explicitOverride, explicitBeatsPortable.resolveDataDirectory()));
+    }
+
+    /**
+     * Verifies first-launch seeding in both {@link AppBootstrap#openSession()} and
+     * {@link AppBootstrap#openSessionWithoutRefresh()} creates the target
+     * directory, copies the four non-marker CSVs and {@code hashes.md5} before
+     * {@code ships.csv} last, writes {@code .bundled-seed.md5} after
+     * {@code ships.csv}, and leaves newly seeded data fresh.
+     *
+     * @throws Exception if fixture setup or session opening unexpectedly fails
+     */
+    @Test
+    void openSessionAndOpenSessionWithoutRefreshSeedAtomicallyWithShipsLast() throws Exception {
+        Path bundledSeed = Files.createDirectory(tempDir.resolve("bundled-data"));
+        copyGameData(bundledSeed);
+        String bundledHashes = "#bundled\nships.csv=11111111111111111111111111111111\n";
+        Files.writeString(bundledSeed.resolve("hashes.md5"), bundledHashes, StandardCharsets.UTF_8);
+
+        Path perUserLocalAppData = tempDir.resolve("local-appdata");
+        Path expectedPerUserDir = perUserLocalAppData.resolve("STO-ASO");
+        List<String> copiedInOrder = new ArrayList<>();
+        AtomicReference<Boolean> markerAbsentDuringShipsCopy = new AtomicReference<>();
+        RecordingRefreshScheduler scheduler = new RecordingRefreshScheduler();
+
+        AppBootstrap openSessionBootstrap = new AppBootstrap(
+                tempDir.resolve("executable"),
+                tempDir.resolve("working"),
+                scheduler,
+                refresh -> refresh.isDue(),
+                (directory, data, rosterShips) -> ShipArtwork.open(directory, data, List.of()),
+                mapEnvironment(
+                        Map.of(
+                                "jpackage.app-path", "C:\\Program Files\\STO-ASO\\STO-ASO.exe",
+                                "aso.bundled.data.dir", bundledSeed.toString(),
+                                "os.name", "Windows 11"),
+                        Map.of("LOCALAPPDATA", perUserLocalAppData.toString())),
+                (source, target) -> {
+                    String name = target.getFileName().toString();
+                    copiedInOrder.add(name);
+                    if ("ships.csv".equals(name)) {
+                        markerAbsentDuringShipsCopy.set(
+                                Files.notExists(target.getParent().resolve(".bundled-seed.md5")));
+                    }
+                    Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+                });
+
+        try (AppSession session = openSessionBootstrap.openSession()) {
+            assertAll(
+                    () -> assertEquals(expectedPerUserDir, session.dataDirectory()),
+                    () -> assertNotNull(session.gameData().ship("U.S.S. Enterprise")),
+                    () -> assertEquals("ships.csv", copiedInOrder.getLast(),
+                            "ships.csv must be copied last during atomic seeding"),
+                    () -> assertEquals(
+                            Set.of("renamed.csv", "traits.csv", "events.csv", "assignments.csv", "hashes.md5"),
+                            Set.copyOf(copiedInOrder.subList(0, copiedInOrder.size() - 1)),
+                            "Four non-marker CSVs and hashes.md5 must be copied before ships.csv"),
+                    () -> assertEquals(Boolean.TRUE, markerAbsentDuringShipsCopy.get(),
+                            ".bundled-seed.md5 must not be written before ships.csv is installed"),
+                    () -> assertEquals(
+                            bundledHashes,
+                            Files.readString(expectedPerUserDir.resolve(".bundled-seed.md5"), StandardCharsets.UTF_8)),
+                    () -> assertTrue(scheduler.scheduledRefreshes.isEmpty(),
+                            "Freshly seeded directory must not trigger an immediate refresh"));
+        }
+
+        // Also verify openSessionWithoutRefresh() seeds an empty explicit override directory.
+        Path emptyOverrideDir = tempDir.resolve("nested/override-data");
+        AppBootstrap withoutRefreshBootstrap = new AppBootstrap(
+                tempDir.resolve("executable"),
+                tempDir.resolve("working"),
+                new RecordingRefreshScheduler(),
+                refresh -> true,
+                (directory, data, rosterShips) -> ShipArtwork.open(directory, data, List.of()),
+                mapEnvironment(
+                        Map.of(
+                                "aso.data.dir", emptyOverrideDir.toString(),
+                                "aso.bundled.data.dir", bundledSeed.toString()),
+                        Map.of()),
+                (source, target) -> Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING));
+
+        try (AppSession session = withoutRefreshBootstrap.openSessionWithoutRefresh()) {
+            assertAll(
+                    () -> assertEquals(emptyOverrideDir, session.dataDirectory()),
+                    () -> assertTrue(GameData.hasDataDirectoryMarker(emptyOverrideDir)),
+                    () -> assertEquals(
+                            bundledHashes,
+                            Files.readString(emptyOverrideDir.resolve(".bundled-seed.md5"), StandardCharsets.UTF_8)));
+        }
+    }
+
+    /**
+     * Verifies an interrupted seed failure before {@code ships.csv} completes
+     * throws {@link AppBootstrapException} without installing {@code ships.csv} or
+     * {@code .bundled-seed.md5}, and a subsequent launch retries cleanly while
+     * overwriting partial leftovers.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
+    @Test
+    void interruptedSeedRetriesCleanlyOnNextLaunchAndOverwritesPartialLeftovers() throws Exception {
+        Path bundledSeed = Files.createDirectory(tempDir.resolve("bundled-retry"));
+        copyGameData(bundledSeed);
+        String bundledHashes = "#bundled\nships.csv=22222222222222222222222222222222\n";
+        Files.writeString(bundledSeed.resolve("hashes.md5"), bundledHashes, StandardCharsets.UTF_8);
+
+        Path targetDir = tempDir.resolve("portable-root").resolve("data");
+        Path portableRoot = targetDir.getParent();
+        Files.createDirectories(portableRoot);
+        Files.writeString(portableRoot.resolve("portable.marker"), "");
+
+        AppBootstrap.RuntimeEnvironment env = mapEnvironment(
+                Map.of(
+                        "jpackage.app-path", portableRoot.resolve("STO-ASO.exe").toString(),
+                        "aso.app.root", portableRoot.toString(),
+                        "aso.bundled.data.dir", bundledSeed.toString(),
+                        "os.name", "Windows 11"),
+                Map.of());
+        RecordingRefreshScheduler scheduler = new RecordingRefreshScheduler();
+
+        AppBootstrap failingBootstrap = new AppBootstrap(
+                tempDir.resolve("executable"),
+                tempDir.resolve("working"),
+                scheduler,
+                refresh -> refresh.isDue(),
+                (directory, data, rosterShips) -> ShipArtwork.open(directory, data, List.of()),
+                env,
+                (source, target) -> {
+                    String name = target.getFileName().toString();
+                    if ("events.csv".equals(name)) {
+                        throw new IOException("simulated disk full during events.csv");
+                    }
+                    // Write corrupted partial bytes for earlier files to verify retry overwrites them.
+                    Files.writeString(target, "CORRUPT PARTIAL CONTENT", StandardCharsets.UTF_8);
+                });
+
+        AppBootstrapException failure = assertThrows(AppBootstrapException.class, failingBootstrap::openSession);
+        assertAll(
+                () -> assertInstanceOf(IOException.class, failure.getCause()),
+                () -> assertFalse(GameData.hasDataDirectoryMarker(targetDir),
+                        "Interrupted seed must not install ships.csv"),
+                () -> assertTrue(Files.notExists(targetDir.resolve(".bundled-seed.md5")),
+                        "Interrupted seed must not write .bundled-seed.md5"),
+                () -> assertTrue(scheduler.scheduledRefreshes.isEmpty()));
+
+        // Also verify failure while copying ships.csv specifically leaves ships.csv and marker absent.
+        Path shipsFailTarget = tempDir.resolve("ships-fail-target");
+        AppBootstrap shipsFailBootstrap = new AppBootstrap(
+                tempDir.resolve("executable"),
+                tempDir.resolve("working"),
+                scheduler,
+                refresh -> refresh.isDue(),
+                (directory, data, rosterShips) -> ShipArtwork.open(directory, data, List.of()),
+                mapEnvironment(
+                        Map.of(
+                                "aso.data.dir", shipsFailTarget.toString(),
+                                "aso.bundled.data.dir", bundledSeed.toString()),
+                        Map.of()),
+                (source, target) -> {
+                    if ("ships.csv".equals(target.getFileName().toString())) {
+                        throw new IOException("simulated failure installing ships.csv");
+                    }
+                    Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+                });
+        AppBootstrapException shipsFailure = assertThrows(AppBootstrapException.class, shipsFailBootstrap::openSession);
+        assertAll(
+                () -> assertInstanceOf(IOException.class, shipsFailure.getCause()),
+                () -> assertFalse(GameData.hasDataDirectoryMarker(shipsFailTarget),
+                        "Failure while copying ships.csv must leave ships.csv absent"),
+                () -> assertTrue(Files.notExists(shipsFailTarget.resolve(".bundled-seed.md5")),
+                        "Failure while copying ships.csv must not write .bundled-seed.md5"));
+
+        // Second launch uses the real atomic copier and retries cleanly.
+        Files.setLastModifiedTime(
+                bundledSeed.resolve("hashes.md5"),
+                FileTime.from(Instant.now().minus(30, ChronoUnit.DAYS)));
+        AppBootstrap retryBootstrap = new AppBootstrap(
+                tempDir.resolve("executable"),
+                tempDir.resolve("working"),
+                scheduler,
+                refresh -> refresh.isDue(),
+                (directory, data, rosterShips) -> ShipArtwork.open(directory, data, List.of()),
+                env);
+
+        try (AppSession session = retryBootstrap.openSession()) {
+            assertAll(
+                    () -> assertEquals(targetDir, session.dataDirectory()),
+                    () -> assertNotNull(session.gameData().ship("U.S.S. Enterprise")),
+                    () -> assertEquals(
+                            Files.readString(bundledSeed.resolve("renamed.csv"), StandardCharsets.UTF_8),
+                            Files.readString(targetDir.resolve("renamed.csv"), StandardCharsets.UTF_8),
+                            "Retry must overwrite partial leftovers from interrupted seed"),
+                    () -> assertEquals(
+                            bundledHashes,
+                            Files.readString(targetDir.resolve(".bundled-seed.md5"), StandardCharsets.UTF_8)),
+                    () -> assertTrue(scheduler.scheduledRefreshes.isEmpty(),
+                            "Atomic seed copy must produce fresh hashes.md5 even when bundled hashes.md5 has an old timestamp"));
+        }
+    }
+
+    /**
+     * Verifies existing user CSVs are never overwritten from {@code $APPDIR/data}
+     * on subsequent launches when {@code ships.csv} already exists.
+     *
+     * @throws Exception if fixture setup or session opening unexpectedly fails
+     */
+    @Test
+    void existingUserCsvFilesAreNeverOverwrittenByBundledSeed() throws Exception {
+        Path bundledSeed = Files.createDirectory(tempDir.resolve("bundled-upgrade"));
+        copyGameData(bundledSeed);
+        // Append a valid extra renamed entry only in the bundled seed to distinguish bytes.
+        Path bundledRenamed = bundledSeed.resolve("renamed.csv");
+        Files.writeString(
+                bundledRenamed,
+                Files.readString(bundledRenamed, StandardCharsets.UTF_8) + "\nOld Bundled Ship,Class F Shuttle\n",
+                StandardCharsets.UTF_8);
+        Files.writeString(bundledSeed.resolve("hashes.md5"), "ships.csv=33333333333333333333333333333333\n");
+
+        Path userDataDir = Files.createDirectory(tempDir.resolve("existing-user-data"));
+        copyGameData(userDataDir);
+        String originalUserRenamed = Files.readString(userDataDir.resolve("renamed.csv"), StandardCharsets.UTF_8);
+        writeFreshHashes(userDataDir);
+
+        AtomicInteger copyCalls = new AtomicInteger();
+        AppBootstrap bootstrap = new AppBootstrap(
+                tempDir.resolve("executable"),
+                tempDir.resolve("working"),
+                new RecordingRefreshScheduler(),
+                refresh -> false,
+                (directory, data, rosterShips) -> ShipArtwork.open(directory, data, List.of()),
+                mapEnvironment(
+                        Map.of(
+                                "aso.data.dir", userDataDir.toString(),
+                                "aso.bundled.data.dir", bundledSeed.toString()),
+                        Map.of()),
+                (source, target) -> {
+                    copyCalls.incrementAndGet();
+                    Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+                });
+
+        try (AppSession session = bootstrap.openSession()) {
+            assertAll(
+                    () -> assertEquals(userDataDir, session.dataDirectory()),
+                    () -> assertEquals(0, copyCalls.get(),
+                            "Existing directory with ships.csv must never copy seed CSVs"),
+                    () -> assertEquals(
+                            originalUserRenamed,
+                            Files.readString(userDataDir.resolve("renamed.csv"), StandardCharsets.UTF_8)));
+        }
+    }
+
+    /**
+     * Verifies an upgraded bundled {@code hashes.md5} treats GameData Refresh as
+     * due once when {@code .bundled-seed.md5} and live {@code hashes.md5} differ,
+     * updates {@code .bundled-seed.md5} once refresh returns {@code REFRESHED} or
+     * {@code CURRENT}, and does not loop on subsequent launches even when live
+     * {@code hashes.md5} later advances past the bundled manifest.
+     *
+     * @throws Exception if fixture setup or background refresh coordination fails
+     */
+    @Test
+    void bundledUpgradeTriggersRefreshOnceAndAcknowledgesOnSuccessWithoutLooping() throws Exception {
+        assertUpgradeRefreshAcknowledgesAndStopsLooping(
+                "upgrade-refreshed",
+                refreshed(Set.of("ships.csv")));
+        assertUpgradeRefreshAcknowledgesAndStopsLooping(
+                "upgrade-current",
+                current());
+    }
+
+    /**
+     * Verifies a failed upgrade-triggered GameData Refresh leaves
+     * {@code .bundled-seed.md5} un-updated so the next launch retries.
+     *
+     * @throws Exception if fixture setup or background refresh coordination fails
+     */
+    @Test
+    void failedUpgradeRefreshDoesNotAcknowledgeBundledSeedAndRetriesNextLaunch() throws Exception {
+        Path bundledSeed = Files.createDirectory(tempDir.resolve("bundled-fail-retry"));
+        copyGameData(bundledSeed);
+        String v1Manifest = "#v1\nships.csv=11111111111111111111111111111111\n";
+        String v2Manifest = "#v2\nships.csv=22222222222222222222222222222222\n";
+        Files.writeString(bundledSeed.resolve("hashes.md5"), v2Manifest, StandardCharsets.UTF_8);
+
+        Path userDataDir = Files.createDirectory(tempDir.resolve("user-fail-retry"));
+        copyGameData(userDataDir);
+        Files.writeString(userDataDir.resolve("hashes.md5"), v1Manifest, StandardCharsets.UTF_8);
+        Files.writeString(userDataDir.resolve(".bundled-seed.md5"), v1Manifest, StandardCharsets.UTF_8);
+
+        AppBootstrap.RuntimeEnvironment env = mapEnvironment(
+                Map.of(
+                        "aso.data.dir", userDataDir.toString(),
+                        "aso.bundled.data.dir", bundledSeed.toString()),
+                Map.of());
+
+        AtomicInteger scheduledCount = new AtomicInteger();
+        runUpgradeSessionWithOutcome(
+                userDataDir,
+                env,
+                scheduledCount,
+                failed(FailureCategory.REMOTE_ACQUISITION, new IOException("offline"), null));
+
+        assertAll(
+                () -> assertEquals(1, scheduledCount.get(), "First launch must schedule upgrade refresh"),
+                () -> assertEquals(
+                        v1Manifest,
+                        Files.readString(userDataDir.resolve(".bundled-seed.md5"), StandardCharsets.UTF_8),
+                        "Failed refresh must leave .bundled-seed.md5 un-updated"));
+
+        // Second launch must retry because .bundled-seed.md5 still disagrees with bundled hashes.md5.
+        RecordingRefreshScheduler secondScheduler = new RecordingRefreshScheduler();
+        AppBootstrap secondLaunch = new AppBootstrap(
+                tempDir.resolve("executable"),
+                tempDir.resolve("working"),
+                secondScheduler,
+                refresh -> refresh.isDue(),
+                (directory, data, rosterShips) -> ShipArtwork.open(directory, data, List.of()),
+                env);
+        try (AppSession ignored = secondLaunch.openSession()) {
+            assertEquals(1, secondScheduler.scheduledRefreshes.size(),
+                    "Next launch must retry after a failed upgrade refresh");
+        }
+    }
+
+    /**
+     * Verifies that when live {@code hashes.md5} already matches the upgraded
+     * bundled {@code hashes.md5} (ignoring comment timestamps, key order, and
+     * digest casing), {@code .bundled-seed.md5} is acknowledged without forcing an
+     * extra refresh.
+     *
+     * @throws Exception if fixture setup or session opening unexpectedly fails
+     */
+    @Test
+    void matchingLiveManifestAcknowledgesBundledSeedWithoutForcingRefresh() throws Exception {
+        Path bundledSeed = Files.createDirectory(tempDir.resolve("bundled-match"));
+        copyGameData(bundledSeed);
+        String bundledManifest = """
+                #
+                #Tue Jan 22 12:54:47 SGT 2019
+                ships.csv=fb09692365f5837dec4a11f703eb7235
+                events.csv=183b54d851486b46616e5756d63fa942
+                """;
+        Files.writeString(bundledSeed.resolve("hashes.md5"), bundledManifest, StandardCharsets.UTF_8);
+
+        Path userDataDir = Files.createDirectory(tempDir.resolve("user-match"));
+        copyGameData(userDataDir);
+        // Same digests in different order, different timestamp comment, uppercase hex.
+        String liveManifest = """
+                #Sat Jan 02 10:15:00 UTC 2027
+                events.csv=183B54D851486B46616E5756D63FA942
+                ships.csv=FB09692365F5837DEC4A11F703EB7235
+                """;
+        Files.writeString(userDataDir.resolve("hashes.md5"), liveManifest, StandardCharsets.UTF_8);
+
+        RecordingRefreshScheduler scheduler = new RecordingRefreshScheduler();
+        AppBootstrap bootstrap = new AppBootstrap(
+                tempDir.resolve("executable"),
+                tempDir.resolve("working"),
+                scheduler,
+                refresh -> refresh.isDue(),
+                (directory, data, rosterShips) -> ShipArtwork.open(directory, data, List.of()),
+                mapEnvironment(
+                        Map.of(
+                                "aso.data.dir", userDataDir.toString(),
+                                "aso.bundled.data.dir", bundledSeed.toString()),
+                        Map.of()));
+
+        try (AppSession ignored = bootstrap.openSession()) {
+            assertAll(
+                    () -> assertTrue(scheduler.scheduledRefreshes.isEmpty(),
+                            "Matching live hashes.md5 must not force an extra refresh"),
+                    () -> assertEquals(
+                            bundledManifest,
+                            Files.readString(userDataDir.resolve(".bundled-seed.md5"), StandardCharsets.UTF_8),
+                            "Matching live hashes.md5 must acknowledge .bundled-seed.md5"));
+        }
+    }
+
+    /**
+     * Verifies pointing the resolved data directory directly at the bundled seed
+     * directory never writes {@code .bundled-seed.md5} into the read-only seed
+     * folder, and a malformed bundled manifest logs a warning without failing
+     * startup.
+     *
+     * @throws Exception if fixture setup or session opening unexpectedly fails
+     */
+    @Test
+    void sameDirectoryGuardAndMalformedBundledManifestRemainSafeAndNonfatal() throws Exception {
+        Path bundledDir = Files.createDirectory(tempDir.resolve("bundled-self"));
+        copyGameData(bundledDir);
+        Files.writeString(bundledDir.resolve("hashes.md5"), "ships.csv=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n");
+
+        AppBootstrap sameDirBootstrap = new AppBootstrap(
+                tempDir.resolve("executable"),
+                tempDir.resolve("working"),
+                new RecordingRefreshScheduler(),
+                refresh -> false,
+                (directory, data, rosterShips) -> ShipArtwork.open(directory, data, List.of()),
+                mapEnvironment(
+                        Map.of(
+                                "aso.data.dir", bundledDir.toString(),
+                                "aso.bundled.data.dir", bundledDir.toString()),
+                        Map.of()));
+        try (AppSession ignored = sameDirBootstrap.openSession()) {
+            assertTrue(Files.notExists(bundledDir.resolve(".bundled-seed.md5")),
+                    "Must not write .bundled-seed.md5 into the bundled seed directory itself");
+        }
+
+        // Malformed bundled hashes.md5 must log WARNING and not force refresh or crash startup.
+        Path malformedBundled = Files.createDirectory(tempDir.resolve("bundled-malformed"));
+        copyGameData(malformedBundled);
+        Files.writeString(malformedBundled.resolve("hashes.md5"), "ships.csv=\\uZZZZ", StandardCharsets.UTF_8);
+
+        Path userDataDir = Files.createDirectory(tempDir.resolve("user-malformed-bundled"));
+        copyGameData(userDataDir);
+        writeFreshHashes(userDataDir);
+        RecordingRefreshScheduler scheduler = new RecordingRefreshScheduler();
+
+        Logger logger = Logger.getLogger(AppBootstrap.class.getName());
+        List<LogRecord> warnings = new ArrayList<>();
+        Handler capture = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                if (record.getLevel().intValue() >= Level.WARNING.intValue()) {
+                    warnings.add(record);
+                }
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        logger.addHandler(capture);
+        try {
+            AppBootstrap malformedBootstrap = new AppBootstrap(
+                    tempDir.resolve("executable"),
+                    tempDir.resolve("working"),
+                    scheduler,
+                    refresh -> refresh.isDue(),
+                    (directory, data, rosterShips) -> ShipArtwork.open(directory, data, List.of()),
+                    mapEnvironment(
+                            Map.of(
+                                    "aso.data.dir", userDataDir.toString(),
+                                    "aso.bundled.data.dir", malformedBundled.toString()),
+                            Map.of()));
+            try (AppSession ignored = assertDoesNotThrow(malformedBootstrap::openSession)) {
+                assertTrue(scheduler.scheduledRefreshes.isEmpty());
+                assertFalse(warnings.isEmpty(), "Malformed bundled hashes.md5 must log a WARNING");
+            }
+        } finally {
+            logger.removeHandler(capture);
+        }
+    }
+
+    /**
+     * Verifies {@link AppBootstrap#loadGameData()} follows ADR-0006 resolution
+     * precedence while remaining strictly read-only: it never creates missing
+     * directories, never seeds files from {@code $APPDIR/data}, and never writes
+     * {@code .bundled-seed.md5}.
+     *
+     * @throws Exception if fixture setup unexpectedly fails
+     */
+    @Test
+    void loadGameDataRemainsStrictlyReadOnlyUnderAdr0006() throws Exception {
+        Path bundledSeed = Files.createDirectory(tempDir.resolve("bundled-readonly"));
+        copyGameData(bundledSeed);
+        String bundledManifest = "ships.csv=44444444444444444444444444444444\n";
+        Files.writeString(bundledSeed.resolve("hashes.md5"), bundledManifest, StandardCharsets.UTF_8);
+
+        // Case 1: missing target dir with bundled seed available -> fails without creating dir or copying files.
+        Path nonexistentTarget = tempDir.resolve("never-created-per-user").resolve("STO-ASO");
+        AtomicInteger copyCalls = new AtomicInteger();
+        AppBootstrap missingTargetBootstrap = new AppBootstrap(
+                tempDir.resolve("executable"),
+                tempDir.resolve("working"),
+                new RecordingRefreshScheduler(),
+                refresh -> true,
+                (directory, data, rosterShips) -> ShipArtwork.open(directory, data, List.of()),
+                mapEnvironment(
+                        Map.of(
+                                "jpackage.app-path", "C:\\Program Files\\STO-ASO\\STO-ASO.exe",
+                                "aso.bundled.data.dir", bundledSeed.toString(),
+                                "os.name", "Windows 11"),
+                        Map.of("LOCALAPPDATA", nonexistentTarget.getParent().toString())),
+                (source, target) -> {
+                    copyCalls.incrementAndGet();
+                    Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+                });
+
+        AppBootstrapException failure = assertThrows(AppBootstrapException.class, missingTargetBootstrap::loadGameData);
+        assertAll(
+                () -> assertInstanceOf(GameDataLoadException.class, failure.getCause()),
+                () -> assertTrue(Files.notExists(nonexistentTarget),
+                        "loadGameData() must never create missing target directories"),
+                () -> assertEquals(0, copyCalls.get(),
+                        "loadGameData() must never seed files from bundled GameData"));
+
+        // Case 2: existing target dir with matching live hashes.md5 and no .bundled-seed.md5 -> loads without writing marker.
+        Path existingTarget = Files.createDirectory(tempDir.resolve("existing-readonly"));
+        copyGameData(existingTarget);
+        Files.writeString(existingTarget.resolve("hashes.md5"), bundledManifest, StandardCharsets.UTF_8);
+
+        AppBootstrap existingTargetBootstrap = new AppBootstrap(
+                tempDir.resolve("executable"),
+                tempDir.resolve("working"),
+                mapEnvironment(
+                        Map.of(
+                                "aso.data.dir", existingTarget.toString(),
+                                "aso.bundled.data.dir", bundledSeed.toString()),
+                        Map.of()));
+
+        GameData loaded = existingTargetBootstrap.loadGameData();
+        assertAll(
+                () -> assertNotNull(loaded.ship("U.S.S. Enterprise")),
+                () -> assertTrue(Files.notExists(existingTarget.resolve(".bundled-seed.md5")),
+                        "loadGameData() must never write .bundled-seed.md5"));
+    }
+
+    private void assertUpgradeRefreshAcknowledgesAndStopsLooping(
+            String folderPrefix,
+            GameDataRefreshOutcome outcome) throws Exception {
+        Path bundledSeed = Files.createDirectory(tempDir.resolve(folderPrefix + "-bundled"));
+        copyGameData(bundledSeed);
+        String v1Manifest = "#v1\nships.csv=11111111111111111111111111111111\n";
+        String v2Manifest = "#v2\nships.csv=22222222222222222222222222222222\n";
+        String v3Manifest = "#v3\nships.csv=33333333333333333333333333333333\n";
+        Files.writeString(bundledSeed.resolve("hashes.md5"), v2Manifest, StandardCharsets.UTF_8);
+
+        Path userDataDir = Files.createDirectory(tempDir.resolve(folderPrefix + "-user"));
+        copyGameData(userDataDir);
+        Files.writeString(userDataDir.resolve("hashes.md5"), v1Manifest, StandardCharsets.UTF_8);
+        Files.writeString(userDataDir.resolve(".bundled-seed.md5"), v1Manifest, StandardCharsets.UTF_8);
+
+        AppBootstrap.RuntimeEnvironment env = mapEnvironment(
+                Map.of(
+                        "aso.data.dir", userDataDir.toString(),
+                        "aso.bundled.data.dir", bundledSeed.toString()),
+                Map.of());
+
+        AtomicInteger scheduledCount = new AtomicInteger();
+        runUpgradeSessionWithOutcome(userDataDir, env, scheduledCount, outcome);
+
+        assertAll(
+                () -> assertEquals(1, scheduledCount.get(),
+                        "Upgrade with differing hashes.md5 must treat GameData Refresh as due once"),
+                () -> assertEquals(
+                        v2Manifest,
+                        Files.readString(userDataDir.resolve(".bundled-seed.md5"), StandardCharsets.UTF_8),
+                        "Successful refresh must acknowledge bundled manifest in .bundled-seed.md5"));
+
+        // Even if live hashes.md5 is newer (v3) than bundled (v2), next launch must not loop.
+        Files.writeString(userDataDir.resolve("hashes.md5"), v3Manifest, StandardCharsets.UTF_8);
+        RecordingRefreshScheduler secondScheduler = new RecordingRefreshScheduler();
+        AppBootstrap secondLaunch = new AppBootstrap(
+                tempDir.resolve("executable"),
+                tempDir.resolve("working"),
+                secondScheduler,
+                refresh -> refresh.isDue(),
+                (directory, data, rosterShips) -> ShipArtwork.open(directory, data, List.of()),
+                env);
+        try (AppSession ignored = secondLaunch.openSession()) {
+            assertTrue(secondScheduler.scheduledRefreshes.isEmpty(),
+                    "Subsequent launch after acknowledgement must return to normal 7-day cadence without looping");
+        }
+    }
+
+    private void runUpgradeSessionWithOutcome(
+            Path userDataDir,
+            AppBootstrap.RuntimeEnvironment env,
+            AtomicInteger scheduledCount,
+            GameDataRefreshOutcome outcome) throws Exception {
+        CountDownLatch outcomeLogged = new CountDownLatch(1);
+        Logger sessionLogger = Logger.getLogger(AppSession.class.getName());
+        Handler waitHandler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                outcomeLogged.countDown();
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        sessionLogger.addHandler(waitHandler);
+        try {
+            AppBootstrap bootstrap = new AppBootstrap(
+                    tempDir.resolve("executable"),
+                    tempDir.resolve("working"),
+                    (session, refresh) -> {
+                        scheduledCount.incrementAndGet();
+                        session.scheduleGameDataRefresh(() -> outcome);
+                    },
+                    refresh -> refresh.isDue(),
+                    (directory, data, rosterShips) -> ShipArtwork.open(directory, data, List.of()),
+                    env);
+            try (AppSession session = bootstrap.openSession()) {
+                assertEquals(userDataDir, session.dataDirectory());
+                assertTrue(outcomeLogged.await(5, TimeUnit.SECONDS),
+                        "Scheduled GameData Refresh outcome must complete promptly");
+            }
+        } finally {
+            sessionLogger.removeHandler(waitHandler);
+        }
+    }
+
+    /**
      * Verifies AppBootstrap retires the legacy bootstrap() and BackgroundJobs
      * compatibility surface while keeping its test seams package-private.
      */
@@ -686,7 +1589,9 @@ class AppBootstrapTest {
         Set<Class<?>> expectedSeams = Set.of(
                 AppBootstrap.RefreshScheduler.class,
                 AppBootstrap.FreshnessChecks.class,
-                AppBootstrap.ArtworkOpener.class);
+                AppBootstrap.ArtworkOpener.class,
+                AppBootstrap.RuntimeEnvironment.class,
+                AppBootstrap.SeedFileCopier.class);
 
         assertAll(
                 () -> assertTrue(
@@ -780,6 +1685,22 @@ class AppBootstrapTest {
                         + "<onetime>U.S.S. Enterprise</onetime>"
                         + "</admiral>"
                         + "</admirals>");
+    }
+
+    private static AppBootstrap.RuntimeEnvironment mapEnvironment(
+            Map<String, String> properties,
+            Map<String, String> environmentVariables) {
+        return new AppBootstrap.RuntimeEnvironment() {
+            @Override
+            public String property(String key) {
+                return properties.get(key);
+            }
+
+            @Override
+            public String env(String key) {
+                return environmentVariables.get(key);
+            }
+        };
     }
 
     /**
