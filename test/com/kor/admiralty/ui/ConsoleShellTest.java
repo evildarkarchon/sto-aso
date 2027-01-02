@@ -6,6 +6,7 @@ package com.kor.admiralty.ui;
 
 import atlantafx.base.controls.Sidebar;
 import atlantafx.base.controls.SidebarItem;
+import atlantafx.decorations.Decoration;
 import atlantafx.decorations.HeaderButtonGroup;
 import com.kor.admiralty.AppBootstrap;
 import com.kor.admiralty.AppSession;
@@ -20,6 +21,7 @@ import javafx.scene.input.KeyCode;
 import javafx.scene.layout.HeaderBar;
 import javafx.scene.layout.HeaderDragType;
 import javafx.stage.Stage;
+import javafx.stage.StageStyle;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -70,12 +72,77 @@ class ConsoleShellTest {
         AppSession session = openTestSession("fx-thread");
         assertThrows(IllegalStateException.class, () -> new ConsoleShell(session));
 
+        Stage stage = FxToolkitExtension.fxCall(() -> FxToolkitExtension.trackStage(new Stage()));
+        assertAll(
+                () -> assertThrows(IllegalStateException.class, () -> ConsoleShell.configureStageStyle(stage)),
+                () -> assertThrows(IllegalStateException.class,
+                        () -> ConsoleShell.configureStageStyle(stage, () -> true)));
+
         ConsoleShell shell = FxToolkitExtension.fxCall(() -> new ConsoleShell(session));
         try {
             assertThrows(IllegalStateException.class, shell::dispose);
         } finally {
             FxToolkitExtension.fxRunAndWait(shell::dispose);
         }
+    }
+
+    @Test
+    void configureStageStyleFallsBackToDecoratedAndSkipsLinuxCsdWhenExtendedWindowUnsupported() throws Exception {
+        AppSession session = openTestSession("extended-fallback");
+
+        FxToolkitExtension.fxRunAndWait(() -> {
+            // 1. Unsupported compositor -> StageStyle.DECORATED, returns false, skips CSD buttons & decoration CSS
+            ConsoleShell unsupportedShell = new ConsoleShell(session, ThemeMode.DARK, false, path -> {});
+            Stage unsupportedStage = FxToolkitExtension.trackStage(new Stage());
+            boolean unsupportedExtended = ConsoleShell.configureStageStyle(unsupportedStage, () -> false);
+            Scene unsupportedScene = new Scene(unsupportedShell.root(), 1000, 680);
+            unsupportedStage.setScene(unsupportedScene);
+            unsupportedShell.attachToStage(unsupportedStage, unsupportedScene, unsupportedExtended, true);
+            unsupportedStage.show();
+            try {
+                assertAll(
+                        () -> assertFalse(unsupportedExtended,
+                                "Unsupported extended windows must return false"),
+                        () -> assertEquals(StageStyle.DECORATED, unsupportedStage.getStyle(),
+                                "Unsupported extended windows must fall back to StageStyle.DECORATED"),
+                        () -> assertTrue(FxTestNodes.descendants(
+                                        unsupportedShell.headerBar(), HeaderButtonGroup.class).isEmpty(),
+                                "DECORATED fallback must not install duplicate Linux CSD HeaderButtonGroup"),
+                        () -> assertFalse(unsupportedScene.getStylesheets().contains(Decoration.FLUENT_DARK.getStylesheet()),
+                                "DECORATED fallback must not attach FLUENT_DARK decoration stylesheet"),
+                        () -> assertFalse(unsupportedScene.getStylesheets().contains(Decoration.FLUENT_LIGHT.getStylesheet()),
+                                "DECORATED fallback must not attach FLUENT_LIGHT decoration stylesheet"));
+            } finally {
+                unsupportedShell.dispose();
+            }
+
+            // 2. Supported compositor -> StageStyle.EXTENDED, returns true, installs Linux CSD when active
+            ConsoleShell supportedShell = new ConsoleShell(session, ThemeMode.LIGHT, false, path -> {});
+            Stage supportedStage = FxToolkitExtension.trackStage(new Stage());
+            boolean supportedExtended = ConsoleShell.configureStageStyle(supportedStage, () -> true);
+            Scene supportedScene = new Scene(supportedShell.root(), 1000, 680);
+            supportedStage.setScene(supportedScene);
+            supportedShell.attachToStage(supportedStage, supportedScene, supportedExtended, true);
+            supportedStage.show();
+            try {
+                assertAll(
+                        () -> assertTrue(supportedExtended,
+                                "Supported extended windows must return true"),
+                        () -> assertEquals(StageStyle.EXTENDED, supportedStage.getStyle(),
+                                "Supported extended windows must configure StageStyle.EXTENDED"),
+                        () -> assertFalse(FxTestNodes.descendants(
+                                        supportedShell.headerBar(), HeaderButtonGroup.class).isEmpty(),
+                                "Supported extended Linux stage must install HeaderButtonGroup"),
+                        () -> assertTrue(supportedScene.getStylesheets().contains(Decoration.FLUENT_LIGHT.getStylesheet()),
+                                "Supported extended Linux stage must attach FLUENT_LIGHT decoration stylesheet"));
+
+                // 3. RuntimeException guard remains intact if initStyle(EXTENDED) fails on an already-shown stage
+                assertFalse(ConsoleShell.configureStageStyle(supportedStage, () -> true),
+                        "Already-shown stage rejecting initStyle(EXTENDED) must fall back cleanly and return false");
+            } finally {
+                supportedShell.dispose();
+            }
+        });
     }
 
     @Test

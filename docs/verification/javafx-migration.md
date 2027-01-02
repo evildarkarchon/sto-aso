@@ -16,8 +16,8 @@ at the end of this record.
 - **Host OS:** Windows (`Microsoft Windows NT 10.0.26300.0`, x64)
 - **JDK:** Eclipse Temurin OpenJDK `25.0.4.1+1-LTS` (`JAVA_HOME=C:\OpenJDK\jdk-25`)
 - **Gradle Wrapper:** Gradle `9.7.1` (Configuration Cache enabled on all gates)
-- **Branch:** `phase-2f` branched off integration branch `feat/javafx-fluent-ui` (`edf92febda314d3d2ab2a5dd09f75326eb26a798`)
-- **Bundle under test:** `STO-ASO-2.0.0-SNAPSHOT-windows-x64.zip` (`47,932,434` bytes, SHA-256 `FCB4BE98E062FDB0DEDB7000CB9037D7244C823FCDABD9F5FE3BA362EE43AF3F`)
+- **Branch:** `review-fixes` branched off integration branch `feat/javafx-fluent-ui` (`ffc2a486094e65a6109af0edfcc806532b10ef47`)
+- **Bundle under test:** `STO-ASO-2.0.0-SNAPSHOT-windows-x64.zip` (`47,934,163` bytes, SHA-256 `7E6FA130B98AFC6ECA5C6A973A802D21037763492E532ED3B3F7C917D4D3F67C`)
 
 All Windows bundle, v1.x compatibility, portable-mode, and CLI drills ran inside
 an isolated temporary folder under `%TEMP%` outside the repository and removed
@@ -34,8 +34,8 @@ Exact command:
 
 Observed outcome:
 
-- **Result:** `BUILD SUCCESSFUL` (13 tasks executed, Gradle Configuration Cache reused).
-- **JUnit 5 dual-headless suite** (`java.awt.headless=true`, `glass.platform=headless`, `prism.order=sw`): **724 tests across 76 suites — 0 failures, 0 errors, 0 skipped** (summed from `build/test-results/test/TEST-*.xml`).
+- **Result:** `BUILD SUCCESSFUL` (13 tasks executed, Gradle Configuration Cache stored/reused).
+- **JUnit 5 dual-headless suite** (`java.awt.headless=true`, `glass.platform=headless`, `prism.order=sw`): **730 tests across 77 suites — 0 failures, 0 errors, 0 skipped** (summed from `build/test-results/test/TEST-*.xml`).
 - **Bootstrap and artifact probes:** `verifyAppJar`, `verifyExplodedBootstrap`, and `verifyPackagedBootstrap` all passed.
 - **Native-access & JavaFX warnings:** Zero JEP 472 restricted-method warnings and zero unsupported-JavaFX configuration warnings.
 - **`ArchitectureTest` (43 tests across 6 `@Nested` groups — 0 failures):**
@@ -110,7 +110,7 @@ Observed outcome:
 
 - **Result:** `BUILD SUCCESSFUL` (Configuration Cache enabled).
 - Produced self-contained Windows `app-image` and portable ZIP archive:
-  - `build/distributions/STO-ASO-2.0.0-SNAPSHOT-windows-x64.zip` (`47,932,434` bytes, SHA-256 `FCB4BE98E062FDB0DEDB7000CB9037D7244C823FCDABD9F5FE3BA362EE43AF3F`).
+  - `build/distributions/STO-ASO-2.0.0-SNAPSHOT-windows-x64.zip` (`47,934,163` bytes, SHA-256 `7E6FA130B98AFC6ECA5C6A973A802D21037763492E532ED3B3F7C917D4D3F67C`).
 - `verifyAppImage` confirmed bundled `STO-ASO.exe`, console launcher `ship-artwork-tool.exe`, custom `jlink` runtime, `app/data/` seed payload, and clean runtime probes.
 
 ## Gate 4: Live Windows Bundle, v1.x Data, Portable Mode, and CLI Drills

@@ -51,7 +51,7 @@ import java.util.function.Consumer;
 /**
  * Resolves the application data directory per ADR-0006, seeds bundled read-only
  * GameData when needed, and loads application state in one explicit order
- * before any Swing frame is constructed.
+ * before the JavaFX UI is mounted.
  */
 public final class AppBootstrap {
 
@@ -492,8 +492,9 @@ public final class AppBootstrap {
      * Resolves the single writable application data directory per ADR-0006:
      * explicit override ({@code -Daso.data.dir}, then {@code ASO_DATA_DIR}),
      * {@code jpackage} bundle resolution (Windows/Linux opt-in portable mode or
-     * OS-standard per-user default, always per-user on macOS), and unchanged
-     * non-{@code jpackage} ADR-0001 fallback order.
+     * OS-standard per-user default, always per-user on macOS), and legacy
+     * non-{@code jpackage} fallback order (candidate executable directory,
+     * working directory, then {@code ./data}).
      *
      * @return resolved data directory path
      */

@@ -75,6 +75,7 @@ class UiResourcesTest {
                 () -> assertEquals("Remove Ships", Strings.AdmiralWorkspace.TitleRemoveShips),
                 () -> assertEquals("CRIT", Strings.AssignmentEditor.LabelCRIT),
                 () -> assertEquals("Ship Usage", Strings.ShipUsage.Title),
+                () -> assertEquals("Scope", Strings.ShipUsage.LabelScope),
                 () -> assertEquals("Filter Ships", Strings.ShipFilter.TitleFilter),
                 () -> assertFalse(Strings.AdmiralWorkspace.MsgUnableToFindSolution.contains("<html")),
                 () -> assertFalse(Strings.AdmiraltyConsole.AboutSummary.contains("<html")));

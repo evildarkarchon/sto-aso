@@ -14,20 +14,9 @@ import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.resources.FluentIcon;
 import com.kor.admiralty.ui.resources.FxThread;
-import com.kor.admiralty.ui.resources.UiImages;
 import com.kor.admiralty.ui.workspace.AdmiralWorkspace;
-import javafx.geometry.Insets;
-import javafx.geometry.Pos;
 import javafx.scene.Parent;
-import javafx.scene.Scene;
-import javafx.scene.control.Button;
 import javafx.scene.control.Label;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Region;
-import javafx.scene.layout.VBox;
-import javafx.stage.Modality;
-import javafx.stage.Stage;
-import javafx.stage.StageStyle;
 import javafx.stage.Window;
 
 import java.beans.PropertyChangeEvent;
@@ -37,11 +26,9 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 
 import static com.kor.admiralty.ui.resources.Strings.AdmiraltyConsole.*;
-import static com.kor.admiralty.ui.resources.Strings.ShipFilter.LabelCancel;
 
 /**
  * Owns {@link Admirals} lifecycle, {@link IdentityHashMap}-backed live
@@ -289,45 +276,12 @@ final class AdmiralWorkspaceHost {
      * {@code Delete Admiral} (#117).
      */
     static Parent buildDeletionConfirmationContent(Admiral admiral, Consumer<Boolean> onResult) {
-        FxThread.requireApplicationThread("build Delete Admiral confirmation content");
         Objects.requireNonNull(admiral, "admiral");
-        Objects.requireNonNull(onResult, "onResult");
-
-        Label title = new Label(TitleConfirmDelete);
-        title.getStyleClass().add("aso-section-title");
-        title.setWrapText(true);
-        title.setMinHeight(Region.USE_PREF_SIZE);
-
-        Label message = new Label(String.format(MsgConfirmDeleteQuestion, displayName(admiral)));
-        message.getStyleClass().add("aso-details-value");
-        message.setWrapText(true);
-        message.setMaxWidth(Double.MAX_VALUE);
-        message.setMinHeight(Region.USE_PREF_SIZE);
-
-        VBox body = new VBox(10, title, message);
-        body.setPadding(new Insets(18, 20, 16, 20));
-        body.setPrefWidth(430.0);
-
-        Button cancelButton = new Button(LabelCancel);
-        cancelButton.getStyleClass().add("aso-subtle-button");
-        cancelButton.setMinWidth(Region.USE_PREF_SIZE);
-        cancelButton.setDefaultButton(true);
-        cancelButton.setCancelButton(true);
-        cancelButton.setOnAction(event -> onResult.accept(false));
-
-        Button deleteButton = new Button(LABEL_DELETE_ADMIRAL_ACTION);
-        deleteButton.getStyleClass().add("aso-danger-button");
-        deleteButton.setMinWidth(Region.USE_PREF_SIZE);
-        deleteButton.setDefaultButton(false);
-        deleteButton.setOnAction(event -> onResult.accept(true));
-
-        HBox footer = new HBox(8, cancelButton, deleteButton);
-        footer.setAlignment(Pos.CENTER_RIGHT);
-        footer.getStyleClass().add("aso-dialog-footer");
-
-        VBox root = new VBox(body, footer);
-        root.getStyleClass().add("aso-shell-root");
-        return root;
+        return ConfirmationDialogs.buildDestructiveContent(
+                TitleConfirmDelete,
+                String.format(MsgConfirmDeleteQuestion, displayName(admiral)),
+                LABEL_DELETE_ADMIRAL_ACTION,
+                onResult);
     }
 
     private void trackAdmiral(Admiral admiral) {
@@ -419,26 +373,11 @@ final class AdmiralWorkspaceHost {
 
     private static boolean confirmDeletionDialog(Sidebar<NavTarget> sidebar, Admiral admiral) {
         Window owner = sidebar.getScene() != null ? sidebar.getScene().getWindow() : null;
-        Stage dialog = new Stage(StageStyle.DECORATED);
-        dialog.initModality(Modality.WINDOW_MODAL);
-        if (owner != null && owner.isShowing()) {
-            dialog.initOwner(owner);
-        }
-        dialog.setTitle(TitleConfirmDelete);
-        dialog.setResizable(false);
-        dialog.getIcons().setAll(UiImages.appImage());
-
-        AtomicBoolean confirmed = new AtomicBoolean(false);
-        Parent content = buildDeletionConfirmationContent(admiral, accepted -> {
-            confirmed.set(Boolean.TRUE.equals(accepted));
-            dialog.close();
-        });
-        Scene scene = new Scene(content);
-        FluentThemeController.propagateTheme(owner, scene);
-        dialog.setScene(scene);
-        dialog.sizeToScene();
-        dialog.showAndWait();
-        return confirmed.get();
+        return ConfirmationDialogs.showDestructive(
+                owner,
+                TitleConfirmDelete,
+                String.format(MsgConfirmDeleteQuestion, displayName(admiral)),
+                LABEL_DELETE_ADMIRAL_ACTION);
     }
 
     private static final class TrackedAdmiral {

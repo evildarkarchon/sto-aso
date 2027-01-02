@@ -14,6 +14,7 @@ import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.cards.ShipCardCells;
 import com.kor.admiralty.ui.resources.FxThread;
 import com.kor.admiralty.ui.resources.Strings;
+import com.kor.admiralty.ui.resources.UiImages;
 import javafx.beans.binding.Bindings;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
@@ -227,12 +228,15 @@ public final class ShipFilterViews {
      * Builds the modal selection dialog root pane pairing {@code view} with a live
      * {@code "Add (N)"} / {@code "Remove (N)"} default button, {@code "Cancel"} button,
      * and immediate single-item double-click acceptance.
+     *
+     * @throws IllegalStateException if invoked outside the JavaFX Application Thread
      */
     static <E, O> Parent buildSelectionDialogContent(
             ShipFilterView<E, O> view,
             DialogKind kind,
             Consumer<List<E>> onAccept,
             Runnable onCancel) {
+        FxThread.requireApplicationThread("build Ship Filter selection dialog content");
         Objects.requireNonNull(view, "view");
         Objects.requireNonNull(kind, "kind");
         Objects.requireNonNull(onAccept, "onAccept");
@@ -271,12 +275,23 @@ public final class ShipFilterViews {
         return root;
     }
 
-    private static <E, O> List<E> showModalDialog(
+    /**
+     * Creates the configured modal {@link StageStyle#DECORATED} selection dialog
+     * stage without blocking on {@code showAndWait()}, enabling Headless Glass
+     * verification of modality, window icon, and theme propagation.
+     */
+    static <E, O> Stage createModalDialogStage(
             Window owner,
             ShipFilterView<E, O> view,
             String title,
-            DialogKind kind) {
-        FxThread.requireApplicationThread("show Ship Filter modal dialog");
+            DialogKind kind,
+            Consumer<List<E>> onAccept) {
+        FxThread.requireApplicationThread("create Ship Filter modal dialog stage");
+        Objects.requireNonNull(view, "view");
+        Objects.requireNonNull(title, "title");
+        Objects.requireNonNull(kind, "kind");
+        Objects.requireNonNull(onAccept, "onAccept");
+
         Stage stage = new Stage(StageStyle.DECORATED);
         stage.initModality(Modality.WINDOW_MODAL);
         if (owner != null) {
@@ -286,34 +301,31 @@ public final class ShipFilterViews {
         stage.setResizable(true);
         stage.setMinWidth(kind.minWidth());
         stage.setMinHeight(kind.minHeight());
+        stage.getIcons().setAll(UiImages.appImage());
 
-        AtomicReference<List<E>> result = new AtomicReference<>(List.of());
         Parent content = buildSelectionDialogContent(
                 view,
                 kind,
                 accepted -> {
-                    result.set(List.copyOf(accepted));
+                    onAccept.accept(List.copyOf(accepted));
                     stage.close();
                 },
                 stage::close);
 
         Scene scene = new Scene(content, kind.prefWidth(), kind.prefHeight());
-        if (owner != null && owner.getScene() != null) {
-            Scene ownerScene = owner.getScene();
-            if (!ownerScene.getStylesheets().isEmpty()) {
-                scene.getStylesheets().addAll(ownerScene.getStylesheets());
-            } else {
-                addDefaultStylesheet(scene);
-            }
-            if (ownerScene.getRoot() != null && ownerScene.getRoot().getStyleClass().contains("theme-dark")) {
-                content.getStyleClass().add("theme-dark");
-            }
-            scene.getPreferences().setColorScheme(ownerScene.getPreferences().getColorScheme());
-        } else {
-            addDefaultStylesheet(scene);
-        }
+        propagateTheme(owner, scene);
         stage.setScene(scene);
+        return stage;
+    }
 
+    private static <E, O> List<E> showModalDialog(
+            Window owner,
+            ShipFilterView<E, O> view,
+            String title,
+            DialogKind kind) {
+        FxThread.requireApplicationThread("show Ship Filter modal dialog");
+        AtomicReference<List<E>> result = new AtomicReference<>(List.of());
+        Stage stage = createModalDialogStage(owner, view, title, kind, result::set);
         try {
             stage.showAndWait();
         } finally {
@@ -322,9 +334,37 @@ public final class ShipFilterViews {
         return result.get();
     }
 
+    private static void propagateTheme(Window owner, Scene targetScene) {
+        FxThread.requireApplicationThread("propagate theme");
+        Objects.requireNonNull(targetScene, "targetScene");
+        if (owner != null && owner.getScene() != null) {
+            Scene ownerScene = owner.getScene();
+            if (!ownerScene.getStylesheets().isEmpty()) {
+                for (String stylesheet : ownerScene.getStylesheets()) {
+                    if (!targetScene.getStylesheets().contains(stylesheet)) {
+                        targetScene.getStylesheets().add(stylesheet);
+                    }
+                }
+            } else {
+                addDefaultStylesheet(targetScene);
+            }
+            if (ownerScene.getRoot() != null && targetScene.getRoot() != null) {
+                targetScene.getRoot().getStyleClass().removeAll("theme-dark", "theme-light");
+                if (ownerScene.getRoot().getStyleClass().contains("theme-dark")) {
+                    targetScene.getRoot().getStyleClass().add("theme-dark");
+                } else if (ownerScene.getRoot().getStyleClass().contains("theme-light")) {
+                    targetScene.getRoot().getStyleClass().add("theme-light");
+                }
+            }
+            targetScene.getPreferences().setColorScheme(ownerScene.getPreferences().getColorScheme());
+        } else {
+            addDefaultStylesheet(targetScene);
+        }
+    }
+
     private static void addDefaultStylesheet(Scene scene) {
         URL overrides = Strings.class.getResource("fluent-overrides.css");
-        if (overrides != null) {
+        if (overrides != null && !scene.getStylesheets().contains(overrides.toExternalForm())) {
             scene.getStylesheets().add(overrides.toExternalForm());
         }
     }

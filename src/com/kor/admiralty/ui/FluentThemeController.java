@@ -135,17 +135,25 @@ final class FluentThemeController {
      * Propagates stylesheets, root polarity class, and JavaFX 27
      * {@link Scene.Preferences} color scheme from {@code owner} to a modal dialog
      * {@code targetScene} so modal chrome matches the active shell theme.
+     *
+     * @throws IllegalStateException if invoked outside the JavaFX Application Thread
      */
     static void propagateTheme(Window owner, Scene targetScene) {
+        FxThread.requireApplicationThread("propagate theme");
         Objects.requireNonNull(targetScene, "targetScene");
         if (owner != null && owner.getScene() != null) {
             Scene ownerScene = owner.getScene();
             if (!ownerScene.getStylesheets().isEmpty()) {
-                targetScene.getStylesheets().addAll(ownerScene.getStylesheets());
+                for (String stylesheet : ownerScene.getStylesheets()) {
+                    if (!targetScene.getStylesheets().contains(stylesheet)) {
+                        targetScene.getStylesheets().add(stylesheet);
+                    }
+                }
             } else {
                 addDefaultOverridesStylesheet(targetScene);
             }
             if (ownerScene.getRoot() != null && targetScene.getRoot() != null) {
+                targetScene.getRoot().getStyleClass().removeAll("theme-dark", "theme-light");
                 if (ownerScene.getRoot().getStyleClass().contains("theme-dark")) {
                     targetScene.getRoot().getStyleClass().add("theme-dark");
                 } else if (ownerScene.getRoot().getStyleClass().contains("theme-light")) {
