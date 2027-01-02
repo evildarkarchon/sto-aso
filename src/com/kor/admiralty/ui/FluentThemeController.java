@@ -40,6 +40,7 @@ final class FluentThemeController {
     private static final Color NEAR_BLACK = Color.web("#111111");
     private static final double MIN_ACCENT_CONTRAST = 3.2;
     private static final double ADJUSTED_ACCENT_CONTRAST = 3.5;
+    private static final double MIN_WHITE_ON_ACCENT_CONTRAST = 3.5;
     private static final double MIN_ADJUSTABLE_SATURATION = 0.05;
 
     private final Scene scene;
@@ -259,7 +260,7 @@ final class FluentThemeController {
             accentTextColor = FLUENT_BLUE_DARK;
         }
         String accentTextHex = toHex(accentTextColor);
-        String accentOnHex = contrastRatio(resolved, Color.WHITE) >= contrastRatio(resolved, NEAR_BLACK)
+        String accentOnHex = contrastRatio(resolved, Color.WHITE) >= MIN_WHITE_ON_ACCENT_CONTRAST
                 ? "#FFFFFF"
                 : "#111111";
         String accentHoverHex = toHex(dark ? resolved.brighter() : resolved.darker());
