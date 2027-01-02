@@ -30,3 +30,7 @@ replay_pid*
 .codex/hooks.json*
 *.graphify-bak
 *.code-workspace
+/runtime/
+/app/
+sto-aso.exe
+ship-artwork-tool.exe
