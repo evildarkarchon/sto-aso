@@ -16,8 +16,8 @@ at the end of this record.
 - **Host OS:** Windows (`Microsoft Windows NT 10.0.26300.0`, x64)
 - **JDK:** Eclipse Temurin OpenJDK `25.0.4.1+1-LTS` (`JAVA_HOME=C:\OpenJDK\jdk-25`)
 - **Gradle Wrapper:** Gradle `9.7.1` (Configuration Cache enabled on all gates)
-- **Branch:** `review-fixes` branched off integration branch `feat/javafx-fluent-ui` (`ffc2a486094e65a6109af0edfcc806532b10ef47`)
-- **Bundle under test:** `STO-ASO-2.0.0-SNAPSHOT-windows-x64.zip` (`47,934,163` bytes, SHA-256 `7E6FA130B98AFC6ECA5C6A973A802D21037763492E532ED3B3F7C917D4D3F67C`)
+- **Branch:** `assignment-ux-fix` branched off integration branch `feat/javafx-fluent-ui` (`d2014fe6ebb18d68ced05dd7eca596da22fb4f54`)
+- **Bundle under test:** `STO-ASO-2.0.0-SNAPSHOT-windows-x64.zip` (`47,936,645` bytes, SHA-256 `5DB2F494F3377667B069038FECD32D9AC8DACD2FEF90AAE26456A15EC5E8C676`)
 
 All Windows bundle, v1.x compatibility, portable-mode, and CLI drills ran inside
 an isolated temporary folder under `%TEMP%` outside the repository and removed
@@ -35,7 +35,7 @@ Exact command:
 Observed outcome:
 
 - **Result:** `BUILD SUCCESSFUL` (13 tasks executed, Gradle Configuration Cache stored/reused).
-- **JUnit 5 dual-headless suite** (`java.awt.headless=true`, `glass.platform=headless`, `prism.order=sw`): **730 tests across 77 suites — 0 failures, 0 errors, 0 skipped** (summed from `build/test-results/test/TEST-*.xml`).
+- **JUnit 5 dual-headless suite** (`java.awt.headless=true`, `glass.platform=headless`, `prism.order=sw`): **734 tests across 77 suites — 0 failures, 0 errors, 0 skipped** (summed from `build/test-results/test/TEST-*.xml`).
 - **Bootstrap and artifact probes:** `verifyAppJar`, `verifyExplodedBootstrap`, and `verifyPackagedBootstrap` all passed.
 - **Native-access & JavaFX warnings:** Zero JEP 472 restricted-method warnings and zero unsupported-JavaFX configuration warnings.
 - **`ArchitectureTest` (43 tests across 6 `@Nested` groups — 0 failures):**
@@ -63,7 +63,7 @@ Exact commands:
 Observed outcome:
 
 - Captured **38 deterministic PNGs** under untracked `build/ui-visual-baselines/` using explicit `1280×800` `Scene` sizing (avoiding `JDK-8364201`'s headless `1000×1000` clip) and offline deterministic `GameData` + **Ship Artwork** fixtures (`UiVerificationFixture` / `OfflineAppSessionFixture`):
-  - **Light & Dark Variant A full-window `1280×800` gallery (20 PNGs):** Primary Ships, Primary Ships with expanded **Ship Filter**, One-Time Ships, Assignments (`1`-slot solved), Assignments (`3`-slot solved mixing reusable and **One-Time Ship** cards), Assignments with expanded inline numeric editor, Roster **Starship Traits**, **GameData** **Starship Traits** (`Enhanced Power Condensers` `##` ATX heading + `Delphic Phasing` 2-level nested bullets), **Ship Usage** (`Most Used`), and zero-**Admiral** empty state.
+  - **Light & Dark Variant A full-window `1280×800` gallery (20 PNGs):** Primary Ships, Primary Ships with expanded **Ship Filter**, One-Time Ships, Assignments (`1`-slot solved with default-expanded compact 2-row numeric editor), Assignments (`3`-slot solved mixing reusable and **One-Time Ship** cards), Assignments pre-Plan selection with default-expanded inline numeric editor, Roster **Starship Traits**, **GameData** **Starship Traits** (`Enhanced Power Condensers` `##` ATX heading + `Delphic Phasing` 2-level nested bullets), **Ship Usage** (`Most Used`), and zero-**Admiral** empty state.
   - **Light & Dark modal dialog content panes (16 PNGs):** `Add Active Ships`, `Add One-Time Ships`, `Remove Roster Cards`, `AboutDialog`, `ErrorDialog` (collapsed and expanded), Delete **Admiral** confirmation, and Clear **Ship Usage** confirmation.
   - **Live Ship Artwork swap pair (2 PNGs):** `live/live-before.png` and `live/live-after.png` verifying in-place fallback-to-specific replacement strictly inside the `64×64` **Ship Artwork** slot bounds.
 - `--compare` self-verification reported: `Visual comparison passed: 38 PNG(s) matched exactly.` (the temporary comparison directory was removed immediately afterward).
@@ -110,7 +110,7 @@ Observed outcome:
 
 - **Result:** `BUILD SUCCESSFUL` (Configuration Cache enabled).
 - Produced self-contained Windows `app-image` and portable ZIP archive:
-  - `build/distributions/STO-ASO-2.0.0-SNAPSHOT-windows-x64.zip` (`47,934,163` bytes, SHA-256 `7E6FA130B98AFC6ECA5C6A973A802D21037763492E532ED3B3F7C917D4D3F67C`).
+  - `build/distributions/STO-ASO-2.0.0-SNAPSHOT-windows-x64.zip` (`47,936,645` bytes, SHA-256 `5DB2F494F3377667B069038FECD32D9AC8DACD2FEF90AAE26456A15EC5E8C676`).
 - `verifyAppImage` confirmed bundled `STO-ASO.exe`, console launcher `ship-artwork-tool.exe`, custom `jlink` runtime, `app/data/` seed payload, and clean runtime probes.
 
 ## Gate 4: Live Windows Bundle, v1.x Data, Portable Mode, and CLI Drills

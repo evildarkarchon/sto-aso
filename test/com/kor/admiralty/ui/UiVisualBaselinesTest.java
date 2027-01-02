@@ -158,11 +158,11 @@ class UiVisualBaselinesTest {
         assertNotEquals(lightPrimary.getRGB(640, 12), darkPrimary.getRGB(640, 12),
                 "Light and Dark HeaderBar surface pixels must differ");
 
-        // Expanded inline numeric editor capture must visibly differ from collapsed 1-slot view
-        BufferedImage collapsed1Slot = ImageIO.read(outputDir.resolve("light/assignments-1slot-solved.png").toFile());
-        BufferedImage expandedNumeric = ImageIO.read(outputDir.resolve("light/assignments-numeric-editor.png").toFile());
-        assertFalse(imagesIdentical(collapsed1Slot, expandedNumeric),
-                "assignments-numeric-editor.png must visibly expand the inline 7-field numeric editor");
+        // Pre-Plan numeric editor capture must visibly differ from solved 1-slot view
+        BufferedImage solved1Slot = ImageIO.read(outputDir.resolve("light/assignments-1slot-solved.png").toFile());
+        BufferedImage prePlanNumeric = ImageIO.read(outputDir.resolve("light/assignments-numeric-editor.png").toFile());
+        assertFalse(imagesIdentical(solved1Slot, prePlanNumeric),
+                "assignments-numeric-editor.png must visibly differ from solved 1-slot view");
 
         // Live swap pair must differ strictly within a 64x64 artwork region
         Path liveBeforePath = outputDir.resolve("live/live-before.png");

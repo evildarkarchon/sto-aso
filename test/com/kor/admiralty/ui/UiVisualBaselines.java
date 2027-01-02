@@ -279,17 +279,16 @@ public final class UiVisualBaselines {
             });
             written++;
 
-            // 2. Assignments: expanded 7-field inline numeric editor
+            // 2. Assignments: pre-Plan selected Template/Event with default-expanded 2-row numeric editor
             captureShellView(session, themeMode, themeDir.resolve("assignments-numeric-editor.png"), shell -> {
                 AdmiralWorkspace workspace = findWorkspace(shell);
                 selectPivotTab(workspace, TabAssignments);
                 layoutRoot(shell.root());
                 selectAssignmentCombos(workspace, 0, "Chart the B'Tran Cluster", "First Contact Day");
-                layoutRoot(shell.root());
-                fireButton(workspace, LabelPlanAssignments);
                 TitledPane numericPane = findTitledPane(workspace, LabelEditNumbers);
-                numericPane.setAnimated(false);
-                numericPane.setExpanded(true);
+                if (!numericPane.isExpanded()) {
+                    throw new IllegalStateException("Expected '" + LabelEditNumbers + "' to start expanded");
+                }
             });
             written++;
 
