@@ -502,7 +502,7 @@ class AppBootstrapTest {
         assertAll(
                 () -> assertTrue(scheduler.scheduledRefreshes.isEmpty()),
                 () -> assertEquals(2, warnings.size(), "Both IOException and SecurityException must log WARNING"),
-                () -> assertInstanceOf(IOException.class, warnings.get(0).getThrown()),
+                () -> assertInstanceOf(IOException.class, warnings.getFirst().getThrown()),
                 () -> assertInstanceOf(SecurityException.class, warnings.get(1).getThrown()));
     }
 

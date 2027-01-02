@@ -16,21 +16,16 @@
  *******************************************************************************/
 package com.kor.admiralty;
 
-public class Globals {
+public final class Globals {
 
     public static final int MAX_ASSIGNMENTS = 3;
     public static final int SOLVER_DEPTH = 10;
     // GameData files must come from the repository that publishes their digest manifest.
     public static final String URL_UPDATE = "https://github.com/evildarkarchon/sto-aso/raw/master/%s";
     public static final String FILENAME_ADMIRALS = "admirals.xml";
-    public static boolean DEBUG;
+    public static final boolean DEBUG =
+            "ENTERPRISE".equals(System.getenv("USERDOMAIN")) || Boolean.getBoolean("aso.debug");
 
-    static {
-        try {
-            DEBUG = System.getenv("USERDOMAIN").equals("ENTERPRISE");
-        } catch (Throwable cause) {
-            DEBUG = false;
-        }
+    private Globals() {
     }
-
 }

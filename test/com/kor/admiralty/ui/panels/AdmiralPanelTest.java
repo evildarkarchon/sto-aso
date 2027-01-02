@@ -1488,16 +1488,16 @@ class AdmiralPanelTest {
                     () -> assertEquals(Assignment.empty(), admiral.getAssignment(0)),
                     () -> assertEquals(Assignment.empty(), admiral.getAssignment(1)),
                     () -> assertEquals(expectedInactive, admiral.getAssignment(2)),
-                    () -> assertEquals("~~ Select Assignment ~~", slot0Combos.get(0).getSelectedItem().toString()),
-                    () -> assertEquals("~~ Select Assignment ~~", comboEditorText(slot0Combos.get(0))),
+                    () -> assertEquals("~~ Select Assignment ~~", slot0Combos.getFirst().getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Assignment ~~", comboEditorText(slot0Combos.getFirst())),
                     () -> assertEquals("~~ Select Event ~~", slot0Combos.get(1).getSelectedItem().toString()),
                     () -> assertEquals("~~ Select Event ~~", comboEditorText(slot0Combos.get(1))),
-                    () -> assertEquals("~~ Select Assignment ~~", slot1Combos.get(0).getSelectedItem().toString()),
-                    () -> assertEquals("~~ Select Assignment ~~", comboEditorText(slot1Combos.get(0))),
+                    () -> assertEquals("~~ Select Assignment ~~", slot1Combos.getFirst().getSelectedItem().toString()),
+                    () -> assertEquals("~~ Select Assignment ~~", comboEditorText(slot1Combos.getFirst())),
                     () -> assertEquals("~~ Select Event ~~", slot1Combos.get(1).getSelectedItem().toString()),
                     () -> assertEquals("~~ Select Event ~~", comboEditorText(slot1Combos.get(1))),
-                    () -> assertEquals(inactiveTemplate.name(), slot2Combos.get(0).getSelectedItem().toString()),
-                    () -> assertEquals(inactiveTemplate.name(), comboEditorText(slot2Combos.get(0))),
+                    () -> assertEquals(inactiveTemplate.name(), slot2Combos.getFirst().getSelectedItem().toString()),
+                    () -> assertEquals(inactiveTemplate.name(), comboEditorText(slot2Combos.getFirst())),
                     () -> assertEquals(inactiveEvent.name(), slot2Combos.get(1).getSelectedItem().toString()),
                     () -> assertEquals(inactiveEvent.name(), comboEditorText(slot2Combos.get(1))),
                     () -> assertEquals(71, ((Number) formattedFieldAt(
@@ -2303,7 +2303,7 @@ class AdmiralPanelTest {
             buttonWithDescription(rosterPanel, DescImportShips).doClick();
             assertAll(
                     () -> assertEquals(2, recordedChoosers.size()),
-                    () -> assertEquals(renamedRosterFile.toFile(), recordedChoosers.get(0).getSelectedFile()),
+                    () -> assertEquals(renamedRosterFile.toFile(), recordedChoosers.getFirst().getSelectedFile()),
                     () -> assertEquals(renamedRosterFile.toFile(), recordedChoosers.get(1).getSelectedFile()));
 
             root.cbxFaction.setSelectedItem(PlayerFaction.Klingon);
@@ -2584,7 +2584,7 @@ class AdmiralPanelTest {
                     () -> assertTrue(slot0Summary.getText().startsWith("<html>ENG:")),
                     () -> assertEquals("UNTOUCHED_1", slot1Summary.getText()),
                     () -> assertEquals("UNTOUCHED_2", slot2Summary.getText()),
-                    () -> assertEquals(inactiveTemplate.name(), slot2Combos.get(0).getSelectedItem().toString()),
+                    () -> assertEquals(inactiveTemplate.name(), slot2Combos.getFirst().getSelectedItem().toString()),
                     () -> assertEquals(inactiveEvent.name(), slot2Combos.get(1).getSelectedItem().toString()),
                     () -> assertEquals(0, rosterEvents.get()));
 
@@ -2707,7 +2707,7 @@ class AdmiralPanelTest {
                     () -> assertEquals("UNTOUCHED_1", slot1Summary.getText()),
                     () -> assertEquals("UNTOUCHED_2", slot2Summary.getText()));
 
-            toggles.get(0).doClick();
+            toggles.getFirst().doClick();
             assertAll(
                     () -> assertEquals(1, threeSlotAdmiral.getAssignmentCount()),
                     () -> assertEquals(3, countEvents.get()),

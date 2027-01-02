@@ -551,8 +551,8 @@ class DesktopLaunchTest {
         assertAll(
                 () -> assertEquals(2, warnings.size(),
                         "Each failing window teardown must log one WARNING"),
-                () -> assertEquals(Level.WARNING, warnings.get(0).getLevel()),
-                () -> assertSame(mutatingFailure, warnings.get(0).getThrown()),
+                () -> assertEquals(Level.WARNING, warnings.getFirst().getLevel()),
+                () -> assertSame(mutatingFailure, warnings.getFirst().getThrown()),
                 () -> assertEquals(Level.WARNING, warnings.get(1).getLevel()),
                 () -> assertSame(readOnlyFailure, warnings.get(1).getThrown()));
     }

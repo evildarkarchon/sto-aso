@@ -51,7 +51,7 @@ public final class RosterTextTransfer {
     public static void exportShips(Path file, Collection<? extends Ship> ships) throws IOException {
         Objects.requireNonNull(file, "file");
         Objects.requireNonNull(ships, "ships");
-        List<String> lines = new ArrayList<String>(ships.size());
+        List<String> lines = new ArrayList<>(ships.size());
         for (Ship ship : ships) {
             lines.add(Objects.requireNonNull(ship, "ship").getName());
         }
@@ -75,7 +75,7 @@ public final class RosterTextTransfer {
     public static List<Ship> importShips(Path file, GameData gameData) throws IOException {
         Objects.requireNonNull(file, "file");
         Objects.requireNonNull(gameData, "gameData");
-        List<Ship> importedShips = new ArrayList<Ship>();
+        List<Ship> importedShips = new ArrayList<>();
         try (BufferedReader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             boolean firstLine = true;
             String line;

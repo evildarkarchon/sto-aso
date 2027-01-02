@@ -29,8 +29,6 @@ import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Supplier;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * Owns one application launch's resolved data directory, loaded GameData,
@@ -39,7 +37,7 @@ import java.util.logging.Logger;
  */
 public final class AppSession implements AutoCloseable {
 
-    private static final Logger LOGGER = Logger.getLogger(AppSession.class.getName());
+    private static final System.Logger LOGGER = System.getLogger(AppSession.class.getName());
 
     private final Path dataDirectory;
     private final GameData gameData;
@@ -340,8 +338,8 @@ public final class AppSession implements AutoCloseable {
      * Runs one background GameData Refresh operation and logs its immutable
      * outcome on the daemon executor thread. Programming failures
      * ({@link RuntimeException} or a {@code null} outcome) are logged at
-     * {@link Level#SEVERE} without propagating; fatal {@link Error}s are logged
-     * at {@link Level#SEVERE} and rethrown.
+     * {@link System.Logger.Level#ERROR} without propagating; fatal {@link Error}s
+     * are logged at {@link System.Logger.Level#ERROR} and rethrown.
      *
      * @param refreshOperation synchronous GameData Refresh operation
      */
@@ -350,10 +348,10 @@ public final class AppSession implements AutoCloseable {
         try {
             outcome = Objects.requireNonNull(refreshOperation.get(), "outcome");
         } catch (RuntimeException cause) {
-            LOGGER.log(Level.SEVERE, "GameData Refresh execution failure.", cause);
+            LOGGER.log(System.Logger.Level.ERROR, "GameData Refresh execution failure.", cause);
             return;
         } catch (Error cause) {
-            LOGGER.log(Level.SEVERE, "GameData Refresh execution failure.", cause);
+            LOGGER.log(System.Logger.Level.ERROR, "GameData Refresh execution failure.", cause);
             throw cause;
         }
         reportRefreshOutcome(outcome);
@@ -367,8 +365,11 @@ public final class AppSession implements AutoCloseable {
      */
     private static void reportRefreshOutcome(GameDataRefreshOutcome outcome) {
         switch (outcome.status()) {
-            case CURRENT -> LOGGER.info("GameData Refresh found the installed GameData current.");
-            case REFRESHED -> LOGGER.info(
+            case CURRENT -> LOGGER.log(
+                    System.Logger.Level.INFO,
+                    "GameData Refresh found the installed GameData current.");
+            case REFRESHED -> LOGGER.log(
+                    System.Logger.Level.INFO,
                     "GameData Refresh replaced " + outcome.changedFiles()
                             + "; restart ASO to apply the refreshed files.");
             case FAILED -> reportRefreshFailure(outcome);
@@ -376,7 +377,7 @@ public final class AppSession implements AutoCloseable {
 
         for (Throwable cleanupDiagnostic : outcome.cleanupDiagnostics()) {
             LOGGER.log(
-                    Level.WARNING,
+                    System.Logger.Level.WARNING,
                     "GameData Refresh cleanup warning; the primary outcome remains " + outcome.status() + ".",
                     cleanupDiagnostic);
         }
@@ -395,9 +396,9 @@ public final class AppSession implements AutoCloseable {
         }
 
         if (outcome.diagnosticCause().isPresent()) {
-            LOGGER.log(Level.WARNING, message, outcome.diagnosticCause().orElseThrow());
+            LOGGER.log(System.Logger.Level.WARNING, message, outcome.diagnosticCause().orElseThrow());
         } else {
-            LOGGER.warning(message);
+            LOGGER.log(System.Logger.Level.WARNING, message);
         }
     }
 

@@ -32,8 +32,10 @@ depth, locality, leverage); domain terms per `GLOSSARY.md`.
   single remote attempt and atomic-move fallback remain unchanged.
 - The sole intentional behavior correction is that a missing manifest followed by refresh failure remains due for
   retry. No live manifest is created or refreshed until the remote manifest has been validated.
-- Retries, explicit network timeouts, authenticated manifests, stronger digests, cross-process locking and crash
-  recovery are separate hardening opportunities.
+- Retries, authenticated manifests, stronger digests, cross-process locking and crash recovery remain separate
+  hardening opportunities. Explicit 15-second connect and request timeouts, `HttpClient.Redirect.NORMAL`, and
+  non-200 `IOException` rejection were subsequently added to `GitHubGameDataRefreshSource` via
+  `java.net.http.HttpClient` (#109 / #120).
 
 ## Deep module
 

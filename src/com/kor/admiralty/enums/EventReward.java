@@ -25,46 +25,23 @@ public enum EventReward {
     Maintenance50, Maintenance100;
 
     /**
-     * Utility function that returns a description of the reward.
-     *
-     * @param reward
-     * @return
-     */
-    private static String toString(EventReward reward) {
-        switch (reward) {
-            case EcS:
-                return "Small Energy Credit Package";
-            case EcM:
-                return "Medium Energy Credit Package";
-            case EcL:
-                return "Large Energy Credit Package";
-            case DilithiumS:
-                return "Small Dilithium Ore Package";
-            case DilithiumM:
-                return "Medium Dilithium Ore Package";
-            case DilithiumL:
-                return "Large Dilithium Ore Package";
-            case ResearchC:
-                return "Common R&D Materials Crate";
-            case ResearchU:
-                return "Uncommon R&D Materials Crate";
-            case ResearchR:
-                return "Rare R&D Materials Crate";
-            case ResearchVR:
-                return "Very Rare R&D Materials Crate";
-            case ResearchE:
-                return "Epic R&D Materials Crate";
-            case None:
-            default:
-                return "None";
-        }
-    }
-
-    /**
-     * Returns reward description
+     * Returns reward description.
      */
     @Override
     public String toString() {
-        return toString(this);
+        return switch (this) {
+            case EcS -> "Small Energy Credit Package";
+            case EcM -> "Medium Energy Credit Package";
+            case EcL -> "Large Energy Credit Package";
+            case DilithiumS -> "Small Dilithium Ore Package";
+            case DilithiumM -> "Medium Dilithium Ore Package";
+            case DilithiumL -> "Large Dilithium Ore Package";
+            case ResearchC -> "Common R&D Materials Crate";
+            case ResearchU -> "Uncommon R&D Materials Crate";
+            case ResearchR -> "Rare R&D Materials Crate";
+            case ResearchVR -> "Very Rare R&D Materials Crate";
+            case ResearchE -> "Epic R&D Materials Crate";
+            case None, Maintenance50, Maintenance100 -> "None";
+        };
     }
 }

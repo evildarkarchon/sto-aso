@@ -54,6 +54,10 @@ import java.util.function.Consumer;
 final class GameDataIngestion {
 
     private static final Charset LEGACY_GAME_DATA_CHARSET = Charset.forName("windows-1252");
+    private static final CSVFormat GAME_DATA_CSV_FORMAT = CSVFormat.EXCEL.builder()
+            .setHeader()
+            .setSkipHeaderRecord(true)
+            .get();
 
     private static final List<String> TRAIT_HEADERS = List.of("Trait", "Attributes", "Description");
     private static final List<String> SHIP_HEADERS = List.of(
@@ -140,7 +144,7 @@ final class GameDataIngestion {
      */
     private static SortedMap<String, StarshipTrait> parseTraits(Path file, String csvContent)
             throws GameDataLoadException {
-        SortedMap<String, StarshipTrait> traits = new TreeMap<String, StarshipTrait>();
+        SortedMap<String, StarshipTrait> traits = new TreeMap<>();
         parseCsv(file, csvContent, TRAIT_HEADERS, traits, record -> {
             String name = requireNonBlank(record.get("Trait"), "Trait");
             String attributes = record.get("Attributes").trim();
@@ -166,7 +170,7 @@ final class GameDataIngestion {
             Path file,
             String csvContent,
             Map<String, StarshipTrait> traits) throws GameDataLoadException {
-        SortedMap<String, Ship> ships = new TreeMap<String, Ship>();
+        SortedMap<String, Ship> ships = new TreeMap<>();
         parseCsv(file, csvContent, SHIP_HEADERS, ships, record -> {
             ShipFaction faction = ShipFaction.valueOf(record.get("Faction").trim());
             Tier tier = parseTier(record.get("Tier").trim());
@@ -198,7 +202,7 @@ final class GameDataIngestion {
      */
     private static SortedMap<String, String> parseRenamedShips(Path file, String csvContent)
             throws GameDataLoadException {
-        SortedMap<String, String> renamed = new TreeMap<String, String>();
+        SortedMap<String, String> renamed = new TreeMap<>();
         parseCsv(file, csvContent, RENAMED_HEADERS, renamed, record -> {
             String oldName = requireNonBlank(record.get("Old"), "Old");
             String newName = requireNonBlank(record.get("New"), "New");
@@ -218,7 +222,7 @@ final class GameDataIngestion {
      */
     private static SortedMap<String, Event> parseEvents(Path file, String csvContent)
             throws GameDataLoadException {
-        SortedMap<String, Event> events = new TreeMap<String, Event>();
+        SortedMap<String, Event> events = new TreeMap<>();
         parseCsv(file, csvContent, EVENT_HEADERS, events, record -> {
             String name = requireNonBlank(record.get("Event"), "Event");
             int eng = Integer.parseInt(record.get("Eng").trim());
@@ -243,7 +247,7 @@ final class GameDataIngestion {
      */
     private static SortedMap<String, AssignmentTemplate> parseAssignmentTemplates(Path file, String csvContent)
             throws GameDataLoadException {
-        SortedMap<String, AssignmentTemplate> assignmentTemplates = new TreeMap<String, AssignmentTemplate>();
+        SortedMap<String, AssignmentTemplate> assignmentTemplates = new TreeMap<>();
         parseCsv(file, csvContent, ASSIGNMENT_HEADERS, assignmentTemplates, record -> {
             // Normalize en-dashes potentially introduced by spreadsheet exports.
             String name = requireNonBlank(record.get("Assignment").replace('–', '-'), "Assignment");
@@ -280,7 +284,7 @@ final class GameDataIngestion {
             List<String> requiredHeaders,
             Map<?, ?> destination,
             Consumer<CSVRecord> recordConsumer) throws GameDataLoadException {
-        try (CSVParser parser = CSVFormat.EXCEL.withHeader().parse(new StringReader(csvContent))) {
+        try (CSVParser parser = GAME_DATA_CSV_FORMAT.parse(new StringReader(csvContent))) {
             Map<String, Integer> headerMap = parser.getHeaderMap();
             if (headerMap == null) {
                 throw new IllegalArgumentException("Missing CSV header row");

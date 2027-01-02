@@ -633,9 +633,9 @@ class AppSessionTest {
 
         List<LogRecord> records = handler.records();
         assertAll(
-                () -> assertEquals(Level.INFO, records.get(0).getLevel()),
-                () -> assertTrue(records.get(0).getMessage().contains("current")),
-                () -> assertFalse(records.get(0).getMessage().contains("failed")),
+                () -> assertEquals(Level.INFO, records.getFirst().getLevel()),
+                () -> assertTrue(records.getFirst().getMessage().contains("current")),
+                () -> assertFalse(records.getFirst().getMessage().contains("failed")),
                 () -> assertCleanupWarning(records.get(1), GameDataRefreshOutcome.Status.CURRENT, firstCleanup),
                 () -> assertCleanupWarning(records.get(2), GameDataRefreshOutcome.Status.CURRENT, secondCleanup),
                 () -> assertTrue(handler.allPublishedOffEventDispatchThread()),
@@ -659,10 +659,10 @@ class AppSessionTest {
 
         List<LogRecord> records = handler.records();
         assertAll(
-                () -> assertEquals(Level.INFO, records.get(0).getLevel()),
-                () -> assertTrue(records.get(0).getMessage().contains("ships.csv")),
-                () -> assertTrue(records.get(0).getMessage().contains("restart ASO")),
-                () -> assertFalse(records.get(0).getMessage().contains("failed")),
+                () -> assertEquals(Level.INFO, records.getFirst().getLevel()),
+                () -> assertTrue(records.getFirst().getMessage().contains("ships.csv")),
+                () -> assertTrue(records.getFirst().getMessage().contains("restart ASO")),
+                () -> assertFalse(records.getFirst().getMessage().contains("failed")),
                 () -> assertCleanupWarning(records.get(1), GameDataRefreshOutcome.Status.REFRESHED, cleanupDiagnostic),
                 () -> assertTrue(handler.allPublishedOffEventDispatchThread()),
                 () -> assertTrue(handler.allPublishedOnRefreshDaemonThread()));
@@ -764,7 +764,7 @@ class AppSessionTest {
         AppSession session = openSession(dataDirectory, () -> interruptingDelegate);
         RecordingHandler handler = new RecordingHandler(1);
         SESSION_LOGGER.addHandler(handler);
-        try {
+        try (session) {
             session.scheduleGameDataRefresh(new GameDataRefresh(dataDirectory));
             assertTrue(taskInFlight.await(5, TimeUnit.SECONDS), "Refresh task must enter daemon thread");
 
@@ -774,7 +774,6 @@ class AppSessionTest {
             assertTrue(realDaemonExecutor.awaitTermination(5, TimeUnit.SECONDS),
                     "Daemon refresh executor must terminate promptly");
         } finally {
-            session.close();
             realDaemonExecutor.shutdownNow();
             SESSION_LOGGER.removeHandler(handler);
         }
@@ -811,7 +810,7 @@ class AppSessionTest {
 
         RecordingHandler handler = new RecordingHandler(2);
         SESSION_LOGGER.addHandler(handler);
-        try {
+        try (session) {
             session.scheduleGameDataRefresh(() -> {
                 refreshInFlight.countDown();
                 // Simulate an uninterruptible post-interrupt commit phase during shutdownNow()
@@ -847,16 +846,15 @@ class AppSessionTest {
 
             assertTrue(handler.await(), "Post-close completed refresh must still emit its outcome logs");
         } finally {
-            session.close();
             SESSION_LOGGER.removeHandler(handler);
         }
 
         List<LogRecord> records = handler.records();
         assertAll(
                 () -> assertThrows(IllegalStateException.class, session::gameData),
-                () -> assertEquals(Level.INFO, records.get(0).getLevel()),
-                () -> assertTrue(records.get(0).getMessage().contains("ships.csv")),
-                () -> assertTrue(records.get(0).getMessage().contains("restart ASO")),
+                () -> assertEquals(Level.INFO, records.getFirst().getLevel()),
+                () -> assertTrue(records.getFirst().getMessage().contains("ships.csv")),
+                () -> assertTrue(records.getFirst().getMessage().contains("restart ASO")),
                 () -> assertCleanupWarning(records.get(1), GameDataRefreshOutcome.Status.REFRESHED, cleanupDiagnostic),
                 () -> assertTrue(handler.allPublishedOffEventDispatchThread()),
                 () -> assertTrue(handler.allPublishedOnRefreshDaemonThread()));
@@ -902,13 +900,12 @@ class AppSessionTest {
 
         RecordingHandler handler = new RecordingHandler(1);
         SESSION_LOGGER.addHandler(handler);
-        try {
+        try (session) {
             session.scheduleGameDataRefresh(refreshOperation);
             Runnable dispatched = executor.executedTasks.getFirst();
             dispatchAssertion.accept(dispatched);
             assertTrue(handler.await());
         } finally {
-            session.close();
             SESSION_LOGGER.removeHandler(handler);
         }
 
@@ -938,12 +935,11 @@ class AppSessionTest {
 
         RecordingHandler handler = new RecordingHandler(expectedRecords);
         SESSION_LOGGER.addHandler(handler);
-        try {
+        try (session) {
             session.scheduleGameDataRefresh(refreshOperation);
             assertTrue(handler.await(), "Expected " + expectedRecords + " GameData Refresh log record(s)");
             return handler;
         } finally {
-            session.close();
             SESSION_LOGGER.removeHandler(handler);
         }
     }

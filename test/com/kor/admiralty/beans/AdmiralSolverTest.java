@@ -139,7 +139,7 @@ class AdmiralSolverTest {
         Admiral admiral = new Admiral(GameData.builder().ships(List.of(alpha, beta)).build());
         admiral.addReusableShips(List.of(alpha, beta), RosterState.ACTIVE);
         admiral.setAssignment(0, Assignment.empty().withRequirements(10, 10, 10, 0).withEventCritRate(3));
-        RosterCard alphaCard = admiral.getRoster().getActiveCards().get(0);
+        RosterCard alphaCard = admiral.getRoster().getActiveCards().getFirst();
         RosterCard betaCard = admiral.getRoster().getActiveCards().get(1);
         long planningRevision = admiral.getPlanningRevision();
 
@@ -178,7 +178,7 @@ class AdmiralSolverTest {
         Ship beta = ship("Composite Beta");
         Admiral admiral = new Admiral(GameData.builder().ships(List.of(alpha, beta)).build());
         admiral.addReusableShips(List.of(alpha, beta), RosterState.ACTIVE);
-        RosterCard alphaCard = admiral.getRoster().getActiveCards().get(0);
+        RosterCard alphaCard = admiral.getRoster().getActiveCards().getFirst();
         RosterCard betaCard = admiral.getRoster().getActiveCards().get(1);
         long planningRevision = admiral.getPlanningRevision();
         AssignmentSolution first = new AssignmentSolution(3, planningRevision, 4, 5, 6,

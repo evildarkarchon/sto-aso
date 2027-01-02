@@ -529,20 +529,20 @@ class AdmiralScoringBaselineTest {
         RosterCard betaCard = activeCard(admiral, beta);
 
         List<CompositeSolution> one = admiral.solveAssignments();
-        assertSingleCardPerAssignment(one.get(0), zuluCard);
+        assertSingleCardPerAssignment(one.getFirst(), zuluCard);
         assertSingleCardPerAssignment(one.get(1), alphaCard);
         assertSingleCardPerAssignment(one.get(2), betaCard);
-        assertEquals(0.0d, one.get(0).getScore());
+        assertEquals(0.0d, one.getFirst().getScore());
         assertEquals(0.0d, one.get(1).getScore());
         assertEquals(0.0d, one.get(2).getScore());
         assertEquals(1.0d, one.get(3).getScore());
 
         admiral.setAssignmentCount(2);
         List<CompositeSolution> two = admiral.solveAssignments();
-        assertSingleCardPerAssignment(two.get(0), zuluCard, alphaCard);
+        assertSingleCardPerAssignment(two.getFirst(), zuluCard, alphaCard);
         assertSingleCardPerAssignment(two.get(1), zuluCard, betaCard);
         assertSingleCardPerAssignment(two.get(2), alphaCard, betaCard);
-        assertEquals(0.0d, two.get(0).getScore());
+        assertEquals(0.0d, two.getFirst().getScore());
 
         admiral.setAssignmentCount(3);
         CompositeSolution three = admiral.solveAssignments().getFirst();
@@ -565,7 +565,7 @@ class AdmiralScoringBaselineTest {
             require(admiral, index, 10, 10, 10);
         }
         RosterCard reusable = activeCard(admiral, shared);
-        RosterCard firstCopy = admiral.getRoster().getOneTimeCards().get(0);
+        RosterCard firstCopy = admiral.getRoster().getOneTimeCards().getFirst();
         RosterCard secondCopy = admiral.getRoster().getOneTimeCards().get(1);
         assertNotEquals(reusable.getId(), firstCopy.getId());
         assertNotEquals(firstCopy.getId(), secondCopy.getId());
@@ -606,9 +606,9 @@ class AdmiralScoringBaselineTest {
         List<CompositeSolution> solutions = admiral.solveAssignments();
 
         assertEquals(3, solutions.size());
-        assertSingleCardPerAssignment(solutions.get(0), zeroCard);
-        assertTrue(Double.isNaN(solutions.get(0).getSolution(0).getScore()));
-        assertTrue(Double.isNaN(solutions.get(0).getScore()));
+        assertSingleCardPerAssignment(solutions.getFirst(), zeroCard);
+        assertTrue(Double.isNaN(solutions.getFirst().getSolution(0).getScore()));
+        assertTrue(Double.isNaN(solutions.getFirst().getScore()));
         assertSingleCardPerAssignment(solutions.get(1), positiveCard);
         assertEquals(Double.POSITIVE_INFINITY, solutions.get(1).getScore());
         assertCards(solutions.get(2).getSolution(0), positiveCard, zeroCard);

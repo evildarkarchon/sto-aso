@@ -107,7 +107,7 @@ class ShipFilterTest {
 
         List<Ship> visible = filter.project(new ArrayList<Ship>(List.of(high, low)));
 
-        assertSame(low, visible.get(0));
+        assertSame(low, visible.getFirst());
         assertSame(high, visible.get(1));
         assertThrows(UnsupportedOperationException.class, () -> visible.add(low));
     }
@@ -155,7 +155,7 @@ class ShipFilterTest {
                 federation,
                 wrongRole));
 
-        assertSame(federation, visible.get(0));
+        assertSame(federation, visible.getFirst());
         assertSame(romulan, visible.get(1));
     }
 
@@ -357,7 +357,7 @@ class ShipFilterTest {
                 highCard,
                 equalCards.get(2),
                 excludedCard,
-                equalCards.get(0),
+                equalCards.getFirst(),
                 equalCards.get(1));
 
         List<RosterCard> visible = ShipFilters.rosterCards()
@@ -365,8 +365,8 @@ class ShipFilterTest {
                 .project(input);
 
         assertEquals(4, visible.size());
-        assertSame(equalCards.get(2), visible.get(0));
-        assertSame(equalCards.get(0), visible.get(1));
+        assertSame(equalCards.get(2), visible.getFirst());
+        assertSame(equalCards.getFirst(), visible.get(1));
         assertSame(equalCards.get(1), visible.get(2));
         assertSame(highCard, visible.get(3));
     }
@@ -545,7 +545,7 @@ class ShipFilterTest {
         List<Ship> visible = ShipFilters.ships().project(List.of(first, second));
 
         assertEquals(2, visible.size());
-        assertSame(first, visible.get(0));
+        assertSame(first, visible.getFirst());
         assertSame(second, visible.get(1));
     }
 

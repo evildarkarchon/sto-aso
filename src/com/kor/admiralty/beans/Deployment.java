@@ -17,10 +17,8 @@
 package com.kor.admiralty.beans;
 
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
-import java.util.stream.Collectors;
 
 /**
  * Immutable structured information about one committed Solution deployment.
@@ -43,14 +41,14 @@ public final class Deployment implements DeploymentOutcome {
      */
     Deployment(List<RosterCard> cards, RosterChange rosterChange) {
         Objects.requireNonNull(cards, "cards");
-        List<RosterCard> copiedCards = new ArrayList<RosterCard>(cards.size());
+        List<RosterCard> copiedCards = new ArrayList<>(cards.size());
         for (RosterCard card : cards) {
             copiedCards.add(Objects.requireNonNull(card, "cards contains null"));
         }
         if (copiedCards.isEmpty()) {
             throw new IllegalArgumentException("Deployment must contain at least one Roster card");
         }
-        this.cards = Collections.unmodifiableList(copiedCards);
+        this.cards = List.copyOf(copiedCards);
         reusableCards = cardsOfKind(copiedCards, RosterCardKind.REUSABLE);
         oneTimeCards = cardsOfKind(copiedCards, RosterCardKind.ONE_TIME);
         this.rosterChange = Objects.requireNonNull(rosterChange, "rosterChange");
@@ -64,9 +62,9 @@ public final class Deployment implements DeploymentOutcome {
      * @return immutable filtered list
      */
     private static List<RosterCard> cardsOfKind(List<RosterCard> cards, RosterCardKind kind) {
-        return Collections.unmodifiableList(cards.stream()
+        return cards.stream()
                 .filter(card -> card.getKind() == kind)
-                .collect(Collectors.toList()));
+                .toList();
     }
 
     /**

@@ -25,8 +25,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Objects;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * Replaces a single file by staging complete content into a unique sibling
@@ -36,7 +34,7 @@ import java.util.logging.Logger;
  */
 public final class AtomicFileReplacement {
 
-    private static final Logger LOGGER = Logger.getLogger(AtomicFileReplacement.class.getName());
+    private static final System.Logger LOGGER = System.getLogger(AtomicFileReplacement.class.getName());
 
     private AtomicFileReplacement() {
     }
@@ -111,7 +109,7 @@ public final class AtomicFileReplacement {
                     if (failure != null) {
                         failure.addSuppressed(cleanupFailure);
                     } else {
-                        LOGGER.log(Level.WARNING,
+                        LOGGER.log(System.Logger.Level.WARNING,
                                 "Cannot remove staging file: " + stagingFile,
                                 cleanupFailure);
                     }
@@ -181,7 +179,7 @@ public final class AtomicFileReplacement {
             Files.deleteIfExists(backup);
         } catch (IOException cleanupFailure) {
             // The newly installed file is valid; leftover rollback evidence is nonfatal.
-            LOGGER.log(Level.WARNING,
+            LOGGER.log(System.Logger.Level.WARNING,
                     "Cannot remove backup file: " + backup,
                     cleanupFailure);
         }

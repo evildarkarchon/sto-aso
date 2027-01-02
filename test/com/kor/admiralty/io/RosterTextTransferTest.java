@@ -84,7 +84,7 @@ class RosterTextTransferTest {
                 Files.readAllLines(file, StandardCharsets.UTF_8));
         List<Ship> imported = RosterTextTransfer.importShips(file, gameData);
         assertEquals(List.of(etoile, qonos), imported);
-        assertSame(etoile, imported.get(0));
+        assertSame(etoile, imported.getFirst());
         assertSame(qonos, imported.get(1));
     }
 
@@ -167,7 +167,7 @@ class RosterTextTransferTest {
 
         assertEquals(5, imported.size());
         assertEquals(List.of(alpha, alpha, beta, alpha, alpha), imported);
-        assertSame(alpha, imported.get(0));
+        assertSame(alpha, imported.getFirst());
         assertSame(alpha, imported.get(1));
         assertSame(beta, imported.get(2));
         assertSame(alpha, imported.get(3));

@@ -67,7 +67,7 @@ class ShipArtworkTimingTest {
     @Test
     void startupPersistsOnceWhenBatchCompletes() {
         try (ShipArtwork artwork = open(ships.subList(0, 3))) {
-            requests.get(0).accept(source());
+            requests.getFirst().accept(source());
             timing.advance(35);
             assertFalse(Files.exists(directory.resolve("ship-artwork-v2.zip")));
             requests.get(1).accept(source());

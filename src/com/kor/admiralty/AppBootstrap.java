@@ -34,8 +34,6 @@ import java.nio.file.Path;
 import java.security.CodeSource;
 import java.util.Collection;
 import java.util.Objects;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
 /**
  * Resolves the application data directory per ADR-0001 and loads application
@@ -43,7 +41,7 @@ import java.util.logging.Logger;
  */
 public final class AppBootstrap {
 
-    private static final Logger LOGGER = Logger.getLogger(AppBootstrap.class.getName());
+    private static final System.Logger LOGGER = System.getLogger(AppBootstrap.class.getName());
     private static final RefreshScheduler SESSION_REFRESH_SCHEDULER = AppSession::scheduleGameDataRefresh;
     private static final FreshnessChecks FILE_FRESHNESS_CHECKS = new FreshnessChecks() {
         /**
@@ -317,7 +315,9 @@ public final class AppBootstrap {
         try {
             return freshnessChecks.isGameDataRefreshDue(refresh);
         } catch (IOException | SecurityException cause) {
-            LOGGER.log(Level.WARNING, "Unable to inspect GameData freshness; startup will skip this refresh.", cause);
+            LOGGER.log(System.Logger.Level.WARNING,
+                    "Unable to inspect GameData freshness; startup will skip this refresh.",
+                    cause);
             return false;
         }
     }

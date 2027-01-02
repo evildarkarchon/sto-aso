@@ -1289,15 +1289,42 @@ class ArchitectureTest {
     }
 
     /**
-     * Verifies Globals declares no Swing or AWT imports alongside shared constants.
+     * Verifies Globals declares no Swing or AWT imports alongside shared constants,
+     * remains a sealed utility class with a private constructor and immutable DEBUG
+     * flag, and keeps AppBootstrapException final.
      *
-     * @throws IOException if the Globals source cannot be scanned
+     * @throws IOException          if the Globals source cannot be scanned
+     * @throws NoSuchFieldException if {@code Globals.DEBUG} is missing
      */
     @Test
-    void globalsDoesNotImportSwingOrAwt() throws IOException {
+    void globalsDoesNotImportSwingOrAwt() throws IOException, NoSuchFieldException {
         Path globalsSource = Path.of("src", "com", "kor", "admiralty", "Globals.java");
+        java.lang.reflect.Field debugField = Globals.class.getDeclaredField("DEBUG");
+        int debugModifiers = debugField.getModifiers();
+        List<java.lang.reflect.Constructor<?>> globalsConstructors = Arrays.stream(Globals.class.getDeclaredConstructors())
+                .filter(constructor -> !constructor.isSynthetic())
+                .toList();
 
         assertAll(
+                () -> assertTrue(Modifier.isPublic(Globals.class.getModifiers()),
+                        "Globals must remain public"),
+                () -> assertTrue(Modifier.isFinal(Globals.class.getModifiers()),
+                        "Globals must remain final"),
+                () -> assertEquals(List.of(), exposedConstructors(Globals.class),
+                        "Globals must not expose public or protected constructors"),
+                () -> assertEquals(1, globalsConstructors.size(),
+                        "Globals must declare only its private constructor"),
+                () -> assertTrue(Modifier.isPrivate(globalsConstructors.getFirst().getModifiers()),
+                        "Globals constructor must remain private"),
+                () -> assertTrue(Modifier.isPublic(debugModifiers)
+                                && Modifier.isStatic(debugModifiers)
+                                && Modifier.isFinal(debugModifiers)
+                                && debugField.getType() == boolean.class,
+                        "Globals.DEBUG must remain a public static final boolean constant"),
+                () -> assertTrue(Modifier.isPublic(AppBootstrapException.class.getModifiers()),
+                        "AppBootstrapException must remain public"),
+                () -> assertTrue(Modifier.isFinal(AppBootstrapException.class.getModifiers()),
+                        "AppBootstrapException must remain final"),
                 () -> assertNoImport(globalsSource, "javax.swing"),
                 () -> assertNoImport(globalsSource, "java.awt"));
     }
@@ -1393,8 +1420,8 @@ class ArchitectureTest {
         Path beansRoot = Path.of("src", "com", "kor", "admiralty", "beans");
 
         assertAll(
-                () -> assertNoImport(beansRoot.resolve("Admiral.java"), "javax.xml.bind"),
-                () -> assertNoImport(beansRoot.resolve("Admirals.java"), "javax.xml.bind"));
+                () -> assertNoImport(beansRoot.resolve("Admiral.java"), "jakarta.xml.bind"),
+                () -> assertNoImport(beansRoot.resolve("Admirals.java"), "jakarta.xml.bind"));
     }
 
     /**
@@ -1426,7 +1453,45 @@ class ArchitectureTest {
         Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
         Path admiralsStore = sourceRoot.resolve("io/AdmiralsStore.java");
 
-        assertOnlyFileImports(sourceRoot, "javax.xml.bind", admiralsStore);
+        assertOnlyFileImports(sourceRoot, "jakarta.xml.bind", admiralsStore);
+    }
+
+    /**
+     * Bans legacy {@code javax.xml.bind} imports and qualified references across
+     * all production sources now that Admirals XML persistence uses Jakarta XML
+     * Binding 4.
+     *
+     * @throws IOException if production sources cannot be scanned
+     */
+    @Test
+    void productionSourcesDoNotUseLegacyJavaxXmlBind() throws IOException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        assertNoImport(sourceRoot, "javax.xml.bind");
+
+        Pattern qualifiedLegacyJaxb = Pattern.compile("\\bjavax\\s*\\.\\s*xml\\s*\\.\\s*bind\\b");
+        for (Path source : javaSourcesUnder(sourceRoot)) {
+            String code = codeTokensOnly(Files.readString(source));
+            assertFalse(
+                    qualifiedLegacyJaxb.matcher(code).find(),
+                    () -> source + " must not reference legacy javax.xml.bind");
+        }
+    }
+
+    /**
+     * Verifies non-UI production sources standardize on {@link System.Logger}
+     * rather than importing {@code java.util.logging}.
+     *
+     * @throws IOException if production sources cannot be scanned
+     */
+    @Test
+    void nonUiProductionSourcesDoNotImportJavaUtilLogging() throws IOException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        Path uiRoot = sourceRoot.resolve("ui");
+        for (Path source : javaSourcesUnder(sourceRoot)) {
+            if (!source.startsWith(uiRoot)) {
+                assertNoImport(source, "java.util.logging");
+            }
+        }
     }
 
     /**
@@ -1827,8 +1892,8 @@ class ArchitectureTest {
                 .toList();
         List<String> statefulJaxbFields = Arrays.stream(store.getDeclaredFields())
                 .filter(field -> !field.isSynthetic())
-                .filter(field -> javax.xml.bind.Marshaller.class.isAssignableFrom(field.getType())
-                        || javax.xml.bind.Unmarshaller.class.isAssignableFrom(field.getType()))
+                .filter(field -> jakarta.xml.bind.Marshaller.class.isAssignableFrom(field.getType())
+                        || jakarta.xml.bind.Unmarshaller.class.isAssignableFrom(field.getType()))
                 .map(field -> field.getName())
                 .sorted()
                 .toList();
@@ -1879,7 +1944,7 @@ class ArchitectureTest {
                         "RosterTextTransfer must not expose public or protected constructors"),
                 () -> assertEquals(List.of("exportShips", "importShips"), declaredPublicMethods,
                         "RosterTextTransfer must declare only exportShips and importShips as public methods"),
-                () -> assertNoImport(transferSource, "javax.xml.bind"),
+                () -> assertNoImport(transferSource, "jakarta.xml.bind"),
                 () -> assertNoImport(transferSource, "com.kor.admiralty.ui"),
                 () -> assertNoImport(transferSource, "javax.swing"),
                 () -> assertNoImport(transferSource, "java.awt"));
@@ -1953,7 +2018,7 @@ class ArchitectureTest {
                         "FileMover.move must return void"),
                 () -> assertTrue(moveMethod.isVarArgs(),
                         "FileMover.move must accept varargs CopyOption"),
-                () -> assertNoImport(replacementSource, "javax.xml.bind"),
+                () -> assertNoImport(replacementSource, "jakarta.xml.bind"),
                 () -> assertNoUiImports(ioRoot, List.of("AtomicFileReplacement.java")));
     }
 

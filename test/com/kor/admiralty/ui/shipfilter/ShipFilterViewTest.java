@@ -80,12 +80,10 @@ class ShipFilterViewTest {
     private ShipArtwork artworkFor(List<?> entries) {
         List<Ship> ships = new ArrayList<>();
         for (Object entry : entries) {
-            if (entry instanceof Ship ship) {
-                ships.add(ship);
-            } else if (entry instanceof RosterCard card) {
-                ships.add(card.getShip());
-            } else {
-                throw new IllegalArgumentException("Unsupported test entry: " + entry);
+            switch (entry) {
+                case Ship ship -> ships.add(ship);
+                case RosterCard card -> ships.add(card.getShip());
+                case null, default -> throw new IllegalArgumentException("Unsupported test entry: " + entry);
             }
         }
         ShipArtwork artwork = ShipArtworkTestFixture.offline(directory, ships);
@@ -104,7 +102,7 @@ class ShipFilterViewTest {
         SwingUtilities.invokeAndWait(() -> {
             List<RosterCard> cards = rosterCards(ship("Repeated", ShipFaction.Universal), 3);
             ShipFilterView<RosterCard, ShipSortOrder> view = viewsFor(cards)
-                    .oneTimeRoster(List.of(cards.get(2), cards.get(0)));
+                    .oneTimeRoster(List.of(cards.get(2), cards.getFirst()));
             JList<?> list = child(view, JList.class);
             list.setSelectedIndex(1);
             int[] events = new int[1];
@@ -112,14 +110,14 @@ class ShipFilterViewTest {
             view.orderBy(ShipSortOrder.Default);
             events[0] = 0;
 
-            view.present(List.of(cards.get(0), cards.get(1)));
+            view.present(List.of(cards.getFirst(), cards.get(1)));
             assertEquals(1, events[0]);
-            assertSame(cards.get(0), list.getSelectedValue());
+            assertSame(cards.getFirst(), list.getSelectedValue());
             assertSame(cards.get(1), list.getModel().getElementAt(1));
             view.present(List.of(cards.get(2), cards.get(1)));
             assertEquals(2, events[0]);
             assertTrue(list.isSelectionEmpty());
-            assertThrows(NullPointerException.class, () -> view.present(java.util.Arrays.asList(cards.get(0), null)));
+            assertThrows(NullPointerException.class, () -> view.present(java.util.Arrays.asList(cards.getFirst(), null)));
             assertEquals(2, events[0]);
             assertSame(cards.get(2), list.getModel().getElementAt(0));
             assertThrows(NoSuchElementException.class, () -> child(view, JCheckBox.class));
@@ -189,12 +187,12 @@ class ShipFilterViewTest {
         SwingUtilities.invokeAndWait(() -> {
             List<RosterCard> cards = rosterCards(ship("Repeated", ShipFaction.Universal), 3);
             ShipFilterView<RosterCard, ShipSortOrder> view = viewsFor(cards)
-                    .reusableRoster(List.of(cards.get(2), cards.get(0), cards.get(1)));
+                    .reusableRoster(List.of(cards.get(2), cards.getFirst(), cards.get(1)));
             JList<?> list = child(view, JList.class);
             list.setSelectedIndices(new int[]{2, 0});
             AtomicReference<List<RosterCard>> selected = new AtomicReference<>();
             view.actOnSelection(selected::set);
-            assertSame(cards.get(2), selected.get().get(0));
+            assertSame(cards.get(2), selected.get().getFirst());
             assertSame(cards.get(1), selected.get().get(1));
             assertThrows(UnsupportedOperationException.class, () -> selected.get().clear());
 
@@ -212,7 +210,7 @@ class ShipFilterViewTest {
             click(list, 350, 2, MouseEvent.BUTTON1);
             assertTrue(activated.isEmpty());
             click(list, 77, 2, MouseEvent.BUTTON1);
-            assertSame(cards.get(0), activated.getFirst());
+            assertSame(cards.getFirst(), activated.getFirst());
             assertEquals(1, activated.size());
 
             view.present(List.of());
@@ -745,7 +743,7 @@ class ShipFilterViewTest {
         List<RosterCard> input = List.of(
                 zuluCard,
                 equalCards.get(2),
-                equalCards.get(0),
+                equalCards.getFirst(),
                 equalCards.get(1));
 
         SwingUtilities.invokeAndWait(() -> {
@@ -761,7 +759,7 @@ class ShipFilterViewTest {
                             () -> child(view, ShipDetailsPanel.class)),
                     () -> assertEquals(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION, list.getSelectionMode()),
                     () -> assertSame(equalCards.get(2), list.getModel().getElementAt(0)),
-                    () -> assertSame(equalCards.get(0), list.getModel().getElementAt(1)),
+                    () -> assertSame(equalCards.getFirst(), list.getModel().getElementAt(1)),
                     () -> assertSame(equalCards.get(1), list.getModel().getElementAt(2)),
                     () -> assertSame(zuluCard, list.getModel().getElementAt(3)));
         });

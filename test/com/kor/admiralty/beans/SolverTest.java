@@ -22,13 +22,13 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -82,8 +82,8 @@ class SolverTest {
         RosterCard[] selected = solutions.getFirst().getSolution(0).getRosterCards();
         assertSame(cards.get(2), selected[0]);
         assertSame(cards.get(1), selected[1]);
-        assertSame(cards.get(0), selected[2]);
-        assertEquals(List.of(cards.get(2), cards.get(1), cards.get(0)),
+        assertSame(cards.getFirst(), selected[2]);
+        assertEquals(List.of(cards.get(2), cards.get(1), cards.getFirst()),
                 solutions.getFirst().getRosterCards());
         assertEquals(7L, solutions.getFirst().getPlanningRevision());
     }
@@ -97,11 +97,11 @@ class SolverTest {
         List<RosterCard> cards = cards(2, 0);
         List<CompositeSolution> solutions = Solver.solve(List.of(assignment(10)), cards, 10, 0L);
         assertEquals(3, solutions.size());
-        assertArrayEquals(new RosterCard[]{cards.get(0), null, null},
-                solutions.get(0).getSolution(0).getRosterCards());
+        assertArrayEquals(new RosterCard[]{cards.getFirst(), null, null},
+                solutions.getFirst().getSolution(0).getRosterCards());
         assertArrayEquals(new RosterCard[]{cards.get(1), null, null},
                 solutions.get(1).getSolution(0).getRosterCards());
-        assertArrayEquals(new RosterCard[]{cards.get(1), cards.get(0), null},
+        assertArrayEquals(new RosterCard[]{cards.get(1), cards.getFirst(), null},
                 solutions.get(2).getSolution(0).getRosterCards());
     }
 
@@ -122,7 +122,7 @@ class SolverTest {
                 System.getProperty("java.class.path"), SmallHeapProbe.class.getName())
                 .redirectErrorStream(true).redirectOutput(output.toFile()).start();
         try {
-            assertTrue(process.waitFor(60, TimeUnit.SECONDS), "Solver did not finish within 60 seconds");
+            assertTrue(process.waitFor(Duration.ofMinutes(1)), "Solver did not finish within 60 seconds");
             String result = Files.readString(output);
             assertEquals(0, process.exitValue(), result);
             assertEquals(List.of(

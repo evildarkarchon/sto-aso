@@ -128,10 +128,12 @@ class ShipArtworkRecoveryTest {
     /** A highly compressed required entry must be rejected before its full contents are retained. */
     @Test
     void oversizedCompressedEntryIsQuarantinedBeforeFallback() throws Exception {
-        byte[] prefix = ("schema.version=2\n"
-                + "recipe.version=1\n"
-                + "source.count=0\n"
-                + "entry.count=0\n").getBytes(StandardCharsets.UTF_8);
+        byte[] prefix = """
+                schema.version=2
+                recipe.version=1
+                source.count=0
+                entry.count=0
+                """.getBytes(StandardCharsets.UTF_8);
         byte[] manifest = Arrays.copyOf(prefix, 2 * 1024 * 1024);
         Arrays.fill(manifest, prefix.length, manifest.length, (byte) '\n');
         Path archive = directory.resolve(ShipArtworkArchive.FILENAME);

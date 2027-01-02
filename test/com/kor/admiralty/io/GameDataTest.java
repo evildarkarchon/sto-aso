@@ -205,6 +205,18 @@ class GameDataTest {
     }
 
     /**
+     * Verifies a zero-byte CSV file with no header row fails load with exact file
+     * attribution.
+     *
+     * @throws IOException if temporary fixtures cannot be created
+     */
+    @Test
+    void zeroByteCsvFileThrowsCheckedLoadExceptionAttributedToFile() throws IOException {
+        assertSingleFileFailure("events.csv", "");
+        assertSingleFileFailure("ships.csv", "");
+    }
+
+    /**
      * Verifies one malformed Ship record fails the whole load instead of publishing
      * partial data.
      *
