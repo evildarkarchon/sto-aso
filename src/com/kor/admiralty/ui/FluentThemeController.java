@@ -37,7 +37,6 @@ final class FluentThemeController {
     private static final Color FLUENT_BLUE_DARK = Color.web("#60CDFF");
     private static final Color LIGHT_SURFACE = Color.web("#FFFFFF");
     private static final Color DARK_SURFACE = Color.web("#2B2B2B");
-    private static final Color NEAR_BLACK = Color.web("#111111");
     private static final double MIN_ACCENT_CONTRAST = 3.2;
     private static final double ADJUSTED_ACCENT_CONTRAST = 3.5;
     private static final double MIN_WHITE_ON_ACCENT_CONTRAST = 3.5;

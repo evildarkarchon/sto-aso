@@ -23,7 +23,7 @@ ASO keeps **GameData** (`ships.csv`, `renamed.csv`, `traits.csv`, `events.csv`, 
 
 ASO 2.0 preserves full compatibility with v1.x `admirals.xml` files and `ship-artwork-v2.zip` **Icon Cache** archives:
 
-1. Extract the new `STO-ASO-2.0.0-*-portable` archive to a clean folder and launch **STO-ASO** once so it initializes and seeds your OS per-user data folder.
+1. Extract the new `STO-ASO-<version>-<os>-<arch>.zip` / `.tar.gz` archive to a clean folder and launch **STO-ASO** once so it initializes and seeds your OS per-user data folder.
 2. Open **About (`F1`) → Open Data Folder**, then close **STO-ASO**.
 3. Copy your v1.x `admirals.xml` (and optionally your existing `ship-artwork-v2.zip`) into that per-user data folder, replacing the newly created empty `admirals.xml`.
 4. Re-launch **STO-ASO**. Your **Admirals**, **Rosters**, **Ship Usage**, and **Icon Cache** load directly without rebuilding artwork.

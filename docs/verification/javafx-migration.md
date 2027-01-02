@@ -64,7 +64,7 @@ Observed outcome:
 
 - Captured **38 deterministic PNGs** under untracked `build/ui-visual-baselines/` using explicit `1280×800` `Scene` sizing (avoiding `JDK-8364201`'s headless `1000×1000` clip) and offline deterministic `GameData` + **Ship Artwork** fixtures (`UiVerificationFixture` / `OfflineAppSessionFixture`):
   - **Light & Dark Variant A full-window `1280×800` gallery (20 PNGs):** Primary Ships, Primary Ships with expanded **Ship Filter**, One-Time Ships, Assignments (`1`-slot solved), Assignments (`3`-slot solved mixing reusable and **One-Time Ship** cards), Assignments with expanded inline numeric editor, Roster **Starship Traits**, **GameData** **Starship Traits** (`Enhanced Power Condensers` `##` ATX heading + `Delphic Phasing` 2-level nested bullets), **Ship Usage** (`Most Used`), and zero-**Admiral** empty state.
-  - **Light & Dark modal dialog content panes (16 PNGs):** `Add Active Ships`, `Add Maintenance Ships`, `Add One-Time Ships`, `Select Ships for Ship Filter`, `Add Admiral`, `AboutDialog`, `ErrorDialog`, and Delete **Admiral** confirmation.
+  - **Light & Dark modal dialog content panes (16 PNGs):** `Add Active Ships`, `Add One-Time Ships`, `Remove Roster Cards`, `AboutDialog`, `ErrorDialog` (collapsed and expanded), Delete **Admiral** confirmation, and Clear **Ship Usage** confirmation.
   - **Live Ship Artwork swap pair (2 PNGs):** `live/live-before.png` and `live/live-after.png` verifying in-place fallback-to-specific replacement strictly inside the `64×64` **Ship Artwork** slot bounds.
 - `--compare` self-verification reported: `Visual comparison passed: 38 PNG(s) matched exactly.` (the temporary comparison directory was removed immediately afterward).
 - Zero `CssStyleHelper` warnings in capture logs.
@@ -87,7 +87,7 @@ Exact command:
 Observed outcome:
 
 - Ran against the real non-headless Windows Glass toolkit (`java.awt.headless=false`, Configuration Cache enabled) with all **6 programmatic checks passing**:
-  1. `StageStyle.EXTENDED` + `HeaderBar` live show, resize (`1280×800` → `1040×720`), `alwaysOnTop` pin toggle, and Light/Dark/System theme cycling (`style=EXTENDED`, `headerBar=1264x44`).
+  1. `StageStyle.EXTENDED` + `HeaderBar` live show, resize (`1280×800` → `1120×720`), `alwaysOnTop` pin toggle, and Light/Dark/System theme cycling (`style=EXTENDED`, `headerBar=1264x44`).
   2. Linux CSD `HeaderButtonGroup` install/uninstall and `StageStyle.DECORATED` fallback verification.
   3. Real modal `showAndWait()` accept, cancel, and window-close flows on `ShipFilterViews` selection dialogs.
   4. Real modal Delete **Admiral** confirmation verifying Cancel-by-default semantics.
