@@ -162,6 +162,19 @@ tasks.register<JavaExec>("validateGameData") {
     // The task supplies no target itself; every invocation must pass --icons-directory via --args.
 }
 
+tasks.register<JavaExec>("shipFilterDiagnostic") {
+    group = "verification"
+    description = "Runs the headless Ship Filter diagnostic against resolved GameData."
+    dependsOn(tasks.classes)
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+    mainClass = "com.kor.admiralty.ui.ShipFilterDiagnostic"
+    classpath = sourceSets.main.get().runtimeClasspath
+    systemProperty("java.awt.headless", "true")
+    workingDir = rootProject.projectDir
+}
+
 val shipArtworkToolScripts = tasks.register<CreateStartScripts>("shipArtworkToolScripts") {
     description = "Generates direct Ship Artwork tool launchers that preserve its exit statuses."
     dependsOn(tasks.jar)
