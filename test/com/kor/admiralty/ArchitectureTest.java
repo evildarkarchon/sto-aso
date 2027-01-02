@@ -134,16 +134,16 @@ class ArchitectureTest {
     }
 
     /**
-     * Enforces retirement of public {@code ui.util.AutoCompletion}, keeps
-     * {@code AssignmentPanel} free of {@code com.kor.admiralty.ui.util} imports,
-     * preserves {@code TextFileFilter}, and locks {@code ComboBoxAutoCompletion}
-     * as a package-private {@code final} helper in {@code com.kor.admiralty.ui}.
+     * Enforces permanent retirement of {@code com.kor.admiralty.ui.util}
+     * ({@code AutoCompletion} and {@code TextFileFilter}) across all production
+     * sources and locks {@code ComboBoxAutoCompletion} as a package-private
+     * {@code final} helper in {@code com.kor.admiralty.ui}.
      *
      * @throws IOException            if production sources cannot be scanned
      * @throws ClassNotFoundException if {@code ComboBoxAutoCompletion} is missing
      */
     @Test
-    void comboBoxAutoCompletionIsInternalizedAndRetiredUtilAutoCompletionIsAbsent()
+    void comboBoxAutoCompletionIsInternalizedAndUiUtilPackageIsRetired()
             throws IOException, ClassNotFoundException {
         Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
         List<Path> productionSources = javaSourcesUnder(sourceRoot);
@@ -152,6 +152,11 @@ class ArchitectureTest {
                 .count();
         long retiredAutoCompletionDeclarations = countSourcesDeclaringType(
                 productionSources, "AutoCompletion");
+        long retiredTextFileFilterFiles = productionSources.stream()
+                .filter(path -> path.getFileName().toString().equals("TextFileFilter.java"))
+                .count();
+        long retiredTextFileFilterDeclarations = countSourcesDeclaringType(
+                productionSources, "TextFileFilter");
 
         Class<?> autoCompletion = Class.forName("com.kor.admiralty.ui.ComboBoxAutoCompletion");
         int modifiers = autoCompletion.getModifiers();
@@ -195,10 +200,16 @@ class ArchitectureTest {
                         "Retired AutoCompletion.java file must not return anywhere"),
                 () -> assertEquals(0L, retiredAutoCompletionDeclarations,
                         "Retired AutoCompletion type must not return"),
-                () -> assertTrue(Files.exists(sourceRoot.resolve("ui/util/TextFileFilter.java")),
-                        "TextFileFilter must remain in com.kor.admiralty.ui.util"),
-                () -> assertNoImport(sourceRoot.resolve("ui/AssignmentPanel.java"),
-                        "com.kor.admiralty.ui.util"),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/util/TextFileFilter.java")),
+                        "Retired ui.util.TextFileFilter source must remain deleted"),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/util")),
+                        "Retired ui.util package directory must remain deleted"),
+                () -> assertEquals(0L, retiredTextFileFilterFiles,
+                        "Retired TextFileFilter.java file must not return anywhere"),
+                () -> assertEquals(0L, retiredTextFileFilterDeclarations,
+                        "Retired TextFileFilter type must not return"),
+                () -> assertNoImport(sourceRoot, "com.kor.admiralty.ui.util"),
+                () -> assertNoTypeReference(sourceRoot, "TextFileFilter"),
                 () -> assertFalse(Modifier.isPublic(modifiers),
                         "ComboBoxAutoCompletion must not be public"),
                 () -> assertFalse(Modifier.isProtected(modifiers),
