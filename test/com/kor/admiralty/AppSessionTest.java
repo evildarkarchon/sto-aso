@@ -790,6 +790,69 @@ class AppSessionTest {
     }
 
     /**
+     * Verifies a session's post-refresh outcome listener receives each completed
+     * outcome and a RuntimeException thrown by the listener is logged as a
+     * WARNING without obscuring the primary outcome log.
+     *
+     * @throws Exception if fixture setup or background execution fails
+     */
+    @Test
+    void refreshOutcomeListenerReceivesOutcomeAndRuntimeFailureRemainsNonfatal() throws Exception {
+        Path dataDirectory = prepareGameDataDirectory("outcome-listener");
+        GameData gameData = GameData.load(dataDirectory);
+        AdmiralsStore store = new AdmiralsStore();
+        Admirals admirals = new Admirals(gameData);
+        ShipArtwork artwork = ShipArtwork.open(dataDirectory, gameData, List.of());
+        AtomicReference<GameDataRefreshOutcome> observed = new AtomicReference<>();
+        IllegalStateException listenerFailure = new IllegalStateException("post-refresh hook failure");
+        GameDataRefreshOutcome outcome = refreshed(Set.of("ships.csv"));
+        RecordingExecutorService executor = new RecordingExecutorService(null);
+
+        AppSession session = new AppSession(
+                dataDirectory,
+                gameData,
+                admirals,
+                store::save,
+                artwork,
+                () -> executor,
+                received -> {
+                    observed.set(received);
+                    throw listenerFailure;
+                });
+
+        List<LogRecord> records = new ArrayList<>();
+        Handler capture = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                records.add(record);
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        SESSION_LOGGER.addHandler(capture);
+        try (session) {
+            session.scheduleGameDataRefresh(() -> outcome);
+            assertDoesNotThrow(() -> executor.executedTasks.getFirst().run());
+        } finally {
+            SESSION_LOGGER.removeHandler(capture);
+        }
+
+        assertAll(
+                () -> assertSame(outcome, observed.get()),
+                () -> assertEquals(2, records.size()),
+                () -> assertEquals(Level.WARNING, records.getFirst().getLevel()),
+                () -> assertSame(listenerFailure, records.getFirst().getThrown()),
+                () -> assertEquals(Level.INFO, records.get(1).getLevel()),
+                () -> assertTrue(records.get(1).getMessage().contains("ships.csv")));
+    }
+
+    /**
      * Starts a refresh on AppSession's default daemon executor, closes the
      * session while the refresh is in flight, then allows the refresh to return a
      * committed outcome and verifies all records still log uniformly.

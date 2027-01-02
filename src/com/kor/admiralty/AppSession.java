@@ -28,6 +28,7 @@ import java.nio.file.Path;
 import java.util.Objects;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -38,6 +39,8 @@ import java.util.function.Supplier;
 public final class AppSession implements AutoCloseable {
 
     private static final System.Logger LOGGER = System.getLogger(AppSession.class.getName());
+    private static final Consumer<GameDataRefreshOutcome> NO_OP_REFRESH_OUTCOME_LISTENER = outcome -> {
+    };
 
     private final Path dataDirectory;
     private final GameData gameData;
@@ -45,6 +48,7 @@ public final class AppSession implements AutoCloseable {
     private final AdmiralsSaver admiralsSaver;
     private final ShipArtwork shipArtwork;
     private final Supplier<ExecutorService> refreshExecutorFactory;
+    private final Consumer<GameDataRefreshOutcome> refreshOutcomeListener;
     private final Object lifecycleLock = new Object();
     private volatile boolean closed;
     private ExecutorService refreshExecutor;
@@ -71,7 +75,36 @@ public final class AppSession implements AutoCloseable {
                 admirals,
                 admiralsStore,
                 shipArtwork,
-                AppSession::createRefreshExecutor);
+                NO_OP_REFRESH_OUTCOME_LISTENER);
+    }
+
+    /**
+     * Creates a session owning the loaded application dependencies, using the
+     * default daemon refresh executor and invoking {@code refreshOutcomeListener}
+     * after any scheduled background GameData Refresh produces an outcome.
+     *
+     * @param dataDirectory          resolved application data directory
+     * @param gameData               loaded canonical reference data
+     * @param admirals               loaded or newly created Admirals state
+     * @param admiralsStore          initialized Admirals persistence store
+     * @param shipArtwork            opened application-owned Ship Artwork
+     * @param refreshOutcomeListener callback invoked with each completed refresh outcome
+     */
+    AppSession(
+            Path dataDirectory,
+            GameData gameData,
+            Admirals admirals,
+            AdmiralsStore admiralsStore,
+            ShipArtwork shipArtwork,
+            Consumer<GameDataRefreshOutcome> refreshOutcomeListener) {
+        this(
+                dataDirectory,
+                gameData,
+                admirals,
+                Objects.requireNonNull(admiralsStore, "admiralsStore")::save,
+                shipArtwork,
+                AppSession::createRefreshExecutor,
+                refreshOutcomeListener);
     }
 
     /**
@@ -98,7 +131,8 @@ public final class AppSession implements AutoCloseable {
                 admirals,
                 Objects.requireNonNull(admiralsStore, "admiralsStore")::save,
                 shipArtwork,
-                refreshExecutorFactory);
+                refreshExecutorFactory,
+                NO_OP_REFRESH_OUTCOME_LISTENER);
     }
 
     /**
@@ -119,6 +153,36 @@ public final class AppSession implements AutoCloseable {
             AdmiralsSaver admiralsSaver,
             ShipArtwork shipArtwork,
             Supplier<ExecutorService> refreshExecutorFactory) {
+        this(
+                dataDirectory,
+                gameData,
+                admirals,
+                admiralsSaver,
+                shipArtwork,
+                refreshExecutorFactory,
+                NO_OP_REFRESH_OUTCOME_LISTENER);
+    }
+
+    /**
+     * Creates a session with replaceable persistence, background refresh, and
+     * refresh-outcome listener boundaries for deterministic lifecycle tests.
+     *
+     * @param dataDirectory          resolved application data directory
+     * @param gameData               loaded canonical reference data
+     * @param admirals               loaded or newly created Admirals state
+     * @param admiralsSaver          persistence callback invoked by {@link #saveAndClose()}
+     * @param shipArtwork            opened application-owned Ship Artwork
+     * @param refreshExecutorFactory factory lazily invoked only if a GameData Refresh is scheduled
+     * @param refreshOutcomeListener callback invoked with each completed refresh outcome
+     */
+    AppSession(
+            Path dataDirectory,
+            GameData gameData,
+            Admirals admirals,
+            AdmiralsSaver admiralsSaver,
+            ShipArtwork shipArtwork,
+            Supplier<ExecutorService> refreshExecutorFactory,
+            Consumer<GameDataRefreshOutcome> refreshOutcomeListener) {
         this.dataDirectory = Objects.requireNonNull(dataDirectory, "dataDirectory");
         this.gameData = Objects.requireNonNull(gameData, "gameData");
         this.admirals = Objects.requireNonNull(admirals, "admirals");
@@ -127,6 +191,9 @@ public final class AppSession implements AutoCloseable {
         this.refreshExecutorFactory = Objects.requireNonNull(
                 refreshExecutorFactory,
                 "refreshExecutorFactory");
+        this.refreshOutcomeListener = Objects.requireNonNull(
+                refreshOutcomeListener,
+                "refreshOutcomeListener");
     }
 
     /**
@@ -343,7 +410,7 @@ public final class AppSession implements AutoCloseable {
      *
      * @param refreshOperation synchronous GameData Refresh operation
      */
-    private static void runGameDataRefresh(Supplier<GameDataRefreshOutcome> refreshOperation) {
+    private void runGameDataRefresh(Supplier<GameDataRefreshOutcome> refreshOperation) {
         GameDataRefreshOutcome outcome;
         try {
             outcome = Objects.requireNonNull(refreshOperation.get(), "outcome");
@@ -354,7 +421,25 @@ public final class AppSession implements AutoCloseable {
             LOGGER.log(System.Logger.Level.ERROR, "GameData Refresh execution failure.", cause);
             throw cause;
         }
+        notifyRefreshOutcome(outcome);
         reportRefreshOutcome(outcome);
+    }
+
+    /**
+     * Notifies the session's post-refresh listener without allowing listener
+     * runtime failures to obscure the logged GameData Refresh outcome.
+     *
+     * @param outcome completed GameData Refresh outcome
+     */
+    private void notifyRefreshOutcome(GameDataRefreshOutcome outcome) {
+        try {
+            refreshOutcomeListener.accept(outcome);
+        } catch (RuntimeException cause) {
+            LOGGER.log(
+                    System.Logger.Level.WARNING,
+                    "Post-refresh bookkeeping failed; the primary outcome remains " + outcome.status() + ".",
+                    cause);
+        }
     }
 
     /**
