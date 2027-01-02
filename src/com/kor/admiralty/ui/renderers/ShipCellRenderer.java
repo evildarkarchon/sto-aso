@@ -25,15 +25,15 @@ import javax.swing.*;
 import java.awt.*;
 import java.io.Serial;
 
-public class ShipCellRenderer extends BasicShipCellRenderer {
+public final class ShipCellRenderer extends BasicShipCellRenderer {
 
     @Serial
     private static final long serialVersionUID = 5072040648881085415L;
-    protected JPanel pnlStats;
-    protected JLabel lblEng;
-    protected JLabel lblTac;
-    protected JLabel lblSci;
-    protected JLabel lblAbility;
+    private final JPanel pnlStats;
+    private final JLabel lblEng;
+    private final JLabel lblTac;
+    private final JLabel lblSci;
+    private final JLabel lblAbility;
 
     /**
      * Creates a Ship-card renderer with canonical Ship Artwork presentation.
@@ -100,11 +100,7 @@ public class ShipCellRenderer extends BasicShipCellRenderer {
         gbc_lblAbility.gridy = 2;
         add(lblAbility, gbc_lblAbility);
 
-        setShip(null);
-    }
-
-    public void setShip(Ship ship) {
-        getListCellRendererComponent(null, ship, 0, true, false);
+        renderShip(null, ShipArtwork.Presentation.GENERIC, true);
     }
 
     /**
@@ -133,7 +129,7 @@ public class ShipCellRenderer extends BasicShipCellRenderer {
      * @return this configured renderer component
      */
     @Override
-    protected Component renderShip(
+    Component renderShip(
             Ship ship,
             String displayName,
             ShipArtwork.Presentation presentation,
