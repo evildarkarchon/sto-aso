@@ -2975,6 +2975,118 @@ class ArchitectureTest {
     }
 
     /**
+     * Permanently rejects retired {@code com.kor.admiralty.ui.DataValidator}
+     * across production sources and locks {@code com.kor.admiralty.GameDataValidator}
+     * as a {@code public final} headless module exposing only {@code main},
+     * {@code validate}, {@code MissingShipImage}, and {@code ValidationReport}
+     * without UI, Swing, AWT, or heavyweight session dependencies.
+     *
+     * @throws IOException            if production sources cannot be scanned
+     * @throws NoSuchMethodException  if an expected public method is missing
+     */
+    @Test
+    void gameDataValidatorLocksHeadlessSeamAndRetiresLegacyUiDataValidator()
+            throws IOException, NoSuchMethodException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        Path validatorSource = sourceRoot.resolve("GameDataValidator.java");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
+        long retiredDataValidatorFiles = productionSources.stream()
+                .filter(path -> path.getFileName().toString().equals("DataValidator.java"))
+                .count();
+        long retiredDataValidatorDeclarations = countSourcesDeclaringType(
+                productionSources, "DataValidator");
+
+        Class<?> validator = GameDataValidator.class;
+        Class<?> missingShipImage = GameDataValidator.MissingShipImage.class;
+        Class<?> validationReport = GameDataValidator.ValidationReport.class;
+        int validatorModifiers = validator.getModifiers();
+        List<java.lang.reflect.Constructor<?>> validatorConstructors = Arrays.stream(validator.getDeclaredConstructors())
+                .filter(constructor -> !constructor.isSynthetic())
+                .toList();
+        List<String> mutableStaticFields = Arrays.stream(validator.getDeclaredFields())
+                .filter(field -> !field.isSynthetic())
+                .filter(field -> Modifier.isStatic(field.getModifiers())
+                        && !Modifier.isFinal(field.getModifiers()))
+                .map(field -> field.getName())
+                .sorted()
+                .toList();
+        Map<String, Class<?>> nestedTypes = Arrays.stream(validator.getDeclaredClasses())
+                .filter(nested -> !nested.isSynthetic())
+                .collect(Collectors.toMap(Class::getSimpleName, type -> type));
+        java.lang.reflect.Method mainMethod = validator.getDeclaredMethod("main", String[].class);
+        java.lang.reflect.Method validateMethod = validator.getDeclaredMethod(
+                "validate",
+                com.kor.admiralty.io.GameData.class,
+                Path.class);
+        java.lang.reflect.Method hasFindingsMethod = validationReport.getDeclaredMethod("hasFindings");
+
+        assertAll(
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/DataValidator.java")),
+                        "Retired ui.DataValidator source must remain deleted"),
+                () -> assertEquals(0L, retiredDataValidatorFiles,
+                        "Retired DataValidator.java file must not return anywhere"),
+                () -> assertEquals(0L, retiredDataValidatorDeclarations,
+                        "Retired DataValidator type must not return"),
+                () -> assertNoImport(sourceRoot, "com.kor.admiralty.ui.DataValidator"),
+                () -> assertNoTypeReference(sourceRoot, "DataValidator"),
+                () -> assertThrows(ClassNotFoundException.class,
+                        () -> Class.forName("com.kor.admiralty.ui.DataValidator")),
+                () -> assertTrue(Modifier.isPublic(validatorModifiers),
+                        "GameDataValidator must remain public"),
+                () -> assertTrue(Modifier.isFinal(validatorModifiers),
+                        "GameDataValidator must remain final"),
+                () -> assertEquals(List.of(), exposedConstructors(validator),
+                        "GameDataValidator must not expose public or protected constructors"),
+                () -> assertEquals(1, validatorConstructors.size(),
+                        "GameDataValidator must declare only its private constructor"),
+                () -> assertTrue(Modifier.isPrivate(validatorConstructors.getFirst().getModifiers()),
+                        "GameDataValidator constructor must remain private"),
+                () -> assertEquals(List.of(), exposedFields(validator),
+                        "GameDataValidator must not expose public or protected fields"),
+                () -> assertEquals(List.of(), mutableStaticFields,
+                        "GameDataValidator must not hold mutable static fields"),
+                () -> assertEquals(List.of("main", "validate"), declaredPublicMethods(validator),
+                        "GameDataValidator must expose only main and validate as public methods"),
+                () -> assertEquals(List.of(), declaredProtectedMethods(validator),
+                        "GameDataValidator must not declare protected methods"),
+                () -> assertEquals(List.of("MissingShipImage", "ValidationReport"), exposedNestedTypes(validator),
+                        "GameDataValidator must expose only MissingShipImage and ValidationReport publicly"),
+                () -> assertTrue(Modifier.isPublic(mainMethod.getModifiers())
+                                && Modifier.isStatic(mainMethod.getModifiers())
+                                && mainMethod.getReturnType() == void.class,
+                        "GameDataValidator.main(String[]) must remain public static void"),
+                () -> assertTrue(Modifier.isPublic(validateMethod.getModifiers())
+                                && Modifier.isStatic(validateMethod.getModifiers())
+                                && validateMethod.getReturnType() == validationReport,
+                        "GameDataValidator.validate(GameData, Path) must remain public static ValidationReport"),
+                () -> assertTrue(Modifier.isPublic(missingShipImage.getModifiers())
+                                && Modifier.isFinal(missingShipImage.getModifiers())
+                                && missingShipImage.isRecord(),
+                        "MissingShipImage must remain a public final record"),
+                () -> assertTrue(Modifier.isPublic(validationReport.getModifiers())
+                                && Modifier.isFinal(validationReport.getModifiers())
+                                && validationReport.isRecord(),
+                        "ValidationReport must remain a public final record"),
+                () -> assertTrue(Modifier.isPublic(hasFindingsMethod.getModifiers())
+                                && !Modifier.isStatic(hasFindingsMethod.getModifiers())
+                                && hasFindingsMethod.getReturnType() == boolean.class,
+                        "ValidationReport.hasFindings() must remain a public instance boolean method"),
+                () -> assertPackagePrivateNestedType(nestedTypes, "BootstrapProvider"),
+                () -> assertPackagePrivateNestedType(nestedTypes, "DirectoryProbe"),
+                () -> assertNoImport(validatorSource, "com.kor.admiralty.ui"),
+                () -> assertNoImport(validatorSource, "javax.swing"),
+                () -> assertNoImport(validatorSource, "java.awt"),
+                () -> assertNoImport(validatorSource, "com.kor.admiralty.AppSession"),
+                () -> assertNoImport(validatorSource, "com.kor.admiralty.io.AdmiralsStore"),
+                () -> assertNoImport(validatorSource, "com.kor.admiralty.ui.artwork.ShipArtwork"),
+                () -> assertNoImport(validatorSource, "com.kor.admiralty.io.GameDataRefresh"),
+                () -> assertNoTypeReference(validatorSource, "AppSession"),
+                () -> assertNoTypeReference(validatorSource, "AdmiralsStore"),
+                () -> assertNoTypeReference(validatorSource, "ShipArtwork"),
+                () -> assertNoTypeReference(validatorSource, "GameDataRefresh"));
+    }
+
+    /**
      * Lexical regions relevant to excluding non-code text from simple source
      * dependency discovery.
      */

@@ -314,3 +314,34 @@ immutable `GameDataRefreshOutcome` logging now live directly inside
 
 This follow-up leaves `GLOSSARY.md` and ADRs 0001–0003 unchanged and does not
 create a new ADR.
+
+## January 1, 2027 `DataValidator` retirement follow-up
+
+Confirmed for Candidate 08 of `docs/reviews/Architecture review for sto-aso 2.html`
+(spec `#99`, implementation tickets `#100` and `#101`), this follow-up
+supersedes the prior `DataValidator` retention and scoping deferral notes in
+`docs/design/application-session-seam-decisions.md` (`Scope and entry points —
+Q1 and Q8`, `AppBootstrap and AppSession boundaries — Q2, Q7, Q12, and Q13`,
+`Teardown, persistence, and GameData Refresh ownership — Q3, Q4, and Q10`, and
+`Shared desktop launch and frame cleanup — Q5, Q9, Q11, and Q14`):
+
+- `com.kor.admiralty.ui.DataValidator` and its HTML-scraping
+  `DataValidatorTest` are permanently retired and deleted with no deprecated
+  forwarding shim.
+- `DesktopLaunch.launchReadOnly` remains intact for `TraitViewer`, which is now
+  the sole read-only desktop Swing entry point alongside mutating roots
+  `AdmiraltyConsole` and standalone `ShipUsageFrame`.
+- Repository **GameData** and raw **Ship** image validation moves to the
+  Swing-free, `AppSession`-free `com.kor.admiralty.GameDataValidator` module
+  and CLI (wired to the headless `validateGameData` Gradle `JavaExec` task).
+  When `--data-directory` is omitted, `GameDataValidator` resolves **GameData**
+  per ADR-0001 via package-private `AppBootstrap.resolveDataDirectory()` and
+  `AppBootstrap.loadGameData()` without initializing JAXB/`Admirals`, opening
+  **Ship Artwork**, or scheduling **GameData Refresh**.
+- `AppBootstrap`'s public API and `com.kor.admiralty.io`'s 13 named public
+  seams remain unchanged; `ArchitectureTest` permanently rejects
+  `DataValidator` and locks `GameDataValidator`'s headless contract. Full
+  details live in `docs/design/gamedata-validator-seam-decisions.md`.
+
+This follow-up leaves `GLOSSARY.md` and ADRs 0001–0003 unchanged and does not
+create a new ADR.
