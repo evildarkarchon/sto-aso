@@ -10,6 +10,7 @@ import com.kor.admiralty.io.GameData;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
@@ -17,11 +18,110 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
-/** Opens real Ship Artwork for presentation tests without a remote transport. */
+/** Opens headless ShipArtworkCore and presentation ShipArtwork lifetimes for tests without a remote transport. */
 public final class ShipArtworkTestFixture {
     private ShipArtworkTestFixture() { }
+
+    /**
+     * Test-only headless bridge exposing composed 64-pixel artwork from package-private
+     * {@code ShipArtworkCore} to characterization and baseline classes in sibling test packages
+     * without widening {@code ShipArtworkCore} to public visibility.
+     */
+    public static final class HeadlessArtwork implements AutoCloseable {
+        private final ShipArtworkCore core;
+
+        private HeadlessArtwork(ShipArtworkCore core) {
+            this.core = core;
+        }
+
+        /** Returns generic 64-pixel artwork directly from the headless core. */
+        public BufferedImage genericArtwork(Ship ship) {
+            return core.genericArtwork(ship);
+        }
+
+        /** Returns specific 64-pixel artwork directly from the headless core. */
+        public BufferedImage specificArtwork(Ship ship) {
+            return core.specificArtwork(ship);
+        }
+
+        @Override
+        public void close() {
+            core.close();
+        }
+    }
+
+    /**
+     * Opens a headless artwork bridge for exactly the canonical Ships supplied by the test.
+     *
+     * @param directory temporary artwork directory
+     * @param ships     canonical Ships to include in test GameData
+     * @return a headless artwork bridge the test must close
+     */
+    public static HeadlessArtwork offlineHeadless(Path directory, Collection<? extends Ship> ships) {
+        return new HeadlessArtwork(offlineCore(directory, ships));
+    }
+
+    /**
+     * Opens a headless artwork bridge with deterministic test-only bundled Ship images while
+     * retaining required production composition resources and enforcing an offline boundary.
+     *
+     * @param directory          isolated artwork directory
+     * @param gameData           canonical reference data
+     * @param initialRosterShips canonical Ships owned by the current Roster
+     * @param bundledSources     source-image filenames mapped to complete image bytes
+     * @return a headless artwork bridge the caller must close
+     */
+    public static HeadlessArtwork offlineHeadless(Path directory, GameData gameData,
+                                                  Collection<? extends Ship> initialRosterShips,
+                                                  Map<String, byte[]> bundledSources) {
+        return new HeadlessArtwork(offlineCore(directory, gameData, initialRosterShips, bundledSources));
+    }
+
+    /**
+     * Opens headless ShipArtworkCore for exactly the canonical Ships supplied by the test.
+     * Missing remote images complete as failures without using the network.
+     */
+    static ShipArtworkCore offlineCore(Path directory, Collection<? extends Ship> ships) {
+        return offlineCore(directory, GameData.builder().ships(ships).build());
+    }
+
+    /** Opens headless ShipArtworkCore for an existing GameData while enforcing offline acquisition. */
+    static ShipArtworkCore offlineCore(Path directory, GameData gameData) {
+        return offlineCore(directory, gameData, List.of(), Map.of());
+    }
+
+    /** Opens headless ShipArtworkCore with the same current-Roster bootstrap input as production. */
+    static ShipArtworkCore offlineCore(Path directory, GameData gameData,
+                                       Collection<? extends Ship> initialRosterShips) {
+        return offlineCore(directory, gameData, initialRosterShips, Map.of());
+    }
+
+    /**
+     * Opens headless ShipArtworkCore with deterministic test-only bundled Ship images while
+     * retaining required production composition resources and enforcing an offline boundary.
+     */
+    static ShipArtworkCore offlineCore(Path directory, GameData gameData,
+                                       Collection<? extends Ship> initialRosterShips,
+                                       Map<String, byte[]> bundledSources) {
+        return new ShipArtworkCore(directory, gameData, initialRosterShips,
+                bundledResources(bundledSources), (name, completed) -> completed.accept(null));
+    }
+
+    /** Opens headless ShipArtworkCore with a deterministic source callback. */
+    static ShipArtworkCore scriptedCore(Path directory, Collection<? extends Ship> ships,
+                                        BiConsumer<String, Consumer<BufferedImage>> acquisition) {
+        return scriptedCore(directory, GameData.builder().ships(ships).build(), acquisition);
+    }
+
+    /** Opens headless ShipArtworkCore with an existing GameData and deterministic source callback. */
+    static ShipArtworkCore scriptedCore(Path directory, GameData gameData,
+                                        BiConsumer<String, Consumer<BufferedImage>> acquisition) {
+        return new ShipArtworkCore(directory, gameData, List.of(),
+                ShipArtworkTestFixture::packagedResource, acquisition);
+    }
 
     /**
      * Opens artwork for exactly the canonical Ships supplied by the test.
@@ -72,12 +172,7 @@ public final class ShipArtworkTestFixture {
     public static ShipArtwork offline(Path directory, GameData gameData,
                                       Collection<? extends Ship> initialRosterShips,
                                       Map<String, byte[]> bundledSources) {
-        return new ShipArtwork(directory, gameData, initialRosterShips, name -> {
-            byte[] source = bundledSources.get(name);
-            return source == null
-                    ? ShipArtworkTestFixture.class.getResourceAsStream("/com/kor/admiralty/ui/resources/" + name)
-                    : new ByteArrayInputStream(source);
-        }, (name, completed) -> completed.accept(null));
+        return new ShipArtwork(offlineCore(directory, gameData, initialRosterShips, bundledSources));
     }
 
     /**
@@ -105,9 +200,7 @@ public final class ShipArtworkTestFixture {
      */
     public static ShipArtwork scripted(Path directory, GameData gameData,
             BiConsumer<String, Consumer<BufferedImage>> acquisition) {
-        return new ShipArtwork(directory, gameData, List.of(),
-                name -> ShipArtworkTestFixture.class.getResourceAsStream(
-                        "/com/kor/admiralty/ui/resources/" + name), acquisition);
+        return new ShipArtwork(scriptedCore(directory, gameData, acquisition));
     }
 
     /**
@@ -122,5 +215,16 @@ public final class ShipArtworkTestFixture {
         try (Stream<Path> entries = Files.list(directory)) {
             return entries.map(path -> path.getFileName().toString()).sorted().toList();
         }
+    }
+
+    private static Function<String, InputStream> bundledResources(Map<String, byte[]> bundledSources) {
+        return name -> {
+            byte[] source = bundledSources.get(name);
+            return source == null ? packagedResource(name) : new ByteArrayInputStream(source);
+        };
+    }
+
+    private static InputStream packagedResource(String name) {
+        return ShipArtworkTestFixture.class.getResourceAsStream("/com/kor/admiralty/ui/resources/" + name);
     }
 }

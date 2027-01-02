@@ -18,24 +18,25 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import javax.swing.ImageIcon;
-import javax.swing.SwingUtilities;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
 import java.time.Instant;
-import java.util.List;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
-import java.security.MessageDigest;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -43,7 +44,7 @@ import java.util.zip.ZipOutputStream;
 import static com.kor.admiralty.ui.artwork.ShipArtworkTestFixture.directoryEntryNames;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Exercises corrupt-state recovery through opening, immediate lookup and restart. */
+/** Exercises corrupt-state recovery through headless ShipArtworkCore opening, immediate lookup, and restart. */
 class ShipArtworkRecoveryTest {
     @TempDir
     Path directory;
@@ -59,20 +60,23 @@ class ShipArtworkRecoveryTest {
         byte[] legacy = {5, 6, 7};
         Files.write(directory.resolve("icons.zip"), legacy);
         AtomicReference<Consumer<BufferedImage>> completion = new AtomicReference<>();
-        try (ShipArtwork artwork = open(completion::set, Files::move)) {
-            ImageIcon specific = artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
-            assertEquals(pixel(artwork.forShip(ship, ShipArtwork.Presentation.GENERIC)), pixel(specific));
+        AtomicReference<BufferedImage> delivered = new AtomicReference<>();
+        try (ShipArtworkCore core = open(completion::set, Files::move)) {
+            core.setPixelUpdateListener((updated, pixels) -> delivered.set(pixels));
+            BufferedImage specific = core.specificArtwork(ship);
+            assertEquals(pixel(core.genericArtwork(ship)), pixel(specific));
             assertFalse(Files.exists(directory.resolve("ship-artwork-v2.zip")));
             assertRecoveryBytes(corrupt);
             completion.get().accept(source());
-            SwingUtilities.invokeAndWait(() -> assertEquals(Color.MAGENTA.getRGB(), pixel(specific)));
+            assertEquals(Color.MAGENTA.getRGB(), pixel(delivered.get()));
+            assertEquals(Color.MAGENTA.getRGB(), pixel(core.currentSpecificPixels(ship)));
         }
         assertRecoveryBytes(corrupt);
         assertArrayEquals(legacy, Files.readAllBytes(directory.resolve("icons.zip")));
         assertTrue(directoryEntryNames(directory).stream()
                 .noneMatch(name -> name.endsWith(".tmp") || name.endsWith(".bak")));
-        try (ShipArtwork reopened = open(callback -> fail("Rebuilt artwork must remain fresh"), Files::move)) {
-            assertEquals(Color.MAGENTA.getRGB(), pixel(reopened.forShip(ship, ShipArtwork.Presentation.SPECIFIC)));
+        try (ShipArtworkCore reopened = open(callback -> fail("Rebuilt artwork must remain fresh"), Files::move)) {
+            assertEquals(Color.MAGENTA.getRGB(), pixel(reopened.specificArtwork(ship)));
         }
     }
 
@@ -89,11 +93,11 @@ class ShipArtworkRecoveryTest {
             if (source.equals(archive)) throw denied;
             Files.move(source, target, options);
         };
-        List<java.util.logging.LogRecord> diagnostics = new ArrayList<>();
-        var logger = java.util.logging.Logger.getLogger(ShipArtwork.class.getName());
-        var handler = new java.util.logging.Handler() {
+        List<LogRecord> diagnostics = new ArrayList<>();
+        var logger = Logger.getLogger(ShipArtworkCore.class.getName());
+        var handler = new Handler() {
             /** Captures observable diagnostics for the failed filesystem operation. */
-            @Override public void publish(java.util.logging.LogRecord record) { diagnostics.add(record); }
+            @Override public void publish(LogRecord record) { diagnostics.add(record); }
             @Override public void flush() { /* No buffered output is owned by this capture. */ }
             @Override public void close() { /* No resources are owned by this capture. */ }
         };
@@ -101,11 +105,14 @@ class ShipArtworkRecoveryTest {
         try {
             for (int launch = 0; launch < 2; launch++) {
                 AtomicReference<Consumer<BufferedImage>> completion = new AtomicReference<>();
-                try (ShipArtwork artwork = open(completion::set, mover)) {
-                    ImageIcon specific = artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
-                    assertEquals(pixel(artwork.forShip(ship, ShipArtwork.Presentation.GENERIC)), pixel(specific));
+                AtomicReference<BufferedImage> delivered = new AtomicReference<>();
+                try (ShipArtworkCore core = open(completion::set, mover)) {
+                    core.setPixelUpdateListener((updated, pixels) -> delivered.set(pixels));
+                    BufferedImage specific = core.specificArtwork(ship);
+                    assertEquals(pixel(core.genericArtwork(ship)), pixel(specific));
                     completion.get().accept(source());
-                    SwingUtilities.invokeAndWait(() -> assertEquals(Color.MAGENTA.getRGB(), pixel(specific)));
+                    assertEquals(Color.MAGENTA.getRGB(), pixel(delivered.get()));
+                    assertEquals(Color.MAGENTA.getRGB(), pixel(core.currentSpecificPixels(ship)));
                 }
                 assertArrayEquals(corrupt, Files.readAllBytes(archive));
                 assertEquals(List.of("icons.zip", "ship-artwork-v2.zip"), directoryEntryNames(directory));
@@ -116,12 +123,12 @@ class ShipArtworkRecoveryTest {
             logger.removeHandler(handler);
         }
         // A later launch can recover normally once the filesystem permits the move.
-        try (ShipArtwork artwork = open(callback -> callback.accept(source()), Files::move)) {
-            artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
+        try (ShipArtworkCore core = open(callback -> callback.accept(source()), Files::move)) {
+            core.specificArtwork(ship);
         }
         assertRecoveryBytes(corrupt);
-        try (ShipArtwork reopened = open(callback -> fail("Rebuilt artwork must remain fresh"), Files::move)) {
-            assertEquals(Color.MAGENTA.getRGB(), pixel(reopened.forShip(ship, ShipArtwork.Presentation.SPECIFIC)));
+        try (ShipArtworkCore reopened = open(callback -> fail("Rebuilt artwork must remain fresh"), Files::move)) {
+            assertEquals(Color.MAGENTA.getRGB(), pixel(reopened.specificArtwork(ship)));
         }
     }
 
@@ -148,9 +155,8 @@ class ShipArtworkRecoveryTest {
         byte[] oversizedArchive = Files.readAllBytes(archive);
         assertTrue(oversizedArchive.length < 16 * 1024, "Fixture must retain a ZIP-bomb-like compression ratio");
 
-        try (ShipArtwork artwork = open(callback -> callback.accept(null), Files::move)) {
-            assertEquals(pixel(artwork.forShip(ship, ShipArtwork.Presentation.GENERIC)),
-                    pixel(artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC)));
+        try (ShipArtworkCore core = open(callback -> callback.accept(null), Files::move)) {
+            assertEquals(pixel(core.genericArtwork(ship)), pixel(core.specificArtwork(ship)));
             assertRecoveryBytes(oversizedArchive);
         }
     }
@@ -160,18 +166,16 @@ class ShipArtworkRecoveryTest {
     @ValueSource(strings = {"schema", "recipe", "metadata", "identity", "manifest-digest", "image-digest",
             "image", "truncated-image", "missing-entry", "extra-entry", "duplicate-entry"})
     void corruptStateIsRejectedAndPreserved(String corruption) throws Exception {
-        try (ShipArtwork artwork = open(callback -> callback.accept(source()), Files::move)) {
-            artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
+        try (ShipArtworkCore core = open(callback -> callback.accept(source()), Files::move)) {
+            core.specificArtwork(ship);
         }
         byte[] corrupt = corruptArchive(corruption);
-        try (ShipArtwork artwork = open(callback -> callback.accept(null), Files::move)) {
-            assertEquals(pixel(artwork.forShip(ship, ShipArtwork.Presentation.GENERIC)),
-                    pixel(artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC)));
+        try (ShipArtworkCore core = open(callback -> callback.accept(null), Files::move)) {
+            assertEquals(pixel(core.genericArtwork(ship)), pixel(core.specificArtwork(ship)));
             assertRecoveryBytes(corrupt);
         }
-        try (ShipArtwork reopened = open(callback -> callback.accept(null), Files::move)) {
-            assertEquals(pixel(reopened.forShip(ship, ShipArtwork.Presentation.GENERIC)),
-                    pixel(reopened.forShip(ship, ShipArtwork.Presentation.SPECIFIC)));
+        try (ShipArtworkCore reopened = open(callback -> callback.accept(null), Files::move)) {
+            assertEquals(pixel(reopened.genericArtwork(ship)), pixel(reopened.specificArtwork(ship)));
         }
         assertRecoveryBytes(corrupt);
     }
@@ -233,9 +237,9 @@ class ShipArtworkRecoveryTest {
         return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
     }
 
-    /** Opens production behavior with deterministic acquisition and a narrow filesystem fault seam. */
-    private ShipArtwork open(Consumer<Consumer<BufferedImage>> acquisition, AtomicFileReplacement.FileMover mover) {
-        return new ShipArtwork(directory, GameData.builder().ships(List.of(ship)).build(), List.of(),
+    /** Opens production core behavior with deterministic acquisition and a narrow filesystem fault seam. */
+    private ShipArtworkCore open(Consumer<Consumer<BufferedImage>> acquisition, AtomicFileReplacement.FileMover mover) {
+        return new ShipArtworkCore(directory, GameData.builder().ships(List.of(ship)).build(), List.of(),
                 name -> getClass().getResourceAsStream("/com/kor/admiralty/ui/resources/" + name),
                 (name, completed) -> acquisition.accept(completed), () -> now, mover);
     }
@@ -259,7 +263,8 @@ class ShipArtworkRecoveryTest {
         return result;
     }
 
-    private static int pixel(ImageIcon icon) {
-        return ((BufferedImage) icon.getImage()).getRGB(32, 32);
+    private static int pixel(BufferedImage image) {
+        assertNotNull(image);
+        return image.getRGB(32, 32);
     }
 }

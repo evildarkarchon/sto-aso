@@ -189,11 +189,11 @@ class ShipArtworkToolTest {
         Ship ship = gameData.ships().stream()
                 .filter(candidate -> candidate.getName().equals("Class F Shuttle"))
                 .findFirst().orElseThrow();
-        try (ShipArtwork artwork = new ShipArtwork(directory, gameData, List.of(),
+        try (ShipArtworkCore core = new ShipArtworkCore(directory, gameData, List.of(),
                 name -> name.equals(ship.getIconName()) ? null : packagedResource(name),
                 ShipArtworkTool::refuseAcquisition)) {
             AssertionError failure = assertThrows(AssertionError.class,
-                    () -> artwork.refreshOnline(List.of(ship)));
+                    () -> core.refreshOnline(List.of(ship)));
             assertTrue(failure.getMessage().contains("Offline migration attempted network acquisition"));
         }
     }
@@ -321,7 +321,7 @@ class ShipArtworkToolTest {
         var http = new ScriptedArtworkHttpClient();
         http.enqueue(200, Map.of("Content-Type", List.of("image/png")), source);
 
-        Invocation result = invokeWithOpener((target, canonical) -> new ShipArtwork(
+        Invocation result = invokeWithOpener((target, canonical) -> new ShipArtworkCore(
                         target, canonical, List.of(),
                         name -> name.equals(ship.getIconName()) ? null
                                 : imageNames.contains(name) ? new ByteArrayInputStream(source)
@@ -365,7 +365,7 @@ class ShipArtworkToolTest {
             }
         };
         CompletableFuture<Invocation> running = CompletableFuture.supplyAsync(() -> invokeWithOpener(
-                (target, canonical) -> new ShipArtwork(target, canonical, List.of(),
+                (target, canonical) -> new ShipArtworkCore(target, canonical, List.of(),
                         name -> name.equals(ship.getIconName()) ? null
                                 : imageNames.contains(name) ? new ByteArrayInputStream(source)
                                 : packagedResource(name),
@@ -406,7 +406,7 @@ class ShipArtworkToolTest {
         var http = new ScriptedArtworkHttpClient();
         http.enqueue(200, Map.of("Content-Type", List.of("text/html")), source);
 
-        Invocation result = invokeWithOpener((target, canonical) -> new ShipArtwork(
+        Invocation result = invokeWithOpener((target, canonical) -> new ShipArtworkCore(
                         target, canonical, List.of(),
                         name -> name.equals(ship.getIconName()) ? null
                                 : imageNames.contains(name) ? new ByteArrayInputStream(source)
