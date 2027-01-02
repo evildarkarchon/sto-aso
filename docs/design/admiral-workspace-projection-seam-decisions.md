@@ -72,7 +72,7 @@ guards into the workspace root and each child panel:
   against their current selected item (matching `txtName`) before calling
   `setSelectedItem`, suppressing spurious Swing `ActionEvent`s on unchanged
   header controls.
-- **Child-owned **Roster** slice guards (`ShipRosterPanel`, `OneTimeShipPanel`,
+- **Child-owned Roster slice guards (`ShipRosterPanel`, `OneTimeShipPanel`,
   `StarshipTraitsPanel`)**:
   - `ShipRosterPanel.render(AdmiralWorkspaceView)` refreshes lightweight
     `admiralName` and `faction` first, then returns in O(1) when

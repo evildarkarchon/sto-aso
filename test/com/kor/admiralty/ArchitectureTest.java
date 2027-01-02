@@ -428,6 +428,58 @@ class ArchitectureTest {
     }
 
     /**
+     * Verifies a concrete type remains package-private and {@code final}
+     * without exposing public or protected constructors, methods, fields, or
+     * nested types.
+     *
+     * @param type class to inspect
+     */
+    private static void assertPackagePrivateFinalType(Class<?> type) {
+        String typeName = type.getSimpleName();
+        int modifiers = type.getModifiers();
+        List<String> exposedMethods = Arrays.stream(type.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .filter(method -> Modifier.isPublic(method.getModifiers())
+                        || Modifier.isProtected(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> exposedFields = Arrays.stream(type.getDeclaredFields())
+                .filter(field -> !field.isSynthetic())
+                .filter(field -> Modifier.isPublic(field.getModifiers())
+                        || Modifier.isProtected(field.getModifiers()))
+                .map(field -> field.getName())
+                .sorted()
+                .toList();
+        List<String> exposedNestedTypes = Arrays.stream(type.getDeclaredClasses())
+                .filter(nested -> !nested.isSynthetic())
+                .filter(nested -> Modifier.isPublic(nested.getModifiers())
+                        || Modifier.isProtected(nested.getModifiers()))
+                .map(Class::getSimpleName)
+                .sorted()
+                .toList();
+        assertAll(
+                () -> assertFalse(type.isInterface(),
+                        () -> typeName + " must remain a concrete class"),
+                () -> assertTrue(Modifier.isFinal(modifiers),
+                        () -> typeName + " must remain final"),
+                () -> assertFalse(Modifier.isPublic(modifiers),
+                        () -> typeName + " must remain package-private"),
+                () -> assertFalse(Modifier.isProtected(modifiers),
+                        () -> typeName + " must remain package-private"),
+                () -> assertFalse(Modifier.isPrivate(modifiers),
+                        () -> typeName + " must remain package-private"),
+                () -> assertEquals(List.of(), exposedConstructors(type),
+                        () -> typeName + " must not expose public or protected constructors"),
+                () -> assertEquals(List.of(), exposedMethods,
+                        () -> typeName + " must not expose public or protected methods"),
+                () -> assertEquals(List.of(), exposedFields,
+                        () -> typeName + " must not expose public or protected fields"),
+                () -> assertEquals(List.of(), exposedNestedTypes,
+                        () -> typeName + " must not expose public or protected nested types"));
+    }
+
+    /**
      * Scans production Java sources and rejects a package import from every file
      * except the named owner.
      *
@@ -2079,34 +2131,6 @@ class ArchitectureTest {
         Class<?> workspaceActions = Class.forName("com.kor.admiralty.ui.panels.AdmiralWorkspaceActions");
         int admiralPanelModifiers = admiralPanel.getModifiers();
         int dialogsModifiers = workspaceDialogs.getModifiers();
-        int actionsModifiers = workspaceActions.getModifiers();
-        List<String> exposedActionsConstructors = Arrays.stream(workspaceActions.getDeclaredConstructors())
-                .filter(constructor -> !constructor.isSynthetic())
-                .filter(constructor -> Modifier.isPublic(constructor.getModifiers())
-                        || Modifier.isProtected(constructor.getModifiers()))
-                .map(constructor -> constructor.toGenericString())
-                .sorted()
-                .toList();
-        List<String> exposedActionsMethods = Arrays.stream(workspaceActions.getDeclaredMethods())
-                .filter(method -> !method.isSynthetic())
-                .filter(method -> Modifier.isPublic(method.getModifiers())
-                        || Modifier.isProtected(method.getModifiers()))
-                .map(method -> method.getName())
-                .sorted()
-                .toList();
-        List<String> exposedActionsFields = Arrays.stream(workspaceActions.getDeclaredFields())
-                .filter(field -> !field.isSynthetic())
-                .filter(field -> Modifier.isPublic(field.getModifiers())
-                        || Modifier.isProtected(field.getModifiers()))
-                .map(field -> field.getName())
-                .sorted()
-                .toList();
-        List<String> exposedActionsNestedTypes = Arrays.stream(workspaceActions.getDeclaredClasses())
-                .filter(type -> Modifier.isPublic(type.getModifiers())
-                        || Modifier.isProtected(type.getModifiers()))
-                .map(Class::getSimpleName)
-                .sorted()
-                .toList();
 
         List<java.lang.reflect.Constructor<?>> admiralPanelConstructors = Arrays.stream(
                         admiralPanel.getDeclaredConstructors())
@@ -2171,24 +2195,7 @@ class ArchitectureTest {
                         "AdmiralWorkspaceDialogs must remain package-private"),
                 () -> assertFalse(Modifier.isPrivate(dialogsModifiers),
                         "AdmiralWorkspaceDialogs must remain package-private"),
-                () -> assertFalse(workspaceActions.isInterface(),
-                        "AdmiralWorkspaceActions must remain a concrete class"),
-                () -> assertTrue(Modifier.isFinal(actionsModifiers),
-                        "AdmiralWorkspaceActions must remain final"),
-                () -> assertFalse(Modifier.isPublic(actionsModifiers),
-                        "AdmiralWorkspaceActions must remain package-private"),
-                () -> assertFalse(Modifier.isProtected(actionsModifiers),
-                        "AdmiralWorkspaceActions must remain package-private"),
-                () -> assertFalse(Modifier.isPrivate(actionsModifiers),
-                        "AdmiralWorkspaceActions must remain package-private"),
-                () -> assertEquals(List.of(), exposedActionsConstructors,
-                        "AdmiralWorkspaceActions must not expose public or protected constructors"),
-                () -> assertEquals(List.of(), exposedActionsMethods,
-                        "AdmiralWorkspaceActions must not expose public or protected methods"),
-                () -> assertEquals(List.of(), exposedActionsFields,
-                        "AdmiralWorkspaceActions must not expose public or protected fields"),
-                () -> assertEquals(List.of(), exposedActionsNestedTypes,
-                        "AdmiralWorkspaceActions must not expose public or protected nested types"));
+                () -> assertPackagePrivateFinalType(workspaceActions));
 
         Set<String> interactiveChildPanels = Set.of(
                 "ShipRosterPanel",
@@ -2200,62 +2207,20 @@ class ArchitectureTest {
                 "AssignmentSelectionPanel",
                 "StarshipTraitsPanel")) {
             Class<?> childPanel = Class.forName("com.kor.admiralty.ui.panels." + childName);
-            int childModifiers = childPanel.getModifiers();
-            List<java.lang.reflect.Constructor<?>> childConstructors = Arrays.stream(
-                            childPanel.getDeclaredConstructors())
-                    .filter(constructor -> !constructor.isSynthetic())
-                    .toList();
-            List<String> exposedConstructors = childConstructors.stream()
-                    .filter(constructor -> Modifier.isPublic(constructor.getModifiers())
-                            || Modifier.isProtected(constructor.getModifiers()))
-                    .map(constructor -> constructor.toGenericString())
-                    .sorted()
-                    .toList();
-            List<String> exposedMethods = Arrays.stream(childPanel.getDeclaredMethods())
-                    .filter(method -> !method.isSynthetic())
-                    .filter(method -> Modifier.isPublic(method.getModifiers())
-                            || Modifier.isProtected(method.getModifiers()))
-                    .map(method -> method.getName())
-                    .sorted()
-                    .toList();
-            List<String> exposedFields = Arrays.stream(childPanel.getDeclaredFields())
-                    .filter(field -> !field.isSynthetic())
-                    .filter(field -> Modifier.isPublic(field.getModifiers())
-                            || Modifier.isProtected(field.getModifiers()))
-                    .map(field -> field.getName())
-                    .sorted()
-                    .toList();
-            List<String> exposedNestedTypes = Arrays.stream(childPanel.getDeclaredClasses())
-                    .filter(type -> Modifier.isPublic(type.getModifiers())
-                            || Modifier.isProtected(type.getModifiers()))
-                    .map(Class::getSimpleName)
-                    .sorted()
-                    .toList();
             List<String> nestedActionsTypes = Arrays.stream(childPanel.getDeclaredClasses())
                     .map(Class::getSimpleName)
                     .filter("Actions"::equals)
                     .toList();
             assertAll(
-                    () -> assertTrue(Modifier.isFinal(childModifiers),
-                            () -> childName + " must remain final"),
-                    () -> assertFalse(Modifier.isPublic(childModifiers),
-                            () -> childName + " must remain package-private"),
-                    () -> assertFalse(Modifier.isProtected(childModifiers),
-                            () -> childName + " must remain package-private"),
-                    () -> assertFalse(Modifier.isPrivate(childModifiers),
-                            () -> childName + " must remain package-private"),
-                    () -> assertEquals(List.of(), exposedConstructors,
-                            () -> childName + " must not expose public or protected constructors"),
-                    () -> assertEquals(List.of(), exposedMethods,
-                            () -> childName + " must not expose public or protected methods"),
-                    () -> assertEquals(List.of(), exposedFields,
-                            () -> childName + " must not expose public or protected fields"),
-                    () -> assertEquals(List.of(), exposedNestedTypes,
-                            () -> childName + " must not expose public or protected nested types"),
+                    () -> assertPackagePrivateFinalType(childPanel),
                     () -> assertEquals(List.of(), nestedActionsTypes,
                             () -> childName + " must not declare a nested Actions type"));
 
             if (interactiveChildPanels.contains(childName)) {
+                List<java.lang.reflect.Constructor<?>> childConstructors = Arrays.stream(
+                                childPanel.getDeclaredConstructors())
+                        .filter(constructor -> !constructor.isSynthetic())
+                        .toList();
                 assertAll(
                         () -> assertEquals(1, childConstructors.size(),
                                 () -> childName + " must declare one constructor"),

@@ -20,6 +20,7 @@ import com.kor.admiralty.ui.renderers.ShipCellRenderer;
 import com.kor.admiralty.ui.resources.Images;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.swing.*;
@@ -171,6 +172,35 @@ class AdmiralPanelTest {
                 .filter(label -> label.getText() != null && label.getText().startsWith("<html>ENG:"))
                 .findFirst()
                 .orElseThrow();
+    }
+
+    /**
+     * Verifies the 1 / 2 / 3 Assignment count toggle buttons and Assignment
+     * editor visibility and enabled state match the expected active count.
+     *
+     * @param assignments   Assignment selection panel under test
+     * @param toggles       1 / 2 / 3 count toggle buttons in display order
+     * @param expectedCount expected active Assignment count
+     */
+    private static void assertActiveAssignmentSlots(
+            AssignmentSelectionPanel assignments,
+            List<JToggleButton> toggles,
+            int expectedCount) {
+        assertEquals(Globals.MAX_ASSIGNMENTS, toggles.size());
+        assertEquals(Globals.MAX_ASSIGNMENTS, assignments.pnlAssignments.length);
+        List<Executable> checks = new ArrayList<>();
+        for (int index = 0; index < Globals.MAX_ASSIGNMENTS; index++) {
+            int slot = index;
+            boolean expectedSelected = slot == expectedCount - 1;
+            boolean expectedActive = slot < expectedCount;
+            checks.add(() -> assertEquals(expectedSelected, toggles.get(slot).isSelected(),
+                    () -> "Unexpected toggle selection at slot " + slot));
+            checks.add(() -> assertEquals(expectedActive, assignments.pnlAssignments[slot].isVisible(),
+                    () -> "Unexpected editor visibility at slot " + slot));
+            checks.add(() -> assertEquals(expectedActive, assignments.pnlAssignments[slot].isEnabled(),
+                    () -> "Unexpected editor enabled state at slot " + slot));
+        }
+        assertAll(checks);
     }
 
     /**
@@ -2492,17 +2522,7 @@ class AdmiralPanelTest {
         AssignmentSelectionPanel twoSlotAssignments = child(twoSlotRoot, AssignmentSelectionPanel.class);
         SwingUtilities.invokeAndWait(() -> {
             List<JToggleButton> toggles = components(twoSlotAssignments, JToggleButton.class);
-            assertAll(
-                    () -> assertEquals(Globals.MAX_ASSIGNMENTS, toggles.size()),
-                    () -> assertFalse(toggles.get(0).isSelected()),
-                    () -> assertTrue(toggles.get(1).isSelected()),
-                    () -> assertFalse(toggles.get(2).isSelected()),
-                    () -> assertTrue(twoSlotAssignments.pnlAssignments[0].isVisible()),
-                    () -> assertTrue(twoSlotAssignments.pnlAssignments[1].isVisible()),
-                    () -> assertFalse(twoSlotAssignments.pnlAssignments[2].isVisible()),
-                    () -> assertTrue(twoSlotAssignments.pnlAssignments[0].isEnabled()),
-                    () -> assertTrue(twoSlotAssignments.pnlAssignments[1].isEnabled()),
-                    () -> assertFalse(twoSlotAssignments.pnlAssignments[2].isEnabled()));
+            assertActiveAssignmentSlots(twoSlotAssignments, toggles, 2);
             twoSlotRoot.dispose();
         });
 
@@ -2532,17 +2552,7 @@ class AdmiralPanelTest {
 
         SwingUtilities.invokeAndWait(() -> {
             List<JToggleButton> toggles = components(assignments, JToggleButton.class);
-            assertAll(
-                    () -> assertEquals(Globals.MAX_ASSIGNMENTS, toggles.size()),
-                    () -> assertFalse(toggles.get(0).isSelected()),
-                    () -> assertFalse(toggles.get(1).isSelected()),
-                    () -> assertTrue(toggles.get(2).isSelected()),
-                    () -> assertTrue(assignments.pnlAssignments[0].isVisible()),
-                    () -> assertTrue(assignments.pnlAssignments[1].isVisible()),
-                    () -> assertTrue(assignments.pnlAssignments[2].isVisible()),
-                    () -> assertTrue(assignments.pnlAssignments[0].isEnabled()),
-                    () -> assertTrue(assignments.pnlAssignments[1].isEnabled()),
-                    () -> assertTrue(assignments.pnlAssignments[2].isEnabled()));
+            assertActiveAssignmentSlots(assignments, toggles, 3);
 
             // Plan with 1 active Assignment so slot 0 displays a retained Solution while slots 1 and 2 stay unslotted.
             threeSlotAdmiral.setAssignmentCount(1);
@@ -2570,15 +2580,7 @@ class AdmiralPanelTest {
                     () -> assertEquals(1, countEvents.get()),
                     () -> assertEquals(0, toggleActionEvents.get()),
                     () -> assertEquals(0, rosterEvents.get()),
-                    () -> assertFalse(toggles.get(0).isSelected()),
-                    () -> assertFalse(toggles.get(1).isSelected()),
-                    () -> assertTrue(toggles.get(2).isSelected()),
-                    () -> assertTrue(assignments.pnlAssignments[0].isVisible()),
-                    () -> assertTrue(assignments.pnlAssignments[1].isVisible()),
-                    () -> assertTrue(assignments.pnlAssignments[2].isVisible()),
-                    () -> assertTrue(assignments.pnlAssignments[0].isEnabled()),
-                    () -> assertTrue(assignments.pnlAssignments[1].isEnabled()),
-                    () -> assertTrue(assignments.pnlAssignments[2].isEnabled()),
+                    () -> assertActiveAssignmentSlots(assignments, toggles, 3),
                     () -> assertTrue(hasLabel(assignments.pnlAssignments[0], activeShip.getName())),
                     () -> assertEquals("UNTOUCHED_1", slot1Summary.getText()),
                     () -> assertEquals("UNTOUCHED_2", slot2Summary.getText()));
@@ -2588,15 +2590,7 @@ class AdmiralPanelTest {
                     () -> assertEquals(2, countEvents.get()),
                     () -> assertEquals(0, toggleActionEvents.get()),
                     () -> assertEquals(0, rosterEvents.get()),
-                    () -> assertFalse(toggles.get(0).isSelected()),
-                    () -> assertTrue(toggles.get(1).isSelected()),
-                    () -> assertFalse(toggles.get(2).isSelected()),
-                    () -> assertTrue(assignments.pnlAssignments[0].isVisible()),
-                    () -> assertTrue(assignments.pnlAssignments[1].isVisible()),
-                    () -> assertFalse(assignments.pnlAssignments[2].isVisible()),
-                    () -> assertTrue(assignments.pnlAssignments[0].isEnabled()),
-                    () -> assertTrue(assignments.pnlAssignments[1].isEnabled()),
-                    () -> assertFalse(assignments.pnlAssignments[2].isEnabled()),
+                    () -> assertActiveAssignmentSlots(assignments, toggles, 2),
                     () -> assertTrue(hasLabel(assignments.pnlAssignments[0], activeShip.getName())),
                     () -> assertEquals("UNTOUCHED_1", slot1Summary.getText()),
                     () -> assertEquals("UNTOUCHED_2", slot2Summary.getText()));
@@ -2607,15 +2601,7 @@ class AdmiralPanelTest {
                     () -> assertEquals(3, countEvents.get()),
                     () -> assertEquals(1, toggleActionEvents.get()),
                     () -> assertEquals(0, rosterEvents.get()),
-                    () -> assertTrue(toggles.get(0).isSelected()),
-                    () -> assertFalse(toggles.get(1).isSelected()),
-                    () -> assertFalse(toggles.get(2).isSelected()),
-                    () -> assertTrue(assignments.pnlAssignments[0].isVisible()),
-                    () -> assertFalse(assignments.pnlAssignments[1].isVisible()),
-                    () -> assertFalse(assignments.pnlAssignments[2].isVisible()),
-                    () -> assertTrue(assignments.pnlAssignments[0].isEnabled()),
-                    () -> assertFalse(assignments.pnlAssignments[1].isEnabled()),
-                    () -> assertFalse(assignments.pnlAssignments[2].isEnabled()),
+                    () -> assertActiveAssignmentSlots(assignments, toggles, 1),
                     () -> assertTrue(hasLabel(assignments.pnlAssignments[0], activeShip.getName())),
                     () -> assertEquals("UNTOUCHED_1", slot1Summary.getText()),
                     () -> assertEquals("UNTOUCHED_2", slot2Summary.getText()));
@@ -2698,29 +2684,14 @@ class AdmiralPanelTest {
      */
     @Test
     void workspaceActionsGateAllOperationsWhenIntentIsRejected() throws Exception {
-        Ship activeShip = ship("Gated Active Ship");
-        Ship addedShip = ship("Gated Added Ship");
-        Ship oneTimeShip = ship("Gated One-Time Ship");
-        GameData gameData = GameData.builder()
-                .ships(List.of(activeShip, addedShip, oneTimeShip))
-                .build();
-        Admiral admiral = new Admiral(gameData);
-        admiral.addReusableShips(List.of(activeShip), RosterState.ACTIVE);
-        admiral.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
-        CompositeSolution plannedSolution = admiral.solveAssignments().getFirst();
-        RosterView beforeRoster = admiral.getRoster();
-        RosterCard activeCard = beforeRoster.getActiveCards().getFirst();
-        List<Assignment> beforeAssignments = admiral.getAssignments();
-        int beforeAssignmentCount = admiral.getAssignmentCount();
-        Map<String, Integer> beforeUsageCounts = admiral.getUsageCounts();
-
-        AdmiralWorkspaceActions actions = new AdmiralWorkspaceActions(admiral, () -> false);
+        WorkspaceActionsFixture fixture = WorkspaceActionsFixture.create("Gated");
+        AdmiralWorkspaceActions actions = new AdmiralWorkspaceActions(fixture.admiral(), () -> false);
 
         SwingUtilities.invokeAndWait(() -> {
-            actions.moveReusableCards(List.of(activeCard), RosterState.MAINTENANCE);
-            actions.addReusableShips(List.of(addedShip), RosterState.ACTIVE);
-            actions.removeReusableCards(List.of(activeCard));
-            actions.adjustOneTimeShipQuantities(List.of(oneTimeShip), 2);
+            actions.moveReusableCards(List.of(fixture.activeCard()), RosterState.MAINTENANCE);
+            actions.addReusableShips(List.of(fixture.addedShip()), RosterState.ACTIVE);
+            actions.removeReusableCards(List.of(fixture.activeCard()));
+            actions.adjustOneTimeShipQuantities(List.of(fixture.oneTimeShip()), 2);
             actions.updateAssignment(0, Assignment.empty().withRequiredEng(99));
             actions.setAssignmentCount(3);
             actions.clearAssignments();
@@ -2728,15 +2699,12 @@ class AdmiralPanelTest {
             List<CompositeSolution> solutions = actions.solveAssignments();
             IllegalStateException deployFailure = assertThrows(
                     IllegalStateException.class,
-                    () -> actions.deploySolution(plannedSolution));
+                    () -> actions.deploySolution(fixture.plannedSolution()));
 
             assertAll(
                     () -> assertEquals(List.of(), solutions),
                     () -> assertEquals("Cannot deploy from a disposed Admiral workspace", deployFailure.getMessage()),
-                    () -> assertSame(beforeRoster, admiral.getRoster()),
-                    () -> assertEquals(beforeAssignments, admiral.getAssignments()),
-                    () -> assertEquals(beforeAssignmentCount, admiral.getAssignmentCount()),
-                    () -> assertEquals(beforeUsageCounts, admiral.getUsageCounts()));
+                    fixture::assertStateUnchanged);
         });
     }
 
@@ -2747,28 +2715,14 @@ class AdmiralPanelTest {
     @Test
     void workspaceActionsRejectOffEventThreadCallsAcrossAllOperations() {
         assertFalse(SwingUtilities.isEventDispatchThread());
-        Ship activeShip = ship("Off-EDT Active Ship");
-        Ship addedShip = ship("Off-EDT Added Ship");
-        Ship oneTimeShip = ship("Off-EDT One-Time Ship");
-        GameData gameData = GameData.builder()
-                .ships(List.of(activeShip, addedShip, oneTimeShip))
-                .build();
-        Admiral admiral = new Admiral(gameData);
-        admiral.addReusableShips(List.of(activeShip), RosterState.ACTIVE);
-        admiral.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
-        CompositeSolution plannedSolution = admiral.solveAssignments().getFirst();
-        RosterView beforeRoster = admiral.getRoster();
-        RosterCard activeCard = beforeRoster.getActiveCards().getFirst();
-        List<Assignment> beforeAssignments = admiral.getAssignments();
-        int beforeAssignmentCount = admiral.getAssignmentCount();
-        Map<String, Integer> beforeUsageCounts = admiral.getUsageCounts();
+        WorkspaceActionsFixture fixture = WorkspaceActionsFixture.create("Off-EDT");
 
         AtomicInteger gateEvaluations = new AtomicInteger();
-        AdmiralWorkspaceActions acceptingActions = new AdmiralWorkspaceActions(admiral, () -> {
+        AdmiralWorkspaceActions acceptingActions = new AdmiralWorkspaceActions(fixture.admiral(), () -> {
             gateEvaluations.incrementAndGet();
             return true;
         });
-        AdmiralWorkspaceActions rejectingActions = new AdmiralWorkspaceActions(admiral, () -> {
+        AdmiralWorkspaceActions rejectingActions = new AdmiralWorkspaceActions(fixture.admiral(), () -> {
             gateEvaluations.incrementAndGet();
             return false;
         });
@@ -2777,19 +2731,19 @@ class AdmiralPanelTest {
             assertAll(
                     () -> assertTrue(assertThrows(
                             IllegalStateException.class,
-                            () -> actions.moveReusableCards(List.of(activeCard), RosterState.MAINTENANCE))
+                            () -> actions.moveReusableCards(List.of(fixture.activeCard()), RosterState.MAINTENANCE))
                             .getMessage().contains("Swing event thread")),
                     () -> assertTrue(assertThrows(
                             IllegalStateException.class,
-                            () -> actions.addReusableShips(List.of(addedShip), RosterState.ACTIVE))
+                            () -> actions.addReusableShips(List.of(fixture.addedShip()), RosterState.ACTIVE))
                             .getMessage().contains("Swing event thread")),
                     () -> assertTrue(assertThrows(
                             IllegalStateException.class,
-                            () -> actions.removeReusableCards(List.of(activeCard)))
+                            () -> actions.removeReusableCards(List.of(fixture.activeCard())))
                             .getMessage().contains("Swing event thread")),
                     () -> assertTrue(assertThrows(
                             IllegalStateException.class,
-                            () -> actions.adjustOneTimeShipQuantities(List.of(oneTimeShip), 1))
+                            () -> actions.adjustOneTimeShipQuantities(List.of(fixture.oneTimeShip()), 1))
                             .getMessage().contains("Swing event thread")),
                     () -> assertTrue(assertThrows(
                             IllegalStateException.class,
@@ -2809,16 +2763,72 @@ class AdmiralPanelTest {
                             .getMessage().contains("Swing event thread")),
                     () -> assertTrue(assertThrows(
                             IllegalStateException.class,
-                            () -> actions.deploySolution(plannedSolution))
+                            () -> actions.deploySolution(fixture.plannedSolution()))
                             .getMessage().contains("Swing event thread")));
         }
 
         assertAll(
                 () -> assertEquals(0, gateEvaluations.get()),
-                () -> assertSame(beforeRoster, admiral.getRoster()),
-                () -> assertEquals(beforeAssignments, admiral.getAssignments()),
-                () -> assertEquals(beforeAssignmentCount, admiral.getAssignmentCount()),
-                () -> assertEquals(beforeUsageCounts, admiral.getUsageCounts()));
+                fixture::assertStateUnchanged);
+    }
+
+    /**
+     * Captures a prepared Admiral planning state and pre-action snapshots for
+     * {@link AdmiralWorkspaceActions} contract tests.
+     */
+    private record WorkspaceActionsFixture(
+            Admiral admiral,
+            RosterCard activeCard,
+            Ship addedShip,
+            Ship oneTimeShip,
+            CompositeSolution plannedSolution,
+            RosterView beforeRoster,
+            List<Assignment> beforeAssignments,
+            int beforeAssignmentCount,
+            Map<String, Integer> beforeUsageCounts) {
+
+        /**
+         * Builds a fixture with one active reusable Ship, one planned Solution,
+         * and snapshots of all mutable Admiral state.
+         *
+         * @param shipPrefix prefix distinguishing Ship names per test scenario
+         * @return prepared fixture for AdmiralWorkspaceActions tests
+         */
+        private static WorkspaceActionsFixture create(String shipPrefix) {
+            Ship activeShip = ship(shipPrefix + " Active Ship");
+            Ship addedShip = ship(shipPrefix + " Added Ship");
+            Ship oneTimeShip = ship(shipPrefix + " One-Time Ship");
+            GameData gameData = GameData.builder()
+                    .ships(List.of(activeShip, addedShip, oneTimeShip))
+                    .build();
+            Admiral admiral = new Admiral(gameData);
+            admiral.addReusableShips(List.of(activeShip), RosterState.ACTIVE);
+            admiral.setAssignment(0, Assignment.empty().withRequirements(10, 20, 30, 0));
+            CompositeSolution plannedSolution = admiral.solveAssignments().getFirst();
+            RosterView beforeRoster = admiral.getRoster();
+            return new WorkspaceActionsFixture(
+                    admiral,
+                    beforeRoster.getActiveCards().getFirst(),
+                    addedShip,
+                    oneTimeShip,
+                    plannedSolution,
+                    beforeRoster,
+                    admiral.getAssignments(),
+                    admiral.getAssignmentCount(),
+                    admiral.getUsageCounts());
+        }
+
+        /**
+         * Asserts that Roster, Assignments, active Assignment count, and Ship
+         * usage counts remain unchanged since fixture capture.
+         */
+        private void assertStateUnchanged() {
+            assertAll(
+                    () -> assertSame(beforeRoster, admiral.getRoster()),
+                    () -> assertEquals(beforeAssignments, admiral.getAssignments()),
+                    () -> assertEquals(beforeAssignmentCount, admiral.getAssignmentCount()),
+                    () -> assertEquals(beforeUsageCounts, admiral.getUsageCounts()));
+        }
     }
 
     /**
