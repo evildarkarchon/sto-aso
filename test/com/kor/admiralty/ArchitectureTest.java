@@ -532,12 +532,32 @@ class ArchitectureTest {
      * @param type class to inspect
      */
     private static void assertPackagePrivateFinalType(Class<?> type) {
+        assertPackagePrivateFinalType(type, Set.of());
+    }
+
+    /**
+     * Verifies a concrete type remains package-private and {@code final}
+     * without exposing public or protected constructors, fields, nested types,
+     * protected methods, or public methods outside {@code allowedPublicMethods}.
+     *
+     * @param type                 class to inspect
+     * @param allowedPublicMethods exact set of permitted declared public method names
+     */
+    private static void assertPackagePrivateFinalType(Class<?> type, Set<String> allowedPublicMethods) {
         String typeName = type.getSimpleName();
         int modifiers = type.getModifiers();
-        List<String> exposedMethods = Arrays.stream(type.getDeclaredMethods())
+        List<String> expectedPublicMethods = allowedPublicMethods.stream()
+                .sorted()
+                .toList();
+        List<String> declaredPublicMethods = Arrays.stream(type.getDeclaredMethods())
                 .filter(method -> !method.isSynthetic())
-                .filter(method -> Modifier.isPublic(method.getModifiers())
-                        || Modifier.isProtected(method.getModifiers()))
+                .filter(method -> Modifier.isPublic(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> declaredProtectedMethods = Arrays.stream(type.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .filter(method -> Modifier.isProtected(method.getModifiers()))
                 .map(method -> method.getName())
                 .sorted()
                 .toList();
@@ -568,8 +588,12 @@ class ArchitectureTest {
                         () -> typeName + " must remain package-private"),
                 () -> assertEquals(List.of(), exposedConstructors(type),
                         () -> typeName + " must not expose public or protected constructors"),
-                () -> assertEquals(List.of(), exposedMethods,
-                        () -> typeName + " must not expose public or protected methods"),
+                () -> assertEquals(expectedPublicMethods, declaredPublicMethods,
+                        () -> expectedPublicMethods.isEmpty()
+                                ? typeName + " must not expose public methods"
+                                : typeName + " may only declare " + expectedPublicMethods + " as public"),
+                () -> assertEquals(List.of(), declaredProtectedMethods,
+                        () -> typeName + " must not declare protected methods"),
                 () -> assertEquals(List.of(), exposedFields,
                         () -> typeName + " must not expose public or protected fields"),
                 () -> assertEquals(List.of(), exposedNestedTypes,
@@ -1501,33 +1525,6 @@ class ArchitectureTest {
 
         Class<?> shipDetailsPanel = Class.forName("com.kor.admiralty.ui.shipfilter.ShipDetailsPanel");
         Class<?> traitColumnList = Class.forName("com.kor.admiralty.ui.shipfilter.TraitColumnList");
-        int traitModifiers = traitColumnList.getModifiers();
-        List<String> traitDeclaredPublicMethods = Arrays.stream(traitColumnList.getDeclaredMethods())
-                .filter(method -> !method.isSynthetic())
-                .filter(method -> Modifier.isPublic(method.getModifiers()))
-                .map(method -> method.getName())
-                .sorted()
-                .toList();
-        List<String> traitDeclaredProtectedMethods = Arrays.stream(traitColumnList.getDeclaredMethods())
-                .filter(method -> !method.isSynthetic())
-                .filter(method -> Modifier.isProtected(method.getModifiers()))
-                .map(method -> method.getName())
-                .sorted()
-                .toList();
-        List<String> traitExposedFields = Arrays.stream(traitColumnList.getDeclaredFields())
-                .filter(field -> !field.isSynthetic())
-                .filter(field -> Modifier.isPublic(field.getModifiers())
-                        || Modifier.isProtected(field.getModifiers()))
-                .map(field -> field.getName())
-                .sorted()
-                .toList();
-        List<String> traitExposedNestedTypes = Arrays.stream(traitColumnList.getDeclaredClasses())
-                .filter(nested -> !nested.isSynthetic())
-                .filter(nested -> Modifier.isPublic(nested.getModifiers())
-                        || Modifier.isProtected(nested.getModifiers()))
-                .map(Class::getSimpleName)
-                .sorted()
-                .toList();
 
         assertAll(
                 () -> assertFalse(Files.exists(sourceRoot.resolve("ui/components/JColumnList.java")),
@@ -1573,28 +1570,9 @@ class ArchitectureTest {
                         "ShipDetailsPanel must remain a JPanel"),
                 () -> assertEquals(1L, countSourcesDeclaringType(productionSources, "TraitColumnList"),
                         "Exactly one production TraitColumnList class may be declared"),
-                () -> assertFalse(traitColumnList.isInterface(),
-                        "TraitColumnList must remain a concrete class"),
-                () -> assertTrue(Modifier.isFinal(traitModifiers),
-                        "TraitColumnList must remain final"),
-                () -> assertFalse(Modifier.isPublic(traitModifiers),
-                        "TraitColumnList must remain package-private"),
-                () -> assertFalse(Modifier.isProtected(traitModifiers),
-                        "TraitColumnList must remain package-private"),
-                () -> assertFalse(Modifier.isPrivate(traitModifiers),
-                        "TraitColumnList must remain package-private"),
+                () -> assertPackagePrivateFinalType(traitColumnList, Set.of("getScrollableTracksViewportWidth")),
                 () -> assertEquals(javax.swing.JList.class, traitColumnList.getSuperclass(),
-                        "TraitColumnList must remain a JList"),
-                () -> assertEquals(List.of(), exposedConstructors(traitColumnList),
-                        "TraitColumnList must not expose public or protected constructors"),
-                () -> assertEquals(List.of(), traitExposedFields,
-                        "TraitColumnList must not expose public or protected fields"),
-                () -> assertEquals(List.of(), traitExposedNestedTypes,
-                        "TraitColumnList must not expose public or protected nested types"),
-                () -> assertEquals(List.of(), traitDeclaredProtectedMethods,
-                        "TraitColumnList must not declare protected methods"),
-                () -> assertEquals(List.of("getScrollableTracksViewportWidth"), traitDeclaredPublicMethods,
-                        "TraitColumnList may only declare getScrollableTracksViewportWidth as public"));
+                        "TraitColumnList must remain a JList"));
     }
 
     /**

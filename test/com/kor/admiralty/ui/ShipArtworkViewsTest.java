@@ -12,7 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
-import java.awt.Component;
+import java.awt.Container;
 import java.awt.Graphics2D;
 import java.awt.GridBagLayout;
 import java.awt.image.BufferedImage;
@@ -88,10 +88,14 @@ class ShipArtworkViewsTest {
                     List<String> actualPixels = actual.stream().map(ShipArtworkViewsTest::pixelKey).sorted().toList();
                     List<String> wantedPixels = wanted.stream().map(ShipArtworkViewsTest::pixelKey).sorted().toList();
                     assertEquals(wantedPixels, actualPixels, surface.getKey());
-                    for (ShipFilterView<?, ?> view : ShipArtworkVisualBaseline.children(surface.getValue(), ShipFilterView.class)) {
+                    for (ShipFilterView<?, ?> view : SwingTestComponents.selfAndDescendants(
+                            surface.getValue(), ShipFilterView.class)) {
                         if (view.getLayout() instanceof GridBagLayout) {
                             assertEquals(2, view.getComponentCount(), surface.getKey());
-                            assertArrayEquals(pixels(warbirdGeneric), pixels(detailsArtwork(view.getComponent(1))),
+                            Container details = assertInstanceOf(Container.class, view.getComponent(1));
+                            assertArrayEquals(
+                                    pixels(warbirdGeneric),
+                                    pixels(SwingTestComponents.detailsArtworkIcon(details)),
                                     "Selection details retain generic artwork: " + surface.getKey());
                             checkedSelectionDetails.add(surface.getKey());
                         }
@@ -113,15 +117,6 @@ class ShipArtworkViewsTest {
                 assertEquals(name.equals("solution-cards") ? 620 : 400, baseline.getHeight(), name);
             }
         }
-    }
-
-    /** Locates the 64x64 Ship Artwork icon inside a selection view's details panel. */
-    private static Icon detailsArtwork(Component details) {
-        return ShipArtworkVisualBaseline.children(details, JLabel.class).stream()
-                .map(JLabel::getIcon)
-                .filter(icon -> icon != null && icon.getIconWidth() == 64 && icon.getIconHeight() == 64)
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("Missing 64 x 64 details artwork"));
     }
 
     /** Produces an exact sortable pixel representation rather than a potentially colliding checksum. */

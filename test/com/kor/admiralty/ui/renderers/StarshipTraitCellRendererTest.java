@@ -23,6 +23,7 @@ import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
 import com.kor.admiralty.enums.ShipFaction;
 import com.kor.admiralty.enums.Tier;
+import com.kor.admiralty.ui.SwingTestComponents;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
 import org.junit.jupiter.api.Test;
@@ -35,10 +36,7 @@ import javax.swing.text.Style;
 import javax.swing.text.html.HTMLEditorKit;
 import javax.swing.text.html.StyleSheet;
 import java.awt.Color;
-import java.awt.Component;
-import java.awt.Container;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
@@ -53,7 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Verifies Starship Trait Markdown-to-HTML rendering, empty-state clearing,
- * styled fallback headings, and per-trait HTML caching in
+ * styled fallback headings, and per-Starship Trait HTML caching in
  * {@link StarshipTraitCellRenderer}.
  */
 class StarshipTraitCellRendererTest {
@@ -90,27 +88,9 @@ class StarshipTraitCellRendererTest {
      * @return rendered Starship Trait HTML pane
      */
     private static JTextPane traitPane(StarshipTraitCellRenderer renderer) {
-        List<JTextPane> panes = new ArrayList<>();
-        collectTextPanes(renderer, panes);
+        List<JTextPane> panes = SwingTestComponents.descendants(renderer, JTextPane.class);
         assertEquals(1, panes.size(), "Expected exactly one JTextPane in StarshipTraitCellRenderer");
         return panes.getFirst();
-    }
-
-    /**
-     * Recursively collects {@link JTextPane} descendants from a Swing container.
-     *
-     * @param container container to inspect
-     * @param found     accumulator for discovered text panes
-     */
-    private static void collectTextPanes(Container container, List<JTextPane> found) {
-        for (Component child : container.getComponents()) {
-            if (child instanceof JTextPane pane) {
-                found.add(pane);
-            }
-            if (child instanceof Container nested) {
-                collectTextPanes(nested, found);
-            }
-        }
     }
 
     /**

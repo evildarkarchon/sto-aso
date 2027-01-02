@@ -70,7 +70,6 @@ final class ExceptionDialog extends JDialog {
         Swing.requireEventDispatchThread("construct ExceptionDialog");
         Objects.requireNonNull(errorLabelText, "errorLabelText");
         Objects.requireNonNull(cause, "cause");
-        String normalizedDescription = errorDescription == null ? Empty : errorDescription;
         super(window);
         setTitle(TitleError);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
@@ -78,7 +77,7 @@ final class ExceptionDialog extends JDialog {
         setResizable(false);
         Content content = new Content(
                 errorLabelText,
-                normalizedDescription,
+                errorDescription,
                 cause,
                 this::dispose,
                 expanded -> setSize(
@@ -98,10 +97,10 @@ final class ExceptionDialog extends JDialog {
         private static final Dimension STACK_TRACE_SCROLL_PREFERRED_SIZE = new Dimension(100, 100);
 
         private final JPanel topPanel = new JPanel(new BorderLayout());
-        private final JScrollPane exceptionTextAreaSP;
+        private final JScrollPane exceptionScrollPane;
         private final JButton okButton = new JButton(LabelOkay);
         private final JButton viewButton = new JButton(LabelViewError);
-        private boolean open;
+        private boolean expanded;
 
         /**
          * Builds the collapsed error presentation on the Swing event-dispatch thread.
@@ -143,18 +142,18 @@ final class ExceptionDialog extends JDialog {
             errorTextArea.setBackground(iconLabel.getBackground());
             errorTextArea.setCaretPosition(0);
 
-            JScrollPane textAreaSP = new JScrollPane(errorTextArea);
-            textAreaSP.setBorder(new EmptyBorder(new Insets(5, 5, 5, 5)));
+            JScrollPane errorScrollPane = new JScrollPane(errorTextArea);
+            errorScrollPane.setBorder(new EmptyBorder(new Insets(5, 5, 5, 5)));
 
             JTextArea exceptionTextArea = new JTextArea(formatStackTrace(cause));
             exceptionTextArea.setEditable(false);
             exceptionTextArea.setCaretPosition(0);
-            exceptionTextAreaSP = new JScrollPane(exceptionTextArea);
-            exceptionTextAreaSP.setPreferredSize(STACK_TRACE_SCROLL_PREFERRED_SIZE);
+            exceptionScrollPane = new JScrollPane(exceptionTextArea);
+            exceptionScrollPane.setPreferredSize(STACK_TRACE_SCROLL_PREFERRED_SIZE);
 
             JPanel messagePanel = new JPanel(new BorderLayout());
             messagePanel.add(errorLabel, BorderLayout.NORTH);
-            messagePanel.add(textAreaSP, BorderLayout.CENTER);
+            messagePanel.add(errorScrollPane, BorderLayout.CENTER);
 
             topPanel.add(iconLabel, BorderLayout.WEST);
             topPanel.add(messagePanel, BorderLayout.CENTER);
@@ -170,21 +169,33 @@ final class ExceptionDialog extends JDialog {
             viewButton.addActionListener(event -> toggleExpanded(onExpandedChanged));
         }
 
+        /**
+         * Toggles the stack-trace scroll pane between collapsed and expanded states,
+         * updates the toggle button label, and notifies the host callback.
+         *
+         * @param onExpandedChanged callback receiving the updated expansion state
+         */
         private void toggleExpanded(Consumer<Boolean> onExpandedChanged) {
-            if (open) {
+            if (expanded) {
                 viewButton.setText(LabelViewError);
-                topPanel.remove(exceptionTextAreaSP);
-                open = false;
+                topPanel.remove(exceptionScrollPane);
+                expanded = false;
             } else {
                 viewButton.setText(LabelHideError);
-                topPanel.add(exceptionTextAreaSP, BorderLayout.SOUTH);
-                open = true;
+                topPanel.add(exceptionScrollPane, BorderLayout.SOUTH);
+                expanded = true;
             }
             topPanel.revalidate();
             topPanel.repaint();
-            onExpandedChanged.accept(open);
+            onExpandedChanged.accept(expanded);
         }
 
+        /**
+         * Formats the failure and any nested causes into a printable stack trace.
+         *
+         * @param cause failure whose stack trace is formatted
+         * @return formatted stack-trace text
+         */
         private static String formatStackTrace(Throwable cause) {
             StringWriter errors = new StringWriter();
             try (PrintWriter writer = new PrintWriter(errors)) {

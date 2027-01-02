@@ -24,6 +24,7 @@ import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
+import com.kor.admiralty.ui.SwingTestComponents;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
 import org.junit.jupiter.api.Test;
@@ -49,37 +50,6 @@ class UsageCountCellRendererTest {
     Path directory;
 
     /**
-     * Recursively collects all {@link JLabel} descendants through the public
-     * Swing component hierarchy.
-     *
-     * @param root container to inspect
-     * @return discovered labels in traversal order
-     */
-    private static List<JLabel> labels(Container root) {
-        List<JLabel> found = new ArrayList<>();
-        collectLabels(root, found);
-        return found;
-    }
-
-    /**
-     * Walks {@code container.getComponents()} recursively to gather
-     * {@link JLabel} descendants.
-     *
-     * @param container container to inspect
-     * @param found     accumulator for discovered labels
-     */
-    private static void collectLabels(Container container, List<JLabel> found) {
-        for (Component child : container.getComponents()) {
-            if (child instanceof JLabel label) {
-                found.add(label);
-            }
-            if (child instanceof Container nested) {
-                collectLabels(nested, found);
-            }
-        }
-    }
-
-    /**
      * Verifies the renderer formats the row's deployment count and Roster
      * membership.
      */
@@ -103,7 +73,7 @@ class UsageCountCellRendererTest {
                     new JList<ShipUsageRow>(), row, 0, false, false);
 
             assertSame(renderer, component);
-            List<String> labelTexts = labels(renderer).stream()
+            List<String> labelTexts = SwingTestComponents.descendants(renderer, JLabel.class).stream()
                     .map(JLabel::getText)
                     .toList();
             assertTrue(labelTexts.contains("12,345"),
@@ -146,7 +116,7 @@ class UsageCountCellRendererTest {
 
             ImageIcon generic = artwork.forShip(ship, ShipArtwork.Presentation.GENERIC);
             assertTrue(row.inCurrentRoster());
-            assertTrue(labels(renderer).stream()
+            assertTrue(SwingTestComponents.descendants(renderer, JLabel.class).stream()
                     .anyMatch(label -> label.getIcon() == generic));
             assertEquals(List.of(), requests);
         }

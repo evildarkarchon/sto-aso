@@ -139,7 +139,8 @@ final class ExceptionDialog extends JDialog {
   - Uses Java 25 pre-`super` validation (mirroring `ShipUsageFrame`) to enforce
     `Swing.requireEventDispatchThread("construct ExceptionDialog")` and
     `Objects.requireNonNull` on `errorLabelText` and `cause` before calling
-    `super(window)`, normalizing `null` `errorDescription` to `Strings.Empty`.
+    `super(window)`, delegating `null` `errorDescription` normalization to
+    `Content`.
   - Preserves exact dialog dimensions (`500 x 140` collapsed, `500 x 240`
     expanded), title (`Strings.ExceptionDialog.TitleError`), `DISPOSE_ON_CLOSE`,
     `setResizable(false)`, `OptionPane.errorIcon`, and button labels
@@ -153,7 +154,7 @@ final class ExceptionDialog extends JDialog {
   - Formats the stack trace via `StringWriter` with a try-with-resources closed
     `PrintWriter`, marks both `errorTextArea` and `exceptionTextArea` read-only
     (`setEditable(false)`), resets caret position to `0`, and moves the
-    `100 x 100` preferred size off `exceptionTextArea` onto `exceptionTextAreaSP`
+    `100 x 100` preferred size off `exceptionTextArea` onto `exceptionScrollPane`
     (`JScrollPane`) so long multi-frame and nested-cause stack traces scroll
     smoothly instead of clipping.
   - Starts collapsed (`LabelViewError`, stack-trace `JScrollPane` unmounted)

@@ -120,7 +120,7 @@ public final class ShipArtworkVisualBaseline {
                         UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
                         JComponent view = new ShipFilterViews(artwork)
                                 .reusableRoster(admiral.getRoster().getReusableCards());
-                        JList<?> list = children(view, JList.class).getFirst();
+                        JList<?> list = SwingTestComponents.selfAndDescendants(view, JList.class).getFirst();
                         list.setSelectedIndex(0);
                         mounted.set(new LiveSurface(view, list, list.getModel(), list.getSelectedValue()));
                         // Keep this peer mounted so the second frame is the same already-open card.
@@ -270,7 +270,7 @@ public final class ShipArtworkVisualBaseline {
 
     /** Wraps actual selection content in the production option labels without opening a modal window. */
     private static JComponent dialogContent(JComponent view) {
-        children(view, JList.class).getFirst().setSelectedIndex(0);
+        SwingTestComponents.selfAndDescendants(view, JList.class).getFirst().setSelectedIndex(0);
         return new JOptionPane(view, JOptionPane.PLAIN_MESSAGE, JOptionPane.OK_CANCEL_OPTION, null,
                 new String[]{com.kor.admiralty.ui.resources.Strings.ShipSelectionPanel.LabelOkay,
                         com.kor.admiralty.ui.resources.Strings.ShipSelectionPanel.LabelCancel});
@@ -311,20 +311,6 @@ public final class ShipArtworkVisualBaseline {
         }
     }
 
-    /** Collects matching components recursively, including the root, in visual tree order. */
-    static <T> List<T> children(Component root, Class<T> type) {
-        List<T> matches = new ArrayList<>();
-        if (type.isInstance(root)) {
-            matches.add(type.cast(root));
-        }
-        if (root instanceof Container container) {
-            for (Component child : container.getComponents()) {
-                matches.addAll(children(child, type));
-            }
-        }
-        return matches;
-    }
-
     /**
      * Reads artwork from actual list renderer components and embedded Solution cards.
      * Details artwork is returned separately by the details-panel assertion in the test.
@@ -332,7 +318,7 @@ public final class ShipArtworkVisualBaseline {
     @SuppressWarnings({"rawtypes", "unchecked"})
     static List<Icon> cardArtwork(JComponent surface) {
         List<Icon> icons = new ArrayList<>();
-        for (JList list : children(surface, JList.class)) {
+        for (JList list : SwingTestComponents.selfAndDescendants(surface, JList.class)) {
             for (int index = 0; index < list.getModel().getSize(); index++) {
                 Component card = list.getCellRenderer().getListCellRendererComponent(
                         list, list.getModel().getElementAt(index), index, index == 0, false);
@@ -340,7 +326,7 @@ public final class ShipArtworkVisualBaseline {
             }
         }
         if (surface instanceof AssignmentPanel) {
-            for (ShipCellRenderer card : children(surface, ShipCellRenderer.class)) {
+            for (ShipCellRenderer card : SwingTestComponents.selfAndDescendants(surface, ShipCellRenderer.class)) {
                 icons.add(artwork(card));
             }
         }
@@ -349,7 +335,7 @@ public final class ShipArtworkVisualBaseline {
 
     /** Finds the 64-pixel artwork label, excluding the small statistic glyphs. */
     private static Icon artwork(Component card) {
-        return children(card, JLabel.class).stream().map(JLabel::getIcon)
+        return SwingTestComponents.selfAndDescendants(card, JLabel.class).stream().map(JLabel::getIcon)
                 .filter(icon -> icon != null && icon.getIconWidth() == 64 && icon.getIconHeight() == 64)
                 .findFirst().orElseThrow(() -> new AssertionError("Missing 64 x 64 artwork"));
     }

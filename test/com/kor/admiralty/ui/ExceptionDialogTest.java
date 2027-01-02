@@ -26,7 +26,6 @@ import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import javax.swing.UIManager;
-import java.awt.Component;
 import java.awt.Container;
 import java.awt.Dimension;
 import java.awt.HeadlessException;
@@ -145,9 +144,9 @@ class ExceptionDialogTest {
                     () -> {},
                     expanded -> {});
 
-            List<JLabel> labels = descendants(populated, JLabel.class);
-            List<JTextArea> textAreas = descendants(populated, JTextArea.class);
-            List<JScrollPane> scrollPanes = descendants(populated, JScrollPane.class);
+            List<JLabel> labels = SwingTestComponents.descendants(populated, JLabel.class);
+            List<JTextArea> textAreas = SwingTestComponents.descendants(populated, JTextArea.class);
+            List<JScrollPane> scrollPanes = SwingTestComponents.descendants(populated, JScrollPane.class);
             List<JButton> buttons = actionButtons(populated);
 
             assertAll(
@@ -178,7 +177,7 @@ class ExceptionDialogTest {
                     cause,
                     () -> {},
                     expanded -> {});
-            JTextArea normalizedArea = descendants(nullDescription, JTextArea.class).getFirst();
+            JTextArea normalizedArea = SwingTestComponents.descendants(nullDescription, JTextArea.class).getFirst();
             assertEquals("", normalizedArea.getText(),
                     "Null errorDescription must normalize to empty string");
         });
@@ -209,8 +208,8 @@ class ExceptionDialogTest {
             JButton toggleButton = findButton(content, Strings.ExceptionDialog.LabelViewError);
             toggleButton.doClick();
 
-            List<JScrollPane> expandedScrollPanes = descendants(content, JScrollPane.class);
-            List<JTextArea> expandedTextAreas = descendants(content, JTextArea.class);
+            List<JScrollPane> expandedScrollPanes = SwingTestComponents.descendants(content, JScrollPane.class);
+            List<JTextArea> expandedTextAreas = SwingTestComponents.descendants(content, JTextArea.class);
             JScrollPane traceScrollPane = expandedScrollPanes.stream()
                     .filter(sp -> sp.getViewport().getView() instanceof JTextArea area
                             && area.getText().contains("failed to load reference data"))
@@ -250,9 +249,9 @@ class ExceptionDialogTest {
                             "Collapsed toggle button must return to View Error"),
                     () -> assertEquals(List.of(Boolean.TRUE, Boolean.FALSE), expansionEvents,
                             "Collapsing must notify onExpandedChanged(false)"),
-                    () -> assertEquals(1, descendants(content, JScrollPane.class).size(),
+                    () -> assertEquals(1, SwingTestComponents.descendants(content, JScrollPane.class).size(),
                             "Collapsed content must unmount the stack-trace scroll pane"),
-                    () -> assertEquals(1, descendants(content, JTextArea.class).size(),
+                    () -> assertEquals(1, SwingTestComponents.descendants(content, JTextArea.class).size(),
                             "Collapsed content must unmount the stack-trace text area"));
 
             toggleButton.doClick();
@@ -262,7 +261,7 @@ class ExceptionDialogTest {
                             "Re-expanding must restore Hide Error label"),
                     () -> assertEquals(List.of(Boolean.TRUE, Boolean.FALSE, Boolean.TRUE), expansionEvents,
                             "Re-expanding must notify onExpandedChanged(true)"),
-                    () -> assertEquals(2, descendants(content, JScrollPane.class).size(),
+                    () -> assertEquals(2, SwingTestComponents.descendants(content, JScrollPane.class).size(),
                             "Re-expanding must remount the stack-trace scroll pane"));
         });
     }
@@ -327,7 +326,7 @@ class ExceptionDialogTest {
 
             findButton(content, Strings.ExceptionDialog.LabelViewError).doClick();
 
-            JScrollPane traceScrollPane = descendants(content, JScrollPane.class).stream()
+            JScrollPane traceScrollPane = SwingTestComponents.descendants(content, JScrollPane.class).stream()
                     .filter(sp -> sp.getViewport().getView() instanceof JTextArea area
                             && area.getText().contains("SyntheticTrace.frame39"))
                     .findFirst()
@@ -354,44 +353,13 @@ class ExceptionDialogTest {
     /**
      * Collects dialog action buttons while skipping internal Look-and-Feel
      * arrow buttons owned by {@link JScrollBar}.
+     *
+     * @param root dialog content container to inspect
+     * @return action buttons outside scroll bars
      */
     private static List<JButton> actionButtons(Container root) {
-        List<JButton> found = new ArrayList<>();
-        collectActionButtons(root, found);
-        return found;
-    }
-
-    private static void collectActionButtons(Container root, List<JButton> found) {
-        for (Component child : root.getComponents()) {
-            if (child instanceof JScrollBar) {
-                continue;
-            }
-            if (child instanceof JButton button) {
-                found.add(button);
-            }
-            if (child instanceof Container container) {
-                collectActionButtons(container, found);
-            }
-        }
-    }
-
-    /**
-     * Collects every descendant component matching {@code type} in traversal order.
-     */
-    private static <T extends Component> List<T> descendants(Container root, Class<T> type) {
-        List<T> found = new ArrayList<>();
-        collectDescendants(root, type, found);
-        return found;
-    }
-
-    private static <T extends Component> void collectDescendants(Container root, Class<T> type, List<T> found) {
-        for (Component child : root.getComponents()) {
-            if (type.isInstance(child)) {
-                found.add(type.cast(child));
-            }
-            if (child instanceof Container container) {
-                collectDescendants(container, type, found);
-            }
-        }
+        return SwingTestComponents.descendants(root, JButton.class).stream()
+                .filter(button -> SwingUtilities.getAncestorOfClass(JScrollBar.class, button) == null)
+                .toList();
     }
 }

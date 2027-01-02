@@ -27,6 +27,7 @@ import com.kor.admiralty.enums.Role;
 import com.kor.admiralty.enums.ShipFaction;
 import com.kor.admiralty.enums.Tier;
 import com.kor.admiralty.io.GameData;
+import com.kor.admiralty.ui.SwingTestComponents;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
 import com.kor.admiralty.ui.resources.Images;
@@ -84,37 +85,6 @@ class BasicShipCellRendererTest {
     }
 
     /**
-     * Recursively collects all {@link JLabel} descendants through the public
-     * Swing component hierarchy.
-     *
-     * @param root container to inspect
-     * @return discovered labels in traversal order
-     */
-    private static List<JLabel> findLabels(Container root) {
-        List<JLabel> found = new ArrayList<>();
-        collectLabels(root, found);
-        return found;
-    }
-
-    /**
-     * Walks {@code container.getComponents()} recursively to gather
-     * {@link JLabel} descendants.
-     *
-     * @param container container to inspect
-     * @param found     accumulator for discovered labels
-     */
-    private static void collectLabels(Container container, List<JLabel> found) {
-        for (Component child : container.getComponents()) {
-            if (child instanceof JLabel label) {
-                found.add(label);
-            }
-            if (child instanceof Container nested) {
-                collectLabels(nested, found);
-            }
-        }
-    }
-
-    /**
      * Locates a {@link JLabel} rendered with the expected text anywhere in the
      * renderer's Swing component hierarchy.
      *
@@ -123,7 +93,7 @@ class BasicShipCellRendererTest {
      * @return matching {@link JLabel}, or {@code null} if absent
      */
     private static JLabel findLabelWithText(Container renderer, String expectedText) {
-        for (JLabel label : findLabels(renderer)) {
+        for (JLabel label : SwingTestComponents.descendants(renderer, JLabel.class)) {
             if (expectedText.equals(label.getText())) {
                 return label;
             }
@@ -140,7 +110,7 @@ class BasicShipCellRendererTest {
      * @return matching {@link JLabel}, or {@code null} if absent
      */
     private static JLabel findLabelWithIcon(Container renderer, Icon expectedIcon) {
-        for (JLabel label : findLabels(renderer)) {
+        for (JLabel label : SwingTestComponents.descendants(renderer, JLabel.class)) {
             if (label.getIcon() == expectedIcon) {
                 return label;
             }
@@ -270,7 +240,7 @@ class BasicShipCellRendererTest {
      */
     private static void assertEmptyEmbeddedSlot(ShipCellRenderer renderer, String staleText) {
         JLabel emptyName = findLabelWithText(renderer, "No Ship");
-        List<String> labelTexts = findLabels(renderer).stream()
+        List<String> labelTexts = SwingTestComponents.descendants(renderer, JLabel.class).stream()
                 .map(JLabel::getText)
                 .toList();
         assertAll(

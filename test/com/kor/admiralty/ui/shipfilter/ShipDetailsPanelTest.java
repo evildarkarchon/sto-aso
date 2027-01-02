@@ -23,6 +23,7 @@ import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
 import com.kor.admiralty.enums.ShipFaction;
 import com.kor.admiralty.enums.Tier;
+import com.kor.admiralty.ui.SwingTestComponents;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
 import com.kor.admiralty.ui.resources.Images;
@@ -30,7 +31,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.swing.*;
-import java.awt.Component;
 import java.awt.Container;
 import java.nio.file.Path;
 import java.util.List;
@@ -71,7 +71,7 @@ class ShipDetailsPanelTest {
                 ShipDetailsPanel panel = new ShipDetailsPanel(artwork);
                 panelRef.set(panel);
 
-                List<String> labelTexts = labels(panel)
+                List<String> labelTexts = SwingTestComponents.descendants(panel, JLabel.class).stream()
                         .map(JLabel::getText)
                         .filter(Objects::nonNull)
                         .toList();
@@ -88,7 +88,7 @@ class ShipDetailsPanelTest {
                 assertTrue(labelTexts.contains(LabelSpecialAbility));
                 assertTrue(labelTexts.contains(LabelMaintenance));
 
-                assertSame(Images.ICON_BLANK, artworkLabel(panel).getIcon());
+                assertSame(Images.ICON_BLANK, SwingTestComponents.detailsArtworkIcon(panel));
                 assertEquals("0", statLabel(panel, Images.ICON_ENG).getText());
                 assertEquals("0", statLabel(panel, Images.ICON_TAC).getText());
                 assertEquals("0", statLabel(panel, Images.ICON_SCI).getText());
@@ -144,7 +144,7 @@ class ShipDetailsPanelTest {
                 assertEquals("67", statLabel(panel, Images.ICON_TAC).getText());
                 assertEquals("19", statLabel(panel, Images.ICON_SCI).getText());
                 assertSame(artwork.forShip(warbird, ShipArtwork.Presentation.GENERIC),
-                        artworkLabel(panel).getIcon());
+                        SwingTestComponents.detailsArtworkIcon(panel));
                 assertEquals(0, acquisitionRequests.get(), "ShipDetailsPanel must stay offline");
 
                 panel.setShip(null);
@@ -159,7 +159,7 @@ class ShipDetailsPanelTest {
                         Stream.of(LabelMaintenance, LabelTier, LabelRarity, LabelShipStats,
                                 LabelSpecialAbility, "0", "0", "0").sorted().toList(),
                         clearedTexts.stream().sorted().toList());
-                assertSame(Images.ICON_BLANK, artworkLabel(panel).getIcon());
+                assertSame(Images.ICON_BLANK, SwingTestComponents.detailsArtworkIcon(panel));
                 assertEquals("0", statLabel(panel, Images.ICON_ENG).getText());
                 assertEquals("0", statLabel(panel, Images.ICON_TAC).getText());
                 assertEquals("0", statLabel(panel, Images.ICON_SCI).getText());
@@ -170,42 +170,16 @@ class ShipDetailsPanelTest {
 
     /** Returns non-empty observable label texts in Swing tree order. */
     private static List<String> nonEmptyLabelTexts(Container panel) {
-        return labels(panel)
+        return SwingTestComponents.descendants(panel, JLabel.class).stream()
                 .map(JLabel::getText)
                 .filter(Objects::nonNull)
                 .filter(text -> !text.isEmpty())
                 .toList();
     }
 
-    /** Traverses observable JLabels inside the panel's public Swing hierarchy. */
-    private static Stream<JLabel> labels(Component root) {
-        return components(root)
-                .filter(JLabel.class::isInstance)
-                .map(JLabel.class::cast);
-    }
-
-    /** Recursively streams all components beneath one Swing subtree. */
-    private static Stream<Component> components(Component root) {
-        return Stream.concat(
-                Stream.of(root),
-                root instanceof Container container
-                        ? Stream.of(container.getComponents()).flatMap(ShipDetailsPanelTest::components)
-                        : Stream.empty());
-    }
-
-    /** Locates the 64x64 Ship Artwork label through the public component hierarchy. */
-    private static JLabel artworkLabel(Container panel) {
-        return labels(panel)
-                .filter(label -> label.getIcon() != null
-                        && label.getIcon().getIconWidth() == 64
-                        && label.getIcon().getIconHeight() == 64)
-                .findFirst()
-                .orElseThrow(() -> new AssertionError("Missing 64x64 Ship Artwork label"));
-    }
-
     /** Locates one stat label by its established Eng/Tac/Sci icon. */
     private static JLabel statLabel(Container panel, Icon statIcon) {
-        return labels(panel)
+        return SwingTestComponents.descendants(panel, JLabel.class).stream()
                 .filter(label -> label.getIcon() == statIcon)
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("Missing stat label for icon"));

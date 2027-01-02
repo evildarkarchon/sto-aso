@@ -80,8 +80,8 @@ public final class ShipFilterView<E, O> extends JPanel {
         this.filter = java.util.Objects.requireNonNull(filter, "filter");
         this.presentation = Objects.requireNonNull(presentation, "presentation");
         Objects.requireNonNull(artwork, "artwork");
-        TraitColumnList<E> traitList = presentation.isTraits() ? new TraitColumnList<E>(model) : null;
-        entries = traitList != null ? traitList : new JList<E>(model);
+        TraitColumnList<E> starshipTraitList = presentation.isTraits() ? new TraitColumnList<E>(model) : null;
+        entries = starshipTraitList != null ? starshipTraitList : new JList<E>(model);
         entries.setCellRenderer(java.util.Objects.requireNonNull(renderer, "renderer"));
         entries.setSelectionMode(javax.swing.ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         entries.addMouseListener(new MouseAdapter() {
@@ -105,10 +105,10 @@ public final class ShipFilterView<E, O> extends JPanel {
             RosterScrolling.configureReusableCards(scrollPane);
         } else if (presentation == Presentation.ONE_TIME_ROSTER) {
             RosterScrolling.configureOneTimeCards(scrollPane);
-        } else if (traitList != null) {
+        } else if (starshipTraitList != null) {
             scrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
             if (presentation == Presentation.ROSTER_TRAITS) {
-                traitList.recalculateCellHeightsOn(this);
+                starshipTraitList.recalculateCellHeightsOn(this);
             }
         } else {
             scrollPane.getVerticalScrollBar().addAdjustmentListener(event -> {
