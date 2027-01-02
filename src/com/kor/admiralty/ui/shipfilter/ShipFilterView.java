@@ -20,10 +20,7 @@ import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
 import com.kor.admiralty.enums.ShipFaction;
 import com.kor.admiralty.enums.Tier;
-import com.kor.admiralty.ui.ShipDetailsPanel;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
-import com.kor.admiralty.ui.components.JColumnList;
-import com.kor.admiralty.ui.components.JListComponentAdapter;
 import com.kor.admiralty.ui.resources.Swing;
 import org.jdesktop.swingx.JXTaskPane;
 
@@ -83,7 +80,8 @@ public final class ShipFilterView<E, O> extends JPanel {
         this.filter = java.util.Objects.requireNonNull(filter, "filter");
         this.presentation = Objects.requireNonNull(presentation, "presentation");
         Objects.requireNonNull(artwork, "artwork");
-        entries = presentation.isTraits() ? new JColumnList<E>(model) : new JList<E>(model);
+        TraitColumnList<E> traitList = presentation.isTraits() ? new TraitColumnList<E>(model) : null;
+        entries = traitList != null ? traitList : new JList<E>(model);
         entries.setCellRenderer(java.util.Objects.requireNonNull(renderer, "renderer"));
         entries.setSelectionMode(javax.swing.ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         entries.addMouseListener(new MouseAdapter() {
@@ -107,10 +105,10 @@ public final class ShipFilterView<E, O> extends JPanel {
             RosterScrolling.configureReusableCards(scrollPane);
         } else if (presentation == Presentation.ONE_TIME_ROSTER) {
             RosterScrolling.configureOneTimeCards(scrollPane);
-        } else if (presentation.isTraits()) {
+        } else if (traitList != null) {
             scrollPane.setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
             if (presentation == Presentation.ROSTER_TRAITS) {
-                addComponentListener(new JListComponentAdapter<E>(entries));
+                traitList.recalculateCellHeightsOn(this);
             }
         } else {
             scrollPane.getVerticalScrollBar().addAdjustmentListener(event -> {

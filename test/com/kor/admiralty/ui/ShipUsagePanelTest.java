@@ -16,12 +16,14 @@ import com.kor.admiralty.enums.PlayerFaction;
 import com.kor.admiralty.io.GameData;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
+import com.kor.admiralty.ui.shipfilter.ShipFilterView;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.swing.*;
 import javax.swing.event.ListDataEvent;
 import javax.swing.event.ListDataListener;
+import java.awt.BorderLayout;
 import java.awt.Component;
 import java.awt.Container;
 import java.nio.file.Path;
@@ -52,7 +54,10 @@ class ShipUsagePanelTest {
                     assertEquals(63, rows(panel).getFirst().deploymentCount());
                     assertTrue(button(panel, "Most Used").isSelected());
                     assertEquals(1, children(panel, JList.class).size());
-                    assertTrue(children(panel, ShipDetailsPanel.class).isEmpty());
+                    List<ShipFilterView> views = children(panel, ShipFilterView.class);
+                    assertEquals(1, views.size());
+                    assertInstanceOf(BorderLayout.class, views.getFirst().getLayout());
+                    assertEquals(1, views.getFirst().getComponentCount());
                 } finally {
                     panel.dispose();
                 }

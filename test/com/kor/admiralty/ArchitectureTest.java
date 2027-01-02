@@ -1323,9 +1323,10 @@ class ArchitectureTest {
     }
 
     /**
-     * Confines Swing filtering helpers to the same module while preserving the
-     * established domain, artwork, and Ship details dependencies. A new helper
-     * outside that boundary fails regardless of its implementation name.
+     * Confines Swing filtering helpers, including {@code ShipDetailsPanel} and
+     * {@code TraitColumnList}, to the same module while preserving the
+     * established domain, artwork, resource, and renderer dependencies. A new
+     * helper outside that boundary fails regardless of its implementation name.
      *
      * @throws IOException if production sources cannot be scanned
      */
@@ -1336,16 +1337,14 @@ class ArchitectureTest {
         Path moduleRoot = projectRoot.resolve("ui/shipfilter");
         Set<Path> existingDependencies = Set.of(
                 projectRoot.resolve("beans"), projectRoot.resolve("enums"),
+                projectRoot.resolve("ui/resources/Images.java"),
                 projectRoot.resolve("ui/resources/Strings.java"),
                 projectRoot.resolve("ui/resources/Swing.java"),
                 projectRoot.resolve("ui/artwork/ShipArtwork.java"),
                 projectRoot.resolve("ui/renderers/RosterCardCellRenderer.java"),
                 projectRoot.resolve("ui/renderers/ShipCellRenderer.java"),
                 projectRoot.resolve("ui/renderers/StarshipTraitCellRenderer.java"),
-                projectRoot.resolve("ui/renderers/UsageCountCellRenderer.java"),
-                projectRoot.resolve("ui/components/JColumnList.java"),
-                projectRoot.resolve("ui/components/JListComponentAdapter.java"),
-                projectRoot.resolve("ui/ShipDetailsPanel.java"));
+                projectRoot.resolve("ui/renderers/UsageCountCellRenderer.java"));
         for (String entryPoint : List.of("ShipFilterView.java", "ShipFilterViews.java")) {
             for (Path source : reachableProjectSources(sourceRoot, moduleRoot.resolve(entryPoint), existingDependencies)) {
                 assertTrue(source.startsWith(moduleRoot)
@@ -1367,6 +1366,138 @@ class ArchitectureTest {
         Path moduleRoot = Path.of("src", "com", "kor", "admiralty", "ui", "shipfilter");
         Set<String> entryPoints = Set.of("ShipFilter", "ShipFilters", "ShipFilterView", "ShipFilterViews");
         assertEquals(entryPoints, publicTypesUnder(moduleRoot, entryPoints, "Ship Filter"));
+    }
+
+    /**
+     * Enforces permanent deletion of {@code JColumnList},
+     * {@code JListComponentAdapter}, and {@code com.kor.admiralty.ui.ShipDetailsPanel},
+     * and locks {@code ui.shipfilter.ShipDetailsPanel} and
+     * {@code ui.shipfilter.TraitColumnList} as package-private {@code final}
+     * module helpers.
+     *
+     * @throws IOException            if production sources cannot be scanned
+     * @throws ClassNotFoundException if either internalized helper is missing
+     */
+    @Test
+    void shipFilterHelpersAreInternalizedAndRetiredHelpersRemainAbsent()
+            throws IOException, ClassNotFoundException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        Path moduleRoot = sourceRoot.resolve("ui/shipfilter");
+        Path stringsFile = sourceRoot.resolve("ui/resources/Strings.java");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
+        List<Path> nonStringsSources = productionSources.stream()
+                .filter(path -> !path.equals(stringsFile))
+                .toList();
+        List<Path> outsideShipFilterSources = nonStringsSources.stream()
+                .filter(path -> !path.startsWith(moduleRoot))
+                .toList();
+        List<Path> shipDetailsPanelFiles = productionSources.stream()
+                .filter(path -> path.getFileName().toString().equals("ShipDetailsPanel.java"))
+                .toList();
+        long retiredColumnListFiles = productionSources.stream()
+                .filter(path -> path.getFileName().toString().equals("JColumnList.java"))
+                .count();
+        long retiredAdapterFiles = productionSources.stream()
+                .filter(path -> path.getFileName().toString().equals("JListComponentAdapter.java"))
+                .count();
+        String stringsTokens = codeTokensOnly(Files.readString(stringsFile));
+
+        Class<?> shipDetailsPanel = Class.forName("com.kor.admiralty.ui.shipfilter.ShipDetailsPanel");
+        Class<?> traitColumnList = Class.forName("com.kor.admiralty.ui.shipfilter.TraitColumnList");
+        int traitModifiers = traitColumnList.getModifiers();
+        List<String> traitDeclaredPublicMethods = Arrays.stream(traitColumnList.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .filter(method -> Modifier.isPublic(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> traitDeclaredProtectedMethods = Arrays.stream(traitColumnList.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .filter(method -> Modifier.isProtected(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> traitExposedFields = Arrays.stream(traitColumnList.getDeclaredFields())
+                .filter(field -> !field.isSynthetic())
+                .filter(field -> Modifier.isPublic(field.getModifiers())
+                        || Modifier.isProtected(field.getModifiers()))
+                .map(field -> field.getName())
+                .sorted()
+                .toList();
+        List<String> traitExposedNestedTypes = Arrays.stream(traitColumnList.getDeclaredClasses())
+                .filter(nested -> !nested.isSynthetic())
+                .filter(nested -> Modifier.isPublic(nested.getModifiers())
+                        || Modifier.isProtected(nested.getModifiers()))
+                .map(Class::getSimpleName)
+                .sorted()
+                .toList();
+
+        assertAll(
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/components/JColumnList.java")),
+                        "Retired ui.components.JColumnList source must remain deleted"),
+                () -> assertEquals(0L, retiredColumnListFiles,
+                        "Retired JColumnList.java file must not return anywhere"),
+                () -> assertEquals(0L, countSourcesDeclaringType(productionSources, "JColumnList"),
+                        "Retired JColumnList type must not return"),
+                () -> assertNoImport(sourceRoot, "com.kor.admiralty.ui.components.JColumnList"),
+                () -> assertNoTypeReference(sourceRoot, "JColumnList"),
+                () -> assertThrows(ClassNotFoundException.class,
+                        () -> Class.forName("com.kor.admiralty.ui.components.JColumnList")),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/components/JListComponentAdapter.java")),
+                        "Retired ui.components.JListComponentAdapter source must remain deleted"),
+                () -> assertEquals(0L, retiredAdapterFiles,
+                        "Retired JListComponentAdapter.java file must not return anywhere"),
+                () -> assertEquals(0L, countSourcesDeclaringType(productionSources, "JListComponentAdapter"),
+                        "Retired JListComponentAdapter type must not return"),
+                () -> assertNoImport(sourceRoot, "com.kor.admiralty.ui.components.JListComponentAdapter"),
+                () -> assertNoTypeReference(sourceRoot, "JListComponentAdapter"),
+                () -> assertThrows(ClassNotFoundException.class,
+                        () -> Class.forName("com.kor.admiralty.ui.components.JListComponentAdapter")),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/ShipDetailsPanel.java")),
+                        "Retired com.kor.admiralty.ui.ShipDetailsPanel source must remain deleted"),
+                () -> assertEquals(List.of(moduleRoot.resolve("ShipDetailsPanel.java")), shipDetailsPanelFiles,
+                        "ShipDetailsPanel must exist only inside ui.shipfilter"),
+                () -> assertEquals(1L, countSourcesDeclaringType(nonStringsSources, "ShipDetailsPanel"),
+                        "Exactly one production ShipDetailsPanel class may be declared"),
+                () -> assertNoImport(sourceRoot, "com.kor.admiralty.ui.ShipDetailsPanel"),
+                () -> {
+                    for (Path file : outsideShipFilterSources) {
+                        assertNoTypeReference(file, "ShipDetailsPanel");
+                    }
+                },
+                () -> assertThrows(ClassNotFoundException.class,
+                        () -> Class.forName("com.kor.admiralty.ui.ShipDetailsPanel")),
+                () -> assertFalse(stringsTokens.contains("DefaultShipName"),
+                        "Retired Strings.ShipDetailsPanel.DefaultShipName must remain deleted"),
+                () -> assertFalse(stringsTokens.contains("DefaultSpecialAbility"),
+                        "Retired Strings.ShipDetailsPanel.DefaultSpecialAbility must remain deleted"),
+                () -> assertPackagePrivateFinalType(shipDetailsPanel),
+                () -> assertEquals(javax.swing.JPanel.class, shipDetailsPanel.getSuperclass(),
+                        "ShipDetailsPanel must remain a JPanel"),
+                () -> assertEquals(1L, countSourcesDeclaringType(productionSources, "TraitColumnList"),
+                        "Exactly one production TraitColumnList class may be declared"),
+                () -> assertFalse(traitColumnList.isInterface(),
+                        "TraitColumnList must remain a concrete class"),
+                () -> assertTrue(Modifier.isFinal(traitModifiers),
+                        "TraitColumnList must remain final"),
+                () -> assertFalse(Modifier.isPublic(traitModifiers),
+                        "TraitColumnList must remain package-private"),
+                () -> assertFalse(Modifier.isProtected(traitModifiers),
+                        "TraitColumnList must remain package-private"),
+                () -> assertFalse(Modifier.isPrivate(traitModifiers),
+                        "TraitColumnList must remain package-private"),
+                () -> assertEquals(javax.swing.JList.class, traitColumnList.getSuperclass(),
+                        "TraitColumnList must remain a JList"),
+                () -> assertEquals(List.of(), exposedConstructors(traitColumnList),
+                        "TraitColumnList must not expose public or protected constructors"),
+                () -> assertEquals(List.of(), traitExposedFields,
+                        "TraitColumnList must not expose public or protected fields"),
+                () -> assertEquals(List.of(), traitExposedNestedTypes,
+                        "TraitColumnList must not expose public or protected nested types"),
+                () -> assertEquals(List.of(), traitDeclaredProtectedMethods,
+                        "TraitColumnList must not declare protected methods"),
+                () -> assertEquals(List.of("getScrollableTracksViewportWidth"), traitDeclaredPublicMethods,
+                        "TraitColumnList may only declare getScrollableTracksViewportWidth as public"));
     }
 
     /**

@@ -12,7 +12,6 @@ import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
-import com.kor.admiralty.ui.ShipDetailsPanel;
 import com.kor.admiralty.ui.shipfilter.ShipFilterView;
 import com.kor.admiralty.ui.shipfilter.ShipFilterViews;
 import org.junit.jupiter.api.Test;
@@ -65,7 +64,7 @@ class ShipArtworkFilterLiveTest {
             AtomicReference<ShipFilterView<Ship, ShipSortOrder>> detailsView = new AtomicReference<>();
             AtomicReference<JList<?>> rosterEntries = new AtomicReference<>();
             AtomicReference<JList<?>> detailEntries = new AtomicReference<>();
-            AtomicReference<ShipDetailsPanel> details = new AtomicReference<>();
+            AtomicReference<Container> details = new AtomicReference<>();
             AtomicReference<ListModel<?>> rosterModel = new AtomicReference<>();
             AtomicReference<ListModel<?>> detailModel = new AtomicReference<>();
             AtomicReference<List<?>> visible = new AtomicReference<>();
@@ -80,7 +79,9 @@ class ShipArtworkFilterLiveTest {
                         PlayerFaction.Federation, List.of(gamma, alpha, beta)));
                 rosterEntries.set(children(rosterView.get(), JList.class).getFirst());
                 detailEntries.set(children(detailsView.get(), JList.class).getFirst());
-                details.set(children(detailsView.get(), ShipDetailsPanel.class).getFirst());
+                assertInstanceOf(GridBagLayout.class, detailsView.get().getLayout());
+                assertEquals(2, detailsView.get().getComponentCount());
+                details.set(assertInstanceOf(Container.class, detailsView.get().getComponent(1)));
                 controls.set(children(rosterView.get(), JCheckBox.class));
                 controls.get().stream().filter(control -> control.getText().equals("Tactical"))
                         .findFirst().orElseThrow().doClick();
@@ -92,8 +93,6 @@ class ShipArtworkFilterLiveTest {
                 visible.set(visible(rosterModel.get()));
                 assertEquals(List.of(selectedCard, cards.stream().filter(card -> card.getShip() == gamma)
                         .findFirst().orElseThrow()), visible.get());
-                assertInstanceOf(GridBagLayout.class, detailsView.get().getLayout());
-                assertEquals(2, detailsView.get().getComponentCount());
                 assertTrue(children(details.get(), JLabel.class).stream()
                         .anyMatch(label -> label.getIcon() == artwork.forShip(beta, ShipArtwork.Presentation.GENERIC)));
                 rosterModel.get().addListDataListener(countEvents(events));
@@ -132,9 +131,9 @@ class ShipArtworkFilterLiveTest {
                 assertSame(detailEntries.get(), children(detailsView.get(), JList.class).getFirst());
                 assertSame(detailModel.get(), detailEntries.get().getModel());
                 assertSame(beta, detailEntries.get().getSelectedValue());
-                assertSame(details.get(), children(detailsView.get(), ShipDetailsPanel.class).getFirst());
                 assertInstanceOf(GridBagLayout.class, detailsView.get().getLayout());
                 assertEquals(2, detailsView.get().getComponentCount());
+                assertSame(details.get(), detailsView.get().getComponent(1));
                 assertEquals(0, detailEvents.get());
             });
         }

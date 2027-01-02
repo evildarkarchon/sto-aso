@@ -141,8 +141,6 @@ public class Strings {
     }
 
     public final class ShipDetailsPanel {
-        public static final String DefaultShipName = "Cruiser";
-        public static final String DefaultSpecialAbility = "Ability";
         public static final String LabelMaintenance = "Maintenance";
         public static final String LabelTier = "Tier";
         public static final String LabelRarity = "Rarity";
