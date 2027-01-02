@@ -15,7 +15,14 @@ import javafx.scene.layout.StackPane;
 import javafx.scene.shape.SVGPath;
 import org.junit.jupiter.api.Test;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.Reader;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -25,6 +32,41 @@ import static org.junit.jupiter.api.Assertions.*;
  * {@link Strings}, and {@code fluent-overrides.css}.
  */
 class UiResourcesTest {
+
+    @Test
+    void stringsVersionNeverReturnsNullAndMatchesGradlePropertiesVersion() throws IOException {
+        Properties gradleProperties = new Properties();
+        try (Reader reader = Files.newBufferedReader(Path.of("gradle.properties"), StandardCharsets.UTF_8)) {
+            gradleProperties.load(reader);
+        }
+        String expectedVersion = gradleProperties.getProperty("version");
+
+        assertAll(
+                () -> assertNotNull(expectedVersion, "gradle.properties must declare the unified version"),
+                () -> assertFalse(expectedVersion.isBlank(), "gradle.properties version must not be blank"),
+                () -> assertNotNull(Strings.class.getResource("version.properties"),
+                        "Generated version.properties fallback resource must exist on the classpath"),
+                () -> assertNotNull(Strings.Version(), "Strings.Version() must never return null"),
+                () -> assertEquals(expectedVersion.trim(), Strings.Version()));
+    }
+
+    @Test
+    void stringsResolveVersionPrefersImplementationVersionAndFallsBackToProperties() {
+        byte[] propertiesBytes = "version=2.0.0-SNAPSHOT\n".getBytes(StandardCharsets.UTF_8);
+        byte[] blankPropertiesBytes = "version=   \n".getBytes(StandardCharsets.UTF_8);
+
+        assertAll(
+                () -> assertEquals("2.1.0",
+                        Strings.resolveVersion("2.1.0", new ByteArrayInputStream(propertiesBytes))),
+                () -> assertEquals("2.0.0-SNAPSHOT",
+                        Strings.resolveVersion(null, new ByteArrayInputStream(propertiesBytes))),
+                () -> assertEquals("2.0.0-SNAPSHOT",
+                        Strings.resolveVersion("   ", new ByteArrayInputStream(propertiesBytes))),
+                () -> assertEquals("unknown",
+                        Strings.resolveVersion(null, new ByteArrayInputStream(blankPropertiesBytes))),
+                () -> assertEquals("unknown",
+                        Strings.resolveVersion(null, null)));
+    }
 
     @Test
     void stringsFixesTyposAndRetiresLegacySwingHtmlConstants() {
