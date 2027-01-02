@@ -136,13 +136,36 @@ class AssignmentEditorTest {
 
             TitledPane numbersPane = FxTestNodes.descendants(created, TitledPane.class).getFirst();
             assertEquals(LabelEditNumbers, numbersPane.getText());
-            assertFalse(numbersPane.isExpanded(), "Numeric TitledPane must start collapsed");
+            assertTrue(numbersPane.isExpanded(), "Numeric TitledPane must start expanded by default");
             assertEquals(!Platform.getPreferences().isReducedMotion(), numbersPane.isAnimated());
+            numbersPane.setExpanded(false);
+            assertFalse(numbersPane.isExpanded(), "Numeric TitledPane must remain collapsible");
+            numbersPane.setExpanded(true);
+            assertTrue(numbersPane.isExpanded());
+
+            javafx.scene.layout.GridPane grid = assertInstanceOf(javafx.scene.layout.GridPane.class, numbersPane.getContent());
+            assertEquals(LabelENG, gridLabelText(grid, 1, 0));
+            assertEquals(LabelTAC, gridLabelText(grid, 2, 0));
+            assertEquals(LabelSCI, gridLabelText(grid, 3, 0));
+            assertEquals(LabelCRIT, gridLabelText(grid, 4, 0));
+            assertEquals(LabelRequired, gridLabelText(grid, 0, 1));
+            assertEquals("\u2014", gridLabelText(grid, 4, 1));
+            assertEquals("Event", gridLabelText(grid, 0, 2));
 
             List<TextField> numericFields = numericTextFields(numbersPane);
             assertEquals(7, numericFields.size(), "Must expose all 7 signed-integer TextFields");
+            assertAll(
+                    () -> assertSame(numericFields.get(0), gridNode(grid, 1, 1)),
+                    () -> assertSame(numericFields.get(1), gridNode(grid, 2, 1)),
+                    () -> assertSame(numericFields.get(2), gridNode(grid, 3, 1)),
+                    () -> assertSame(numericFields.get(3), gridNode(grid, 1, 2)),
+                    () -> assertSame(numericFields.get(4), gridNode(grid, 2, 2)),
+                    () -> assertSame(numericFields.get(5), gridNode(grid, 3, 2)),
+                    () -> assertSame(numericFields.get(6), gridNode(grid, 4, 2)));
             for (TextField field : numericFields) {
                 assertEquals("0", field.getText());
+                assertTrue(field.getStyleClass().contains("aso-numeric-field"),
+                        "Compact numeric field must carry aso-numeric-field style class");
             }
 
             List<ShipCardView> slots = FxTestNodes.descendants(created, ShipCardView.class);
@@ -165,10 +188,10 @@ class AssignmentEditorTest {
 
     enum NumericFieldCase {
         REQ_ENG(0, -12, Assignment.empty().withRequiredEng(-12)),
-        EVENT_ENG(1, -35, Assignment.empty().withEventEng(-35)),
-        REQ_TAC(2, 75, Assignment.empty().withRequiredTac(75)),
-        EVENT_TAC(3, 40, Assignment.empty().withEventTac(40)),
-        REQ_SCI(4, 110, Assignment.empty().withRequiredSci(110)),
+        REQ_TAC(1, 75, Assignment.empty().withRequiredTac(75)),
+        REQ_SCI(2, 110, Assignment.empty().withRequiredSci(110)),
+        EVENT_ENG(3, -35, Assignment.empty().withEventEng(-35)),
+        EVENT_TAC(4, 40, Assignment.empty().withEventTac(40)),
         EVENT_SCI(5, -20, Assignment.empty().withEventSci(-20)),
         EVENT_CRIT(6, 55, Assignment.empty().withEventCritRate(55));
 
@@ -439,6 +462,88 @@ class AssignmentEditorTest {
         });
     }
 
+    @Test
+    void statBadgesShowSlottedRequiredCaptionAndDynamicBreakdownTooltipsBeforeAndAfterPlan() {
+        GameData data = sampleGameData();
+        ShipArtwork artwork = offlineArtwork(data);
+        Ship cruiser = data.ship("Cruiser");
+        Ship escort = data.ship("Escort");
+        Admiral admiral = new Admiral(data);
+        admiral.addReusableShips(List.of(cruiser, escort), RosterState.ACTIVE);
+        Assignment solvedAssignment = new Assignment(60, 60, 40, -10, 15, 0, 10, 10, 60);
+        admiral.setAssignment(0, solvedAssignment);
+        AssignmentSolution solution = admiral.solveAssignments().getFirst().getSolution(0);
+
+        FxToolkitExtension.fxRunAndWait(() -> {
+            AssignmentEditor editor = new AssignmentEditor(1, data, artwork);
+            FxTestNodes.mountInScene(editor, 920, 420);
+
+            // Subtle "Slotted / Required" caption clarifies the badge format
+            assertTrue(FxTestNodes.descendants(editor, Label.class).stream()
+                    .anyMatch(l -> "Slotted / Required".equals(l.getText())),
+                    "AssignmentEditor must display 'Slotted / Required' caption for stat badges");
+
+            // 1. Before Plan with positive template & zero event
+            editor.setAssignment(new Assignment(95, 65, 65, 0, 0, 0, 0, 0, 45), ignored -> {});
+            assertAll(
+                    () -> assertEquals("Engineering: 0 slotted / 95 required (95 assignment + 0 event)",
+                            badgeTooltipText(editor, LabelENG)),
+                    () -> assertEquals("Tactical: 0 slotted / 65 required (65 assignment + 0 event)",
+                            badgeTooltipText(editor, LabelTAC)),
+                    () -> assertEquals("Science: 0 slotted / 65 required (65 assignment + 0 event)",
+                            badgeTooltipText(editor, LabelSCI)),
+                    () -> assertEquals("Critical Rating: 0 slotted / 0 required (Target Crit 0%, +0 event)",
+                            badgeTooltipText(editor, LabelCRIT)));
+
+            // 2. Before Plan with negative/positive Event modifiers & non-zero Target Crit
+            editor.setAssignment(new Assignment(90, 50, 70, -15, 25, 10, 20, 10, 120), ignored -> {});
+            assertAll(
+                    () -> assertEquals("Engineering: 0 slotted / 75 required (90 assignment - 15 event)",
+                            badgeTooltipText(editor, LabelENG)),
+                    () -> assertEquals("Tactical: 0 slotted / 75 required (50 assignment + 25 event)",
+                            badgeTooltipText(editor, LabelTAC)),
+                    () -> assertEquals("Science: 0 slotted / 80 required (70 assignment + 10 event)",
+                            badgeTooltipText(editor, LabelSCI)),
+                    () -> assertEquals("Critical Rating: 20 slotted / 51 required (Target Crit 10%, +20 event)",
+                            badgeTooltipText(editor, LabelCRIT)));
+
+            // 3. Before Plan with negative Event Crit Rating
+            editor.setAssignment(new Assignment(0, 0, 0, 0, 0, 0, -10, 0, 0), ignored -> {});
+            assertEquals("Critical Rating: -10 slotted / 0 required (Target Crit 0%, -10 event)",
+                    badgeTooltipText(editor, LabelCRIT));
+
+            // 4. After Plan: tooltips reflect actual slotted stats
+            editor.setAssignment(solvedAssignment, ignored -> {});
+            editor.setAssignmentSolution(solution);
+            assertAll(
+                    () -> assertEquals(
+                            "Engineering: " + solution.getEng() + " slotted / 50 required (60 assignment - 10 event)",
+                            badgeTooltipText(editor, LabelENG)),
+                    () -> assertEquals(
+                            "Tactical: " + solution.getTac() + " slotted / 75 required (60 assignment + 15 event)",
+                            badgeTooltipText(editor, LabelTAC)),
+                    () -> assertEquals(
+                            "Science: " + solution.getSci() + " slotted / 40 required (40 assignment + 0 event)",
+                            badgeTooltipText(editor, LabelSCI)),
+                    () -> assertEquals(
+                            "Critical Rating: " + solution.getCritRate() + " slotted / " + solvedAssignment.critRate()
+                                    + " required (Target Crit 10%, +10 event)",
+                            badgeTooltipText(editor, LabelCRIT)));
+
+            editor.dispose();
+        });
+    }
+
+    private static String badgeTooltipText(Node root, String statLabel) {
+        HBox badge = statBadge(root, statLabel);
+        return badge.getProperties().values().stream()
+                .filter(javafx.scene.control.Tooltip.class::isInstance)
+                .map(javafx.scene.control.Tooltip.class::cast)
+                .map(javafx.scene.control.Tooltip::getText)
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Missing Tooltip on stat badge: " + statLabel));
+    }
+
     private static List<TextField> numericTextFields(TitledPane numbersPane) {
         return FxTestNodes.descendants(numbersPane.getContent(), TextField.class);
     }
@@ -458,5 +563,209 @@ class AssignmentEditorTest {
                         .anyMatch(l -> statLabel.equals(l.getText())))
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("Missing stat badge: " + statLabel));
+    }
+
+    @Test
+    void allLiveTemplateAndEventSelectionPathsUpdateFieldsAndBadgesBeforeAndAfterPlan() {
+        GameData data = sampleGameData();
+        ShipArtwork artwork = offlineArtwork(data);
+        Admiral admiral = new Admiral(data);
+        admiral.addReusableShips(List.of(data.ship("Cruiser"), data.ship("Escort")), RosterState.ACTIVE);
+
+        FxToolkitExtension.fxRunAndWait(() -> {
+            AdmiralWorkspace workspace = new AdmiralWorkspace(
+                    admiral, data, directory, artwork, () -> {},
+                    new AdmiralWorkspaceDialogs() {
+                        @Override
+                        public java.util.Optional<Path> chooseExportFile(javafx.stage.Window owner, Path initialDirectory, String suggestedFileName) {
+                            return java.util.Optional.empty();
+                        }
+                        @Override
+                        public java.util.Optional<Path> chooseImportFile(javafx.stage.Window owner, Path initialDirectory) {
+                            return java.util.Optional.empty();
+                        }
+                        @Override
+                        public void showRosterFileOutcome(javafx.stage.Window owner, RosterFileOutcome outcome) {}
+                        @Override
+                        public void showMessage(javafx.stage.Window owner, String title, String message) {}
+                        @Override
+                        public List<Ship> chooseReusableShips(javafx.stage.Window owner, com.kor.admiralty.enums.PlayerFaction faction, java.util.Collection<Ship> candidates) {
+                            return List.of();
+                        }
+                        @Override
+                        public List<Ship> chooseOneTimeShips(javafx.stage.Window owner, com.kor.admiralty.enums.PlayerFaction faction, java.util.Collection<Ship> candidates) {
+                            return List.of();
+                        }
+                        @Override
+                        public List<com.kor.admiralty.beans.RosterCard> chooseRosterCards(javafx.stage.Window owner, List<com.kor.admiralty.beans.RosterCard> candidates, String title) {
+                            return List.of();
+                        }
+                    });
+            FxTestNodes.mountInStage(workspace, 1120, 760);
+
+            AssignmentEditor editor = FxTestNodes.descendants(workspace, AssignmentEditor.class).getFirst();
+            List<ComboBox> combos = FxTestNodes.descendants(editor, ComboBox.class);
+            @SuppressWarnings("unchecked")
+            ComboBox<Object> templateCombo = combos.get(0);
+            @SuppressWarnings("unchecked")
+            ComboBox<Object> eventCombo = combos.get(1);
+            TitledPane numbersPane = FxTestNodes.descendants(editor, TitledPane.class).getFirst();
+            assertTrue(numbersPane.isExpanded(), "Edit Required / Event Numbers must be visible by default");
+
+            // 1. Real mouse click on popup ListCell for Template and Event BEFORE Plan
+            clickPopupCell(templateCombo, "Beta Rescue");
+            assertAll(
+                    () -> assertFalse(templateCombo.isShowing()),
+                    () -> assertEquals("Beta Rescue", templateCombo.getValue().toString()),
+                    () -> assertEquals(new Assignment(90, 50, 70, 0, 0, 0, 0, 0, 120), admiral.getAssignment(0)),
+                    () -> assertEquals("ENG 0 / 90 | TAC 0 / 50 | SCI 0 / 70 | CRIT 0 / 0", badgeSummary(editor)),
+                    () -> assertEquals(List.of("90", "50", "70", "0", "0", "0", "0"), allFieldTexts(numbersPane)));
+
+            clickPopupCell(eventCombo, "Ion Storm");
+            assertAll(
+                    () -> assertFalse(eventCombo.isShowing()),
+                    () -> assertEquals("Ion Storm", eventCombo.getValue().toString()),
+                    () -> assertEquals(new Assignment(90, 50, 70, -15, 25, 10, 20, 0, 120), admiral.getAssignment(0)),
+                    () -> assertEquals("ENG 0 / 75 | TAC 0 / 75 | SCI 0 / 80 | CRIT 20 / 0", badgeSummary(editor)),
+                    () -> assertEquals(List.of("90", "50", "70", "-15", "25", "10", "20"), allFieldTexts(numbersPane)));
+
+            // 2. Typing prefix in focused ComboBox WITHOUT Enter and WITHOUT focus loss (before Plan)
+            templateCombo.requestFocus();
+            FxTestNodes.fireKeyPressed(templateCombo, javafx.scene.input.KeyCode.A);
+            FxTestNodes.fireKeyTyped(templateCombo, "a");
+            assertAll(
+                    () -> assertEquals("Alpha Patrol", templateCombo.getValue().toString()),
+                    () -> assertEquals(new Assignment(40, 30, 20, -15, 25, 10, 20, 0, 60), admiral.getAssignment(0)),
+                    () -> assertEquals("ENG 0 / 25 | TAC 0 / 55 | SCI 0 / 30 | CRIT 20 / 0", badgeSummary(editor)));
+
+            // 3. Pressing Enter commits cleanly; typing in Event then losing focus keeps new Event
+            FxTestNodes.fireKeyPressed(templateCombo, javafx.scene.input.KeyCode.ENTER);
+            assertEquals("Alpha Patrol", templateCombo.getValue().toString());
+
+            eventCombo.requestFocus();
+            FxTestNodes.fireKeyPressed(eventCombo, javafx.scene.input.KeyCode.C);
+            FxTestNodes.fireKeyTyped(eventCombo, "c");
+            assertEquals("Crit Surge", eventCombo.getValue().toString());
+            templateCombo.requestFocus(); // focus loss without Enter
+            assertAll(
+                    () -> assertEquals("Crit Surge", eventCombo.getValue().toString()),
+                    () -> assertEquals(new Assignment(40, 30, 20, 5, 5, 5, 50, 0, 60), admiral.getAssignment(0)),
+                    () -> assertEquals("ENG 0 / 45 | TAC 0 / 35 | SCI 0 / 25 | CRIT 50 / 0", badgeSummary(editor)));
+
+            // 4. Arrow-key navigation (DOWN / UP) with popup closed BEFORE Plan
+            templateCombo.hide();
+            templateCombo.getSelectionModel().select(0); // None
+            templateCombo.requestFocus();
+            FxTestNodes.fireKeyPressed(templateCombo, javafx.scene.input.KeyCode.DOWN);
+            assertAll(
+                    () -> assertEquals("Alpha Patrol", templateCombo.getValue().toString()),
+                    () -> assertEquals(new Assignment(40, 30, 20, 5, 5, 5, 50, 0, 60), admiral.getAssignment(0)),
+                    () -> assertEquals("ENG 0 / 45 | TAC 0 / 35 | SCI 0 / 25 | CRIT 50 / 0", badgeSummary(editor)));
+
+            FxTestNodes.fireKeyPressed(templateCombo, javafx.scene.input.KeyCode.UP);
+            assertAll(
+                    () -> assertEquals(LabelNoTemplate, templateCombo.getValue().toString()),
+                    () -> assertEquals(new Assignment(0, 0, 0, 5, 5, 5, 50, 0, 0), admiral.getAssignment(0)),
+                    () -> assertEquals("ENG 0 / 5 | TAC 0 / 5 | SCI 0 / 5 | CRIT 50 / 0", badgeSummary(editor)));
+
+            // 5. Select Alpha Patrol, press Plan -> solved -> switch Template AFTER Plan -> clears solution & updates immediately
+            clickPopupCell(templateCombo, "Alpha Patrol");
+            FxTestNodes.descendants(workspace, javafx.scene.control.Button.class).stream()
+                    .filter(b -> com.kor.admiralty.ui.resources.Strings.AdmiralWorkspace.LabelPlanAssignments.equals(b.getText()))
+                    .findFirst().orElseThrow().fire();
+            List<ShipCardView> slots = FxTestNodes.descendants(editor, ShipCardView.class);
+            assertFalse(slots.get(0).getStyleClass().contains("empty-slot"), "Plan must populate Ship slots");
+
+            clickPopupCell(templateCombo, "Beta Rescue");
+            assertAll(
+                    () -> assertEquals(new Assignment(90, 50, 70, 5, 5, 5, 50, 0, 120), admiral.getAssignment(0)),
+                    () -> assertEquals("ENG 0 / 95 | TAC 0 / 55 | SCI 0 / 75 | CRIT 50 / 0", badgeSummary(editor)),
+                    () -> assertTrue(slots.get(0).getStyleClass().contains("empty-slot"),
+                            "Switching Template after Plan must clear slotted Ship cards immediately"));
+
+            workspace.dispose();
+        });
+    }
+
+    private static void clickPopupCell(ComboBox<?> combo, String label) {
+        combo.show();
+        javafx.scene.control.ListView<?> popupList = findPopupListView(combo);
+        assertNotNull(popupList, "Expected open popup ListView for ComboBox");
+        javafx.scene.Parent popupRoot = popupList.getScene().getRoot();
+        popupRoot.applyCss();
+        popupRoot.layout();
+        javafx.scene.control.ListCell<?> cell = FxTestNodes.descendants(popupList, javafx.scene.control.ListCell.class).stream()
+                .map(c -> (javafx.scene.control.ListCell<?>) c)
+                .filter(c -> !c.isEmpty() && label.equals(String.valueOf(c.getItem())))
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Missing popup ListCell: " + label));
+        firePrimaryClick(cell);
+    }
+
+    private static List<String> allFieldTexts(TitledPane numbersPane) {
+        return numericTextFields(numbersPane).stream().map(TextField::getText).toList();
+    }
+
+    private static Node gridNode(javafx.scene.layout.GridPane grid, int col, int row) {
+        return grid.getChildren().stream()
+                .filter(child -> {
+                    Integer c = javafx.scene.layout.GridPane.getColumnIndex(child);
+                    Integer r = javafx.scene.layout.GridPane.getRowIndex(child);
+                    return (c == null ? 0 : c) == col && (r == null ? 0 : r) == row;
+                })
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("Missing grid cell at (" + col + ", " + row + ")"));
+    }
+
+    private static String gridLabelText(javafx.scene.layout.GridPane grid, int col, int row) {
+        return assertInstanceOf(Label.class, gridNode(grid, col, row)).getText();
+    }
+
+    private static javafx.scene.control.ListView<?> findPopupListView(ComboBox<?> combo) {
+        for (javafx.stage.Window w : javafx.stage.Window.getWindows()) {
+            if (w instanceof javafx.stage.PopupWindow popup && popup.isShowing() && popup.getScene() != null) {
+                List<javafx.scene.control.ListView> lists = FxTestNodes.descendants(popup.getScene().getRoot(), javafx.scene.control.ListView.class);
+                if (!lists.isEmpty()) {
+                    return lists.getFirst();
+                }
+            }
+        }
+        return null;
+    }
+
+    private static String badgeSummary(AssignmentEditor editor) {
+        return FxTestNodes.descendants(editor, HBox.class).stream()
+                .filter(b -> b.getStyleClass().contains("aso-stat-badge"))
+                .map(b -> FxTestNodes.descendants(b, Label.class).stream()
+                        .map(Label::getText)
+                        .collect(java.util.stream.Collectors.joining(" ")))
+                .collect(java.util.stream.Collectors.joining(" | "));
+    }
+
+    private static void firePrimaryClick(Node target) {
+        javafx.geometry.Bounds bounds = target.getBoundsInLocal();
+        assertTrue(bounds.getWidth() > 0 && bounds.getHeight() > 0,
+                "Target must have positive layout bounds before click: " + bounds);
+        double localX = bounds.getMinX() + bounds.getWidth() / 2.0;
+        double localY = bounds.getMinY() + bounds.getHeight() / 2.0;
+        javafx.geometry.Point2D scenePoint = target.localToScene(localX, localY);
+        double sx = scenePoint.getX();
+        double sy = scenePoint.getY();
+        Object source = target.getScene();
+        javafx.event.Event.fireEvent(target, new javafx.scene.input.MouseEvent(
+                source, target, javafx.scene.input.MouseEvent.MOUSE_PRESSED, sx, sy, sx, sy,
+                javafx.scene.input.MouseButton.PRIMARY, 1,
+                false, false, false, false, true, false, false, false, false, true,
+                new javafx.scene.input.PickResult(target, sx, sy)));
+        javafx.event.Event.fireEvent(target, new javafx.scene.input.MouseEvent(
+                source, target, javafx.scene.input.MouseEvent.MOUSE_RELEASED, sx, sy, sx, sy,
+                javafx.scene.input.MouseButton.PRIMARY, 1,
+                false, false, false, false, false, false, false, false, false, true,
+                new javafx.scene.input.PickResult(target, sx, sy)));
+        javafx.event.Event.fireEvent(target, new javafx.scene.input.MouseEvent(
+                source, target, javafx.scene.input.MouseEvent.MOUSE_CLICKED, sx, sy, sx, sy,
+                javafx.scene.input.MouseButton.PRIMARY, 1,
+                false, false, false, false, false, false, false, false, false, true,
+                new javafx.scene.input.PickResult(target, sx, sy)));
     }
 }

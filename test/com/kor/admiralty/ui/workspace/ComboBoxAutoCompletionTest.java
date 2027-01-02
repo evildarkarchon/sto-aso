@@ -303,4 +303,138 @@ class ComboBoxAutoCompletionTest {
             assertEquals("", editor.getText());
         });
     }
+
+    @Test
+    void focusingComboBoxOrClickingEditorAllowsImmediatePrefixTypingWithoutSwallowingFirstCharacter() {
+        List<ComboBox<String>> comboRef = new ArrayList<>();
+        List<TextField> otherFieldRef = new ArrayList<>();
+
+        FxToolkitExtension.fxRunAndWait(() -> {
+            ComboBox<String> comboBox = new ComboBox<>(FXCollections.observableArrayList(
+                    "None — Select Assignment Template", "Alpha Patrol", "Beta Rescue", "Gamma Survey"));
+            comboBox.setValue("None — Select Assignment Template");
+            ComboBoxAutoCompletion.enable(comboBox);
+            TextField otherField = new TextField("other");
+            FxTestNodes.mountInStage(new VBox(comboBox, otherField), 380, 160);
+            comboRef.add(comboBox);
+            otherFieldRef.add(otherField);
+
+            // 1. Real ComboBox keyboard focus (where Scene.focusOwner is comboBox, not FakeFocusTextField)
+            otherField.requestFocus();
+            comboBox.requestFocus();
+            FxTestNodes.fireKeyPressed(comboBox, KeyCode.B);
+            FxTestNodes.fireKeyTyped(comboBox, "b");
+
+            TextField editor = FxTestNodes.comboBoxEditor(comboBox);
+            assertAll(
+                    () -> assertEquals("Beta Rescue", comboBox.getValue(),
+                            "First keystroke after ComboBox focus must match immediately"),
+                    () -> assertEquals("Beta Rescue", editor.getText()),
+                    () -> assertEquals(new IndexRange(1, "Beta Rescue".length()), editor.getSelection()));
+
+            // 2. Real mouse click mid-string in unfocused editor followed by immediate typing
+            comboBox.hide();
+            otherField.requestFocus();
+            fireEditorMouseClick(editor, 40, 10);
+            FxTestNodes.fireKeyPressed(comboBox, KeyCode.G);
+            FxTestNodes.fireKeyTyped(comboBox, "g");
+            assertAll(
+                    () -> assertEquals("Gamma Survey", comboBox.getValue(),
+                            "Typing immediately after clicking inside editor must replace full label"),
+                    () -> assertEquals("Gamma Survey", editor.getText()),
+                    () -> assertEquals(new IndexRange(1, "Gamma Survey".length()), editor.getSelection()));
+
+            // 3. Mouse click mid-string in unfocused editor selects all after focus transfer completes
+            comboBox.hide();
+            otherField.requestFocus();
+            fireEditorMouseClick(editor, 40, 10);
+        });
+
+        FxToolkitExtension.drainFxQueue();
+
+        FxToolkitExtension.fxRunAndWait(() -> {
+            ComboBox<String> comboBox = comboRef.getFirst();
+            TextField editor = FxTestNodes.comboBoxEditor(comboBox);
+            assertEquals(new IndexRange(0, "Gamma Survey".length()), editor.getSelection(),
+                    "Mouse click into editable ComboBox must retain full-text selection");
+
+            FxTestNodes.fireKeyPressed(comboBox, KeyCode.A);
+            FxTestNodes.fireKeyTyped(comboBox, "a");
+            FxTestNodes.fireKeyPressed(comboBox, KeyCode.L);
+            FxTestNodes.fireKeyTyped(comboBox, "l");
+            assertAll(
+                    () -> assertEquals("Alpha Patrol", comboBox.getValue()),
+                    () -> assertEquals("Alpha Patrol", editor.getText()),
+                    () -> assertEquals(new IndexRange(2, "Alpha Patrol".length()), editor.getSelection()));
+
+            // Single Backspace on focused ComboBox rewinds by exactly 1 character (never double-handled)
+            FxTestNodes.fireKeyPressed(comboBox, KeyCode.BACK_SPACE);
+            assertEquals(new IndexRange(1, "Alpha Patrol".length()), editor.getSelection(),
+                    "Backspace on mounted ComboBox must rewind by exactly 1 character");
+        });
+    }
+
+    @Test
+    void upAndDownArrowKeysNavigateItemsWhenPopupIsClosedOrOpen() {
+        FxToolkitExtension.fxRunAndWait(() -> {
+            ComboBox<String> comboBox = new ComboBox<>(FXCollections.observableArrayList(
+                    "None — Select Assignment Template", "Alpha Patrol", "Beta Rescue"));
+            comboBox.setValue("None — Select Assignment Template");
+            ComboBoxAutoCompletion.enable(comboBox);
+            FxTestNodes.mountInStage(new VBox(comboBox), 380, 160);
+            TextField editor = FxTestNodes.comboBoxEditor(comboBox);
+            comboBox.requestFocus();
+
+            // Popup closed: DOWN advances by 1, UP retreats by 1, clamped at bounds
+            assertFalse(comboBox.isShowing());
+            FxTestNodes.fireKeyPressed(comboBox, KeyCode.DOWN);
+            assertAll(
+                    () -> assertEquals("Alpha Patrol", comboBox.getValue()),
+                    () -> assertEquals("Alpha Patrol", editor.getText()));
+
+            FxTestNodes.fireKeyPressed(comboBox, KeyCode.DOWN);
+            assertEquals("Beta Rescue", comboBox.getValue());
+
+            FxTestNodes.fireKeyPressed(comboBox, KeyCode.DOWN);
+            assertEquals("Beta Rescue", comboBox.getValue(), "DOWN at last item must clamp");
+
+            FxTestNodes.fireKeyPressed(comboBox, KeyCode.UP);
+            assertEquals("Alpha Patrol", comboBox.getValue());
+
+            // Commit via Enter, then open popup and step DOWN by exactly 1 item
+            FxTestNodes.fireKeyPressed(comboBox, KeyCode.ENTER);
+            comboBox.show();
+            assertTrue(comboBox.isShowing());
+            FxTestNodes.fireKeyPressed(comboBox, KeyCode.DOWN);
+            assertAll(
+                    () -> assertEquals("Beta Rescue", comboBox.getValue(),
+                            "DOWN while popup is open must advance by exactly 1 item"),
+                    () -> assertEquals("Beta Rescue", editor.getText()));
+
+            // Escape closes popup and restores the committed pre-edit selection ("Alpha Patrol")
+            FxTestNodes.fireKeyPressed(comboBox, KeyCode.ESCAPE);
+            assertAll(
+                    () -> assertFalse(comboBox.isShowing()),
+                    () -> assertEquals("Alpha Patrol", comboBox.getValue()),
+                    () -> assertEquals("Alpha Patrol", editor.getText()));
+        });
+    }
+
+    private static void fireEditorMouseClick(TextField editor, double x, double y) {
+        javafx.event.Event.fireEvent(editor, new javafx.scene.input.MouseEvent(
+                javafx.scene.input.MouseEvent.MOUSE_PRESSED, x, y, x, y,
+                javafx.scene.input.MouseButton.PRIMARY, 1,
+                false, false, false, false, true, false, false, false, false, false,
+                new javafx.scene.input.PickResult(editor, x, y)));
+        javafx.event.Event.fireEvent(editor, new javafx.scene.input.MouseEvent(
+                javafx.scene.input.MouseEvent.MOUSE_RELEASED, x, y, x, y,
+                javafx.scene.input.MouseButton.PRIMARY, 1,
+                false, false, false, false, false, false, false, false, false, false,
+                new javafx.scene.input.PickResult(editor, x, y)));
+        javafx.event.Event.fireEvent(editor, new javafx.scene.input.MouseEvent(
+                javafx.scene.input.MouseEvent.MOUSE_CLICKED, x, y, x, y,
+                javafx.scene.input.MouseButton.PRIMARY, 1,
+                false, false, false, false, false, false, false, false, false, false,
+                new javafx.scene.input.PickResult(editor, x, y)));
+    }
 }

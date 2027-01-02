@@ -5,6 +5,7 @@
 package com.kor.admiralty.ui.workspace;
 
 import com.kor.admiralty.ui.resources.FxThread;
+import javafx.application.Platform;
 import javafx.collections.ObservableList;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.ComboBoxBase;
@@ -46,6 +47,8 @@ final class ComboBoxAutoCompletion<E> {
     private boolean allowingDirectSync;
     private boolean editingSessionActive;
     private boolean cancellingEscape;
+    private boolean controlFocused;
+    private boolean pendingInitialHighlight;
     private E preEditSelection;
 
     private ComboBoxAutoCompletion(ComboBox<E> comboBox) {
@@ -79,6 +82,7 @@ final class ComboBoxAutoCompletion<E> {
             if (selecting) {
                 return;
             }
+            pendingInitialHighlight = false;
             if (!editingSessionActive) {
                 preEditSelection = newValue;
             }
@@ -102,29 +106,22 @@ final class ComboBoxAutoCompletion<E> {
                 preEditSelection = comboBox.getValue();
                 editingSessionActive = false;
                 syncEditorText(preEditSelection);
-                highlightCompletedText(0);
-            }
-        });
-
-        // Register on both comboBox and editor so ESCAPE/ENTER are intercepted
-        // before ComboBoxPopupControl's skin consumes ESCAPE to hide the popup,
-        // while unmounted editor-direct events are also handled cleanly.
-        comboBox.addEventFilter(KeyEvent.KEY_PRESSED, this::handleKeyPressed);
-        editor.addEventFilter(KeyEvent.KEY_PRESSED, this::handleKeyPressed);
-
-        editor.focusedProperty().addListener((obs, wasFocused, nowFocused) -> {
-            if (nowFocused) {
-                if (!editingSessionActive) {
-                    preEditSelection = comboBox.getValue();
-                    editingSessionActive = true;
+                if (isControlFocused()) {
+                    armInitialHighlight();
+                } else {
+                    highlightCompletedText(0);
                 }
-                highlightCompletedText(0);
-            } else {
-                preEditSelection = comboBox.getValue();
-                editingSessionActive = false;
-                syncEditorText(comboBox.getValue());
             }
         });
+
+        // Register on both comboBox and editor: when a ComboBoxListViewSkin is active,
+        // ComboBoxPopupControl forwards non-ESCAPE/ENTER keys to editor as unconsumed copies,
+        // so comboBox handles ESCAPE/ENTER (and unskinned events) while editor handles the rest once.
+        comboBox.addEventFilter(KeyEvent.KEY_PRESSED, this::handleComboBoxKeyPressed);
+        editor.addEventFilter(KeyEvent.KEY_PRESSED, this::handleEditorKeyPressed);
+
+        comboBox.focusedProperty().addListener((obs, wasFocused, nowFocused) -> handleFocusChanged());
+        editor.focusedProperty().addListener((obs, wasFocused, nowFocused) -> handleFocusChanged());
 
         syncEditorText(comboBox.getValue());
         highlightCompletedText(0);
@@ -188,8 +185,12 @@ final class ComboBoxAutoCompletion<E> {
         if (inserted.isEmpty()) {
             return change;
         }
-        int offs = change.getRangeStart();
-        String candidate = change.getControlNewText();
+        boolean replaceFullLabel = pendingInitialHighlight
+                && editor.getSelection().getLength() == 0
+                && change.getControlText().equals(itemText(comboBox.getValue()));
+        pendingInitialHighlight = false;
+        int offs = replaceFullLabel ? 0 : change.getRangeStart();
+        String candidate = replaceFullLabel ? inserted : change.getControlNewText();
         E matched = lookupItem(candidate);
         if (matched != null) {
             beginEditingSessionIfNeeded();
@@ -213,6 +214,7 @@ final class ComboBoxAutoCompletion<E> {
     }
 
     private TextFormatter.Change handleDeletion(TextFormatter.Change change) {
+        pendingInitialHighlight = false;
         E current = comboBox.getValue();
         String currentText = itemText(current);
         int rangeStart = change.getRangeStart();
@@ -222,6 +224,21 @@ final class ComboBoxAutoCompletion<E> {
             rewindOffset--;
         }
         return rewriteChange(change, currentText, Math.clamp(rewindOffset, 0, currentText.length()));
+    }
+
+    private void handleComboBoxKeyPressed(KeyEvent event) {
+        if (event.getTarget() == editor) {
+            return;
+        }
+        KeyCode code = event.getCode();
+        if (comboBox.getSkin() != null && code != KeyCode.ESCAPE && code != KeyCode.ENTER) {
+            return;
+        }
+        handleKeyPressed(event);
+    }
+
+    private void handleEditorKeyPressed(KeyEvent event) {
+        handleKeyPressed(event);
     }
 
     private void handleKeyPressed(KeyEvent event) {
@@ -240,6 +257,18 @@ final class ComboBoxAutoCompletion<E> {
                 event.consume();
             }
             case DELETE -> event.consume();
+            case DOWN -> {
+                if (!hasNavigationModifiers(event)) {
+                    stepSelection(1);
+                    event.consume();
+                }
+            }
+            case UP -> {
+                if (!hasNavigationModifiers(event)) {
+                    stepSelection(-1);
+                    event.consume();
+                }
+            }
             case ENTER -> {
                 commitCurrentSelection();
                 event.consume();
@@ -257,6 +286,7 @@ final class ComboBoxAutoCompletion<E> {
     }
 
     private void rewindSelectionOnBackspace() {
+        pendingInitialHighlight = false;
         E current = comboBox.getValue();
         String currentText = itemText(current);
         int start = editor.getSelection().getStart();
@@ -274,6 +304,7 @@ final class ComboBoxAutoCompletion<E> {
     }
 
     private void commitCurrentSelection() {
+        pendingInitialHighlight = false;
         if (comboBox.isShowing()) {
             comboBox.hide();
         }
@@ -281,6 +312,62 @@ final class ComboBoxAutoCompletion<E> {
         editingSessionActive = false;
         syncEditorText(preEditSelection);
         highlightCompletedText(0);
+    }
+
+    private void stepSelection(int delta) {
+        ObservableList<E> items = comboBox.getItems();
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        pendingInitialHighlight = false;
+        beginEditingSessionIfNeeded();
+        int currentIndex = comboBox.getSelectionModel().getSelectedIndex();
+        if (currentIndex < 0 && comboBox.getValue() != null) {
+            currentIndex = items.indexOf(comboBox.getValue());
+        }
+        int nextIndex = currentIndex < 0
+                ? 0
+                : Math.clamp(currentIndex + delta, 0, items.size() - 1);
+        if (nextIndex != currentIndex) {
+            comboBox.getSelectionModel().select(nextIndex);
+        }
+        syncEditorText(comboBox.getValue());
+        highlightCompletedText(0);
+    }
+
+    private void handleFocusChanged() {
+        boolean nowFocused = isControlFocused();
+        if (nowFocused == controlFocused) {
+            return;
+        }
+        controlFocused = nowFocused;
+        if (nowFocused) {
+            beginEditingSessionIfNeeded();
+            armInitialHighlight();
+        } else {
+            pendingInitialHighlight = false;
+            preEditSelection = comboBox.getValue();
+            editingSessionActive = false;
+            syncEditorText(comboBox.getValue());
+        }
+    }
+
+    private boolean isControlFocused() {
+        return comboBox.isFocused() || editor.isFocused();
+    }
+
+    private void armInitialHighlight() {
+        pendingInitialHighlight = true;
+        highlightCompletedText(0);
+        // TextFieldBehavior clears FakeFocusTextField's selection on Scene.focusOwner
+        // changes (because focusOwner is the ComboBox) and on mousePressed. Re-apply
+        // full selection on the next FX pulse unless the user already interacted.
+        Platform.runLater(() -> {
+            if (pendingInitialHighlight && isControlFocused()) {
+                pendingInitialHighlight = false;
+                highlightCompletedText(0);
+            }
+        });
     }
 
     private void attachPopupKeyFilter() {
@@ -310,6 +397,7 @@ final class ComboBoxAutoCompletion<E> {
     }
 
     private void cancelAndRestorePreEditSelection() {
+        pendingInitialHighlight = false;
         cancellingEscape = true;
         try {
             if (comboBox.isShowing()) {
@@ -441,6 +529,10 @@ final class ComboBoxAutoCompletion<E> {
             }
         }
         return null;
+    }
+
+    private static boolean hasNavigationModifiers(KeyEvent event) {
+        return event.isControlDown() || event.isAltDown() || event.isMetaDown() || event.isShiftDown();
     }
 
     private static boolean isTypingKey(KeyEvent event) {

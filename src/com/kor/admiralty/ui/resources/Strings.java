@@ -227,6 +227,8 @@ public final class Strings {
         public static final String LabelSCI = "SCI";
         public static final String LabelCRIT = "CRIT";
         public static final String LabelRequired = "Required";
+        public static final String LabelEvent = "Event";
+        public static final String LabelSlottedOverRequired = "Slotted / Required";
         public static final String LabelEditNumbers = "Edit Required / Event Numbers";
         public static final String LabelNoTemplate = "None — Select Assignment Template";
         public static final String LabelNoEvent = "None — No Event";

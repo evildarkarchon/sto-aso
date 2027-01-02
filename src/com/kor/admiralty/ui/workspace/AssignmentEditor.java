@@ -15,6 +15,7 @@ import com.kor.admiralty.ui.cards.ShipCardView;
 import com.kor.admiralty.ui.resources.FxThread;
 import javafx.application.Platform;
 import javafx.collections.FXCollections;
+import javafx.geometry.HPos;
 import javafx.geometry.Pos;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Label;
@@ -22,6 +23,8 @@ import javafx.scene.control.Slider;
 import javafx.scene.control.TextField;
 import javafx.scene.control.TextFormatter;
 import javafx.scene.control.TitledPane;
+import javafx.scene.control.Tooltip;
+import javafx.scene.layout.ColumnConstraints;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
@@ -185,46 +188,73 @@ final class AssignmentEditor extends HBox {
         this.tacBadge = new StatBadge(LabelTAC);
         this.sciBadge = new StatBadge(LabelSCI);
         this.critBadge = new StatBadge(LabelCRIT);
-        HBox badgesRow = new HBox(8, engBadge, tacBadge, sciBadge, critBadge);
+        HBox badgesRow = new HBox(6, engBadge, tacBadge, sciBadge, critBadge);
         badgesRow.setAlignment(Pos.CENTER_LEFT);
+        Label badgesCaption = new Label(LabelSlottedOverRequired);
+        badgesCaption.getStyleClass().add("aso-stat-caption");
+        VBox badgesSection = new VBox(3, badgesCaption, badgesRow);
 
         GridPane numbersGrid = new GridPane();
-        numbersGrid.setHgap(10);
-        numbersGrid.setVgap(6);
-        numbersGrid.add(columnHeader("Stat"), 0, 0);
-        numbersGrid.add(columnHeader(LabelRequired), 1, 0);
-        numbersGrid.add(columnHeader("Event"), 2, 0);
+        numbersGrid.setHgap(6);
+        numbersGrid.setVgap(4);
 
-        // Add fields in logical left->right, top->bottom Tab traversal order.
-        NumericField reqEngField = createNumericField(Assignment::withRequiredEng);
-        NumericField eventEngField = createNumericField(Assignment::withEventEng);
-        NumericField reqTacField = createNumericField(Assignment::withRequiredTac);
-        NumericField eventTacField = createNumericField(Assignment::withEventTac);
-        NumericField reqSciField = createNumericField(Assignment::withRequiredSci);
-        NumericField eventSciField = createNumericField(Assignment::withEventSci);
-        NumericField eventCritField = createNumericField(Assignment::withEventCritRate);
+        ColumnConstraints labelColumn = new ColumnConstraints();
+        labelColumn.setMinWidth(Region.USE_PREF_SIZE);
+        labelColumn.setHgrow(Priority.NEVER);
+        numbersGrid.getColumnConstraints().add(labelColumn);
+        for (int col = 0; col < 4; col++) {
+            ColumnConstraints statColumn = new ColumnConstraints();
+            statColumn.setMinWidth(48);
+            statColumn.setPrefWidth(68);
+            statColumn.setHgrow(Priority.ALWAYS);
+            statColumn.setFillWidth(true);
+            numbersGrid.getColumnConstraints().add(statColumn);
+        }
+
+        Label engHeader = columnHeader(LabelENG);
+        Label tacHeader = columnHeader(LabelTAC);
+        Label sciHeader = columnHeader(LabelSCI);
+        Label critHeader = columnHeader(LabelCRIT);
+        GridPane.setHalignment(engHeader, HPos.CENTER);
+        GridPane.setHalignment(tacHeader, HPos.CENTER);
+        GridPane.setHalignment(sciHeader, HPos.CENTER);
+        GridPane.setHalignment(critHeader, HPos.CENTER);
+        numbersGrid.add(engHeader, 1, 0);
+        numbersGrid.add(tacHeader, 2, 0);
+        numbersGrid.add(sciHeader, 3, 0);
+        numbersGrid.add(critHeader, 4, 0);
+
+        // Add fields in logical Row 1 (Required) -> Row 2 (Event) left->right Tab traversal order.
+        NumericField reqEngField = createNumericField(Assignment::withRequiredEng, LabelRequired + " " + LabelENG);
+        NumericField reqTacField = createNumericField(Assignment::withRequiredTac, LabelRequired + " " + LabelTAC);
+        NumericField reqSciField = createNumericField(Assignment::withRequiredSci, LabelRequired + " " + LabelSCI);
+        NumericField eventEngField = createNumericField(Assignment::withEventEng, LabelEvent + " " + LabelENG);
+        NumericField eventTacField = createNumericField(Assignment::withEventTac, LabelEvent + " " + LabelTAC);
+        NumericField eventSciField = createNumericField(Assignment::withEventSci, LabelEvent + " " + LabelSCI);
+        NumericField eventCritField = createNumericField(Assignment::withEventCritRate, LabelEvent + " " + LabelCRIT);
 
         this.reqEngFormatter = reqEngField.formatter();
-        this.eventEngFormatter = eventEngField.formatter();
         this.reqTacFormatter = reqTacField.formatter();
-        this.eventTacFormatter = eventTacField.formatter();
         this.reqSciFormatter = reqSciField.formatter();
+        this.eventEngFormatter = eventEngField.formatter();
+        this.eventTacFormatter = eventTacField.formatter();
         this.eventSciFormatter = eventSciField.formatter();
         this.eventCritFormatter = eventCritField.formatter();
 
-        numbersGrid.addRow(1, rowLabel(LabelENG), reqEngField.field(), eventEngField.field());
-        numbersGrid.addRow(2, rowLabel(LabelTAC), reqTacField.field(), eventTacField.field());
-        numbersGrid.addRow(3, rowLabel(LabelSCI), reqSciField.field(), eventSciField.field());
-        Label critRatingLabel = rowLabel("Crit Rating");
-        numbersGrid.add(critRatingLabel, 0, 4, 2, 1);
-        numbersGrid.add(eventCritField.field(), 2, 4);
+        Label critDash = new Label("\u2014");
+        critDash.getStyleClass().add("aso-muted-label");
+        critDash.setTooltip(new Tooltip("Controlled by Target Crit slider"));
+        GridPane.setHalignment(critDash, HPos.CENTER);
+
+        numbersGrid.addRow(1, rowLabel(LabelRequired), reqEngField.field(), reqTacField.field(), reqSciField.field(), critDash);
+        numbersGrid.addRow(2, rowLabel(LabelEvent), eventEngField.field(), eventTacField.field(), eventSciField.field(), eventCritField.field());
 
         TitledPane editNumbersPane = new TitledPane(LabelEditNumbers, numbersGrid);
-        editNumbersPane.getStyleClass().add("aso-filter-pane");
-        editNumbersPane.setExpanded(false);
+        editNumbersPane.getStyleClass().addAll("aso-filter-pane", "aso-numbers-pane");
+        editNumbersPane.setExpanded(true);
         editNumbersPane.setAnimated(!Platform.getPreferences().isReducedMotion());
 
-        VBox leftColumn = new VBox(8, titleLabel, templateCombo, eventCombo, critRow, badgesRow, editNumbersPane);
+        VBox leftColumn = new VBox(6, titleLabel, templateCombo, eventCombo, critRow, badgesSection, editNumbersPane);
         leftColumn.setPrefWidth(420);
         leftColumn.setMinWidth(320);
 
@@ -236,7 +266,7 @@ final class AssignmentEditor extends HBox {
         HBox.setHgrow(rightColumn, Priority.ALWAYS);
 
         getChildren().addAll(leftColumn, rightColumn);
-        updateStatSummary(0, 0, 0, 0, 0, 0, 0, 0);
+        updateStatSummary(Assignment.empty(), 0, 0, 0, 0);
     }
 
     /** Returns whether this editor currently renders a bound immutable {@link Assignment}. */
@@ -283,10 +313,11 @@ final class AssignmentEditor extends HBox {
             setAssignmentSolution(null);
         } else {
             updateStatSummary(
-                    solution.getEng(), assignment.eng(),
-                    solution.getTac(), assignment.tac(),
-                    solution.getSci(), assignment.sci(),
-                    solution.getCritRate(), assignment.critRate());
+                    assignment,
+                    solution.getEng(),
+                    solution.getTac(),
+                    solution.getSci(),
+                    solution.getCritRate());
         }
     }
 
@@ -305,11 +336,7 @@ final class AssignmentEditor extends HBox {
         }
         if (solution == null) {
             this.solution = null;
-            updateStatSummary(
-                    0, assignment.eng(),
-                    0, assignment.tac(),
-                    0, assignment.sci(),
-                    assignment.eventCritRate(), assignment.critRate());
+            updateStatSummary(assignment, 0, 0, 0, assignment.eventCritRate());
             shipSlot1.clear();
             shipSlot2.clear();
             shipSlot3.clear();
@@ -317,10 +344,11 @@ final class AssignmentEditor extends HBox {
         }
         this.solution = solution;
         updateStatSummary(
-                solution.getEng(), assignment.eng(),
-                solution.getTac(), assignment.tac(),
-                solution.getSci(), assignment.sci(),
-                solution.getCritRate(), assignment.critRate());
+                assignment,
+                solution.getEng(),
+                solution.getTac(),
+                solution.getSci(),
+                solution.getCritRate());
         RosterCard[] cards = solution.getRosterCards();
         shipSlot1.setRosterCard(cards[0]);
         shipSlot2.setRosterCard(cards[1]);
@@ -384,17 +412,45 @@ final class AssignmentEditor extends HBox {
     }
 
     private void updateStatSummary(
-            int slottedEng, int reqEng,
-            int slottedTac, int reqTac,
-            int slottedSci, int reqSci,
-            int slottedCrit, int reqCrit) {
-        engBadge.update(slottedEng, reqEng);
-        tacBadge.update(slottedTac, reqTac);
-        sciBadge.update(slottedSci, reqSci);
-        critBadge.update(slottedCrit, reqCrit);
+            Assignment current,
+            int slottedEng,
+            int slottedTac,
+            int slottedSci,
+            int slottedCrit) {
+        engBadge.update(slottedEng, current.eng(),
+                formatStatTooltip("Engineering", slottedEng, current.eng(), current.requiredEng(), current.eventEng()));
+        tacBadge.update(slottedTac, current.tac(),
+                formatStatTooltip("Tactical", slottedTac, current.tac(), current.requiredTac(), current.eventTac()));
+        sciBadge.update(slottedSci, current.sci(),
+                formatStatTooltip("Science", slottedSci, current.sci(), current.requiredSci(), current.eventSci()));
+        critBadge.update(slottedCrit, current.critRate(),
+                formatCritTooltip(slottedCrit, current.critRate(), current.targetCritChance(), current.eventCritRate()));
     }
 
-    private NumericField createNumericField(AssignmentIntUpdater updater) {
+    private static String formatStatTooltip(
+            String statName,
+            int slotted,
+            int totalRequired,
+            int assignmentReq,
+            int eventMod) {
+        String eventPart = eventMod < 0
+                ? " - " + (-(long) eventMod) + " event"
+                : " + " + eventMod + " event";
+        return statName + ": " + slotted + " slotted / " + totalRequired + " required ("
+                + assignmentReq + " assignment" + eventPart + ")";
+    }
+
+    private static String formatCritTooltip(
+            int slottedCrit,
+            int requiredCrit,
+            int targetCritChance,
+            int eventCritRate) {
+        String signedEvent = eventCritRate >= 0 ? "+" + eventCritRate : Integer.toString(eventCritRate);
+        return "Critical Rating: " + slottedCrit + " slotted / " + requiredCrit + " required ("
+                + "Target Crit " + String.format(Percent, targetCritChance) + ", " + signedEvent + " event)";
+    }
+
+    private NumericField createNumericField(AssignmentIntUpdater updater, String accessibleName) {
         StringConverter<Integer> converter = new StringConverter<>() {
             @Override
             public String toString(Integer value) {
@@ -416,9 +472,14 @@ final class AssignmentEditor extends HBox {
                 change -> SIGNED_INTEGER_INPUT.matcher(change.getControlNewText()).matches() ? change : null);
 
         TextField field = new TextField();
+        field.getStyleClass().add("aso-numeric-field");
+        field.setAccessibleText(accessibleName);
         field.setTextFormatter(formatter);
-        field.setPrefColumnCount(5);
-        field.setPrefWidth(82);
+        field.setAlignment(Pos.CENTER);
+        field.setPrefColumnCount(4);
+        field.setPrefWidth(68);
+        field.setMinWidth(48);
+        field.setMaxWidth(Double.MAX_VALUE);
 
         field.setOnAction(event -> field.commitValue());
         field.focusedProperty().addListener((obs, wasFocused, nowFocused) -> {
@@ -459,7 +520,8 @@ final class AssignmentEditor extends HBox {
 
     private static Label rowLabel(String text) {
         Label label = new Label(text);
-        label.getStyleClass().add("aso-pane-title");
+        label.getStyleClass().add("aso-details-heading");
+        label.setMinWidth(Region.USE_PREF_SIZE);
         return label;
     }
 
@@ -507,6 +569,7 @@ final class AssignmentEditor extends HBox {
 
         private final Label valueLabel;
         private final Label requiredLabel;
+        private final Tooltip tooltip = new Tooltip();
 
         private StatBadge(String statName) {
             super(4);
@@ -515,17 +578,21 @@ final class AssignmentEditor extends HBox {
 
             Label nameLabel = new Label(statName);
             nameLabel.getStyleClass().add("aso-stat-badge-label");
+            nameLabel.setMinWidth(Region.USE_PREF_SIZE);
 
             this.valueLabel = new Label("0");
             this.valueLabel.getStyleClass().add("aso-stat-badge-value-met");
+            this.valueLabel.setMinWidth(Region.USE_PREF_SIZE);
 
             this.requiredLabel = new Label("/ 0");
             this.requiredLabel.getStyleClass().add("aso-stat-badge-req");
+            this.requiredLabel.setMinWidth(Region.USE_PREF_SIZE);
 
             getChildren().addAll(nameLabel, valueLabel, requiredLabel);
+            Tooltip.install(this, tooltip);
         }
 
-        private void update(int slotted, int required) {
+        private void update(int slotted, int required, String tooltipText) {
             boolean met = slotted >= required;
             getStyleClass().removeAll("stat-met", "stat-unmet");
             getStyleClass().add(met ? "stat-met" : "stat-unmet");
@@ -533,6 +600,7 @@ final class AssignmentEditor extends HBox {
             valueLabel.getStyleClass().add(met ? "aso-stat-badge-value-met" : "aso-stat-badge-value-unmet");
             valueLabel.setText(String.valueOf(slotted));
             requiredLabel.setText("/ " + required);
+            tooltip.setText(tooltipText);
         }
     }
 }
