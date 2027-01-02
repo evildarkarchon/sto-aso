@@ -16,6 +16,13 @@
  *******************************************************************************/
 package com.kor.admiralty.ui.resources;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.util.Properties;
+
 /**
  * Canonical plain-text UI copy and labels organized by JavaFX presentation area
  * using {@code GLOSSARY.md} domain terminology.
@@ -23,18 +30,59 @@ package com.kor.admiralty.ui.resources;
 public final class Strings {
 
     public static final String Empty = "";
-    private static final String VERSION = Strings.class.getPackage().getImplementationVersion();
+    private static final String VERSION_RESOURCE = "version.properties";
+    private static final String FALLBACK_VERSION = "unknown";
+    private static final String VERSION = loadVersion();
 
     private Strings() {
     }
 
     /**
-     * Returns the application implementation version reported by package metadata.
+     * Returns the application version reported by JAR {@code Implementation-Version}
+     * metadata, falling back to the generated classpath {@code version.properties}
+     * resource so exploded IDE and {@code ./gradlew run} launches never receive {@code null}.
      *
-     * @return implementation version, or {@code null} when running from exploded classes
+     * @return non-null application version string
      */
     public static String Version() {
         return VERSION;
+    }
+
+    private static String loadVersion() {
+        Package pkg = Strings.class.getPackage();
+        String implementationVersion = pkg == null ? null : pkg.getImplementationVersion();
+        return resolveVersion(implementationVersion, Strings.class.getResourceAsStream(VERSION_RESOURCE));
+    }
+
+    static String resolveVersion(String implementationVersion, InputStream propertiesStream) {
+        if (implementationVersion != null && !implementationVersion.isBlank()) {
+            closeQuietly(propertiesStream);
+            return implementationVersion.trim();
+        }
+        if (propertiesStream != null) {
+            try (InputStream stream = propertiesStream;
+                    Reader reader = new InputStreamReader(stream, StandardCharsets.UTF_8)) {
+                Properties properties = new Properties();
+                properties.load(reader);
+                String resourceVersion = properties.getProperty("version");
+                if (resourceVersion != null && !resourceVersion.isBlank()) {
+                    return resourceVersion.trim();
+                }
+            } catch (IOException | IllegalArgumentException ignored) {
+                // Fall back to a non-null sentinel if the resource cannot be read.
+            }
+        }
+        return FALLBACK_VERSION;
+    }
+
+    private static void closeQuietly(InputStream stream) {
+        if (stream != null) {
+            try {
+                stream.close();
+            } catch (IOException ignored) {
+                // Best-effort close when JAR metadata already supplied the version.
+            }
+        }
     }
 
     public static final class AdmiraltyConsole {
