@@ -964,17 +964,129 @@ class ArchitectureTest {
             }
         }
 
-        /** Locks Phase 2A headless public seams in ui.shipfilter (widened in Phase 2C for JavaFX filter views). */
+        /**
+         * Locks ui.shipfilter's four named public seams, verifies package-private
+         * final ShipDetailsView, and keeps ShipFilterView/ShipFilterViews source
+         * closures strictly inside approved UI/domain packages.
+         */
         @Test
-        void shipFilterModuleExposesOnlyItsNamedPublicSeams() throws IOException {
-            Path moduleRoot = SOURCE_ROOT.resolve("ui/shipfilter");
-            Set<String> entryPoints = Set.of("ShipFilter", "ShipFilters");
-            assertEquals(entryPoints, publicTypesUnder(moduleRoot, entryPoints, "Ship Filter"));
+        void shipFilterModuleExposesOnlyItsNamedPublicSeams() throws IOException, ClassNotFoundException {
+            Path srcRoot = Path.of("src");
+            Path projectRoot = srcRoot.resolve("com/kor/admiralty");
+            Path moduleRoot = projectRoot.resolve("ui/shipfilter");
+            Set<String> entryPoints = Set.of("ShipFilter", "ShipFilters", "ShipFilterView", "ShipFilterViews");
+
+            Class<?> filterView = com.kor.admiralty.ui.shipfilter.ShipFilterView.class;
+            Class<?> filterViews = com.kor.admiralty.ui.shipfilter.ShipFilterViews.class;
+            Class<?> detailsView = Class.forName("com.kor.admiralty.ui.shipfilter.ShipDetailsView");
+
+            assertAll(
+                    () -> assertEquals(entryPoints, publicTypesUnder(moduleRoot, entryPoints, "Ship Filter")),
+                    () -> assertTrue(Modifier.isPublic(filterView.getModifiers())
+                            && Modifier.isFinal(filterView.getModifiers())),
+                    () -> assertEquals(List.of(), exposedConstructors(filterView),
+                            "ShipFilterView must only be constructed via ShipFilterViews"),
+                    () -> assertTrue(Modifier.isPublic(filterViews.getModifiers())
+                            && Modifier.isFinal(filterViews.getModifiers())),
+                    () -> assertPackagePrivateFinalType(detailsView));
+
+            Set<Path> allowedExternalPackages = Set.of(
+                    projectRoot.resolve("beans"),
+                    projectRoot.resolve("enums"),
+                    projectRoot.resolve("ui/artwork"),
+                    projectRoot.resolve("ui/cards"),
+                    projectRoot.resolve("ui/resources"));
+            for (String entryPoint : List.of("ShipFilterView.java", "ShipFilterViews.java")) {
+                for (Path source : reachableProjectSources(
+                        srcRoot, moduleRoot.resolve(entryPoint), allowedExternalPackages)) {
+                    assertTrue(source.startsWith(moduleRoot)
+                                    || allowedExternalPackages.stream().anyMatch(source::startsWith),
+                            () -> "Ship Filter UI reaches outside its approved closure: " + source);
+                }
+            }
+            assertAll(
+                    () -> assertNoImport(moduleRoot, "org.commonmark"),
+                    () -> assertNoImport(moduleRoot, "com.kor.admiralty.io"),
+                    () -> assertNoTypeReference(moduleRoot, "AdmiraltyConsole"),
+                    () -> assertNoTypeReference(moduleRoot, "AppSession"),
+                    () -> assertNoTypeReference(moduleRoot, "AppBootstrap"),
+                    () -> assertNoTypeReference(moduleRoot, "AdmiralsStore"));
         }
     }
 
     @Nested
     class JavaFxUiModules {
+
+        /**
+         * Locks com.kor.admiralty.ui.cards to {ShipCardView, ShipCardCells}, locks
+         * package-private final card helpers, keeps StarshipTraitMarkdown JavaFX-free
+         * as the sole production owner of org.commonmark, and bounds ui.cards's source closure.
+         */
+        @Test
+        void uiCardsLocksTwoPublicSeamsAndConfinesCommonMarkToFxFreeStarshipTraitMarkdown()
+                throws IOException, ClassNotFoundException {
+            Path srcRoot = Path.of("src");
+            Path projectRoot = srcRoot.resolve("com/kor/admiralty");
+            Path cardsRoot = projectRoot.resolve("ui/cards");
+            Path markdownSource = cardsRoot.resolve("StarshipTraitMarkdown.java");
+            Set<String> expectedPublic = Set.of("ShipCardView", "ShipCardCells");
+
+            Class<?> cardView = com.kor.admiralty.ui.cards.ShipCardView.class;
+            Class<?> cardCells = com.kor.admiralty.ui.cards.ShipCardCells.class;
+            Class<?> presentation = Class.forName("com.kor.admiralty.ui.cards.RosterCardPresentation");
+            Class<?> artworkBinding = Class.forName("com.kor.admiralty.ui.cards.ShipArtworkBinding");
+            Class<?> markdown = Class.forName("com.kor.admiralty.ui.cards.StarshipTraitMarkdown");
+            Class<?> traitTextFlow = Class.forName("com.kor.admiralty.ui.cards.StarshipTraitTextFlow");
+
+            assertAll(
+                    () -> assertEquals(expectedPublic, publicTypesUnder(cardsRoot, expectedPublic, "ui.cards")),
+                    () -> assertTrue(Modifier.isPublic(cardView.getModifiers())
+                            && Modifier.isFinal(cardView.getModifiers())),
+                    () -> assertTrue(Modifier.isPublic(cardCells.getModifiers())
+                            && Modifier.isFinal(cardCells.getModifiers())),
+                    () -> assertEquals(List.of(), exposedConstructors(cardCells),
+                            "ShipCardCells must be a static factory utility"),
+                    () -> assertPackagePrivateFinalType(presentation),
+                    () -> assertPackagePrivateFinalType(artworkBinding),
+                    () -> assertPackagePrivateFinalType(markdown),
+                    () -> assertPackagePrivateFinalType(traitTextFlow),
+                    () -> assertTrue(Files.isRegularFile(markdownSource)),
+                    () -> assertNoImport(markdownSource, "javafx"),
+                    () -> assertNoImport(markdownSource, "javax.swing"),
+                    () -> assertNoImport(markdownSource, "java.awt"),
+                    () -> assertFalse(codeTokensOnly(Files.readString(markdownSource)).contains("javafx"),
+                            "StarshipTraitMarkdown must remain completely JavaFX-free"),
+                    () -> assertOnlyFileImports(SOURCE_ROOT, "org.commonmark", markdownSource));
+
+            Pattern qualifiedCommonMark = Pattern.compile("\\borg\\s*\\.\\s*commonmark\\b");
+            for (Path source : javaSourcesUnder(SOURCE_ROOT)) {
+                if (!source.equals(markdownSource)) {
+                    assertFalse(qualifiedCommonMark.matcher(codeTokensOnly(Files.readString(source))).find(),
+                            () -> "Only StarshipTraitMarkdown may reference org.commonmark: " + source);
+                }
+            }
+
+            Set<Path> allowedExternalPackages = Set.of(
+                    projectRoot.resolve("beans"),
+                    projectRoot.resolve("enums"),
+                    projectRoot.resolve("ui/artwork"),
+                    projectRoot.resolve("ui/resources"));
+            for (String entryPoint : List.of("ShipCardView.java", "ShipCardCells.java")) {
+                for (Path source : reachableProjectSources(
+                        srcRoot, cardsRoot.resolve(entryPoint), allowedExternalPackages)) {
+                    assertTrue(source.startsWith(cardsRoot)
+                                    || allowedExternalPackages.stream().anyMatch(source::startsWith),
+                            () -> "ui.cards reaches outside its approved closure: " + source);
+                }
+            }
+            assertAll(
+                    () -> assertNoImport(cardsRoot, "com.kor.admiralty.ui.shipfilter"),
+                    () -> assertNoImport(cardsRoot, "com.kor.admiralty.io"),
+                    () -> assertNoTypeReference(cardsRoot, "AdmiraltyConsole"),
+                    () -> assertNoTypeReference(cardsRoot, "AppSession"),
+                    () -> assertNoTypeReference(cardsRoot, "AppBootstrap"),
+                    () -> assertNoTypeReference(cardsRoot, "AdmiralsStore"));
+        }
 
         /**
          * Locks com.kor.admiralty.ui.resources to {Strings, FxThread, FluentIcon, UiImages},

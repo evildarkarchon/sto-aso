@@ -260,6 +260,7 @@
 /* Keyboard-only Fluent Focus Ring */
 .button:focus-visible,
 .toggle-button:focus-visible,
+.hyperlink:focus-visible,
 .check-box:focus-visible > .box,
 .combo-box:focus-visible,
 .text-field:focus-visible,
@@ -613,4 +614,39 @@
     -fx-border-width: 0 1 1 1;
     -fx-border-radius: 0 0 6px 6px;
     -fx-padding: 10;
+}
+
+.aso-filter-link {
+    -fx-text-fill: -aso-accent-text;
+    -fx-font-size: 11px;
+    -fx-padding: 0 2 0 2;
+    -fx-border-color: transparent;
+    -fx-underline: false;
+}
+
+.aso-filter-link:hover {
+    -fx-underline: true;
+}
+
+.aso-details-heading {
+    -fx-font-size: 11px;
+    -fx-font-weight: 600;
+    -fx-text-fill: -aso-fg-secondary;
+}
+
+.aso-details-value {
+    -fx-font-size: 12.5px;
+    -fx-text-fill: -aso-fg-primary;
+}
+
+.aso-empty-placeholder {
+    -fx-padding: 24;
+    -fx-alignment: center;
+}
+
+.aso-dialog-footer {
+    -fx-background-color: -aso-surface-subtle;
+    -fx-border-color: -aso-border-subtle transparent transparent transparent;
+    -fx-border-width: 1 0 0 0;
+    -fx-padding: 12 16 12 16;
 }
