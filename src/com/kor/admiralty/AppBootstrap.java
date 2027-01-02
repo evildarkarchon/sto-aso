@@ -329,7 +329,7 @@ public final class AppBootstrap {
      * @return the first marked directory, or the working directory so missing
      * data still produces a normal GameData load error
      */
-    private Path resolveDataDirectory() {
+    Path resolveDataDirectory() {
         if (GameData.hasDataDirectoryMarker(candidateExecutableDirectory)) {
             return candidateExecutableDirectory;
         }

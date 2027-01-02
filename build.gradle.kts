@@ -152,6 +152,20 @@ tasks.register<JavaExec>("shipArtworkTool") {
     // The task supplies no target itself; every invocation must name its data directory.
 }
 
+tasks.register<JavaExec>("validateGameData") {
+    group = "verification"
+    description = "Validates canonical GameData against an explicit Ship image directory. Pass --args."
+    dependsOn(tasks.classes)
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+    mainClass = "com.kor.admiralty.GameDataValidator"
+    classpath = sourceSets.main.get().runtimeClasspath
+    systemProperty("java.awt.headless", "true")
+    workingDir = rootProject.projectDir
+    // The task supplies no target itself; every invocation must pass --icons-directory via --args.
+}
+
 val shipArtworkToolScripts = tasks.register<CreateStartScripts>("shipArtworkToolScripts") {
     description = "Generates direct Ship Artwork tool launchers that preserve its exit statuses."
     dependsOn(tasks.jar)
