@@ -12,7 +12,7 @@ import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
-import com.kor.admiralty.ui.ShipDetailsPanel;
+import com.kor.admiralty.ui.SwingTestComponents;
 import com.kor.admiralty.ui.shipfilter.ShipFilterView;
 import com.kor.admiralty.ui.shipfilter.ShipFilterViews;
 import org.junit.jupiter.api.Test;
@@ -65,7 +65,7 @@ class ShipArtworkFilterLiveTest {
             AtomicReference<ShipFilterView<Ship, ShipSortOrder>> detailsView = new AtomicReference<>();
             AtomicReference<JList<?>> rosterEntries = new AtomicReference<>();
             AtomicReference<JList<?>> detailEntries = new AtomicReference<>();
-            AtomicReference<ShipDetailsPanel> details = new AtomicReference<>();
+            AtomicReference<Container> details = new AtomicReference<>();
             AtomicReference<ListModel<?>> rosterModel = new AtomicReference<>();
             AtomicReference<ListModel<?>> detailModel = new AtomicReference<>();
             AtomicReference<List<?>> visible = new AtomicReference<>();
@@ -78,10 +78,12 @@ class ShipArtworkFilterLiveTest {
                 rosterView.set(views.rosterCardSelection(cards));
                 detailsView.set(views.reusableShipSelection(
                         PlayerFaction.Federation, List.of(gamma, alpha, beta)));
-                rosterEntries.set(children(rosterView.get(), JList.class).getFirst());
-                detailEntries.set(children(detailsView.get(), JList.class).getFirst());
-                details.set(children(detailsView.get(), ShipDetailsPanel.class).getFirst());
-                controls.set(children(rosterView.get(), JCheckBox.class));
+                rosterEntries.set(SwingTestComponents.descendants(rosterView.get(), JList.class).getFirst());
+                detailEntries.set(SwingTestComponents.descendants(detailsView.get(), JList.class).getFirst());
+                assertInstanceOf(GridBagLayout.class, detailsView.get().getLayout());
+                assertEquals(2, detailsView.get().getComponentCount());
+                details.set(assertInstanceOf(Container.class, detailsView.get().getComponent(1)));
+                controls.set(SwingTestComponents.descendants(rosterView.get(), JCheckBox.class));
                 controls.get().stream().filter(control -> control.getText().equals("Tactical"))
                         .findFirst().orElseThrow().doClick();
                 criteria.set(controls.get().stream().map(AbstractButton::isSelected).toList());
@@ -92,10 +94,8 @@ class ShipArtworkFilterLiveTest {
                 visible.set(visible(rosterModel.get()));
                 assertEquals(List.of(selectedCard, cards.stream().filter(card -> card.getShip() == gamma)
                         .findFirst().orElseThrow()), visible.get());
-                assertInstanceOf(GridBagLayout.class, detailsView.get().getLayout());
-                assertEquals(2, detailsView.get().getComponentCount());
-                assertTrue(children(details.get(), JLabel.class).stream()
-                        .anyMatch(label -> label.getIcon() == artwork.forShip(beta, ShipArtwork.Presentation.GENERIC)));
+                assertSame(artwork.forShip(beta, ShipArtwork.Presentation.GENERIC),
+                        SwingTestComponents.detailsArtworkIcon(details.get()));
                 rosterModel.get().addListDataListener(countEvents(events));
                 detailModel.get().addListDataListener(countEvents(detailEvents));
                 rosterEntries.get().setSize(350, 200);
@@ -122,19 +122,19 @@ class ShipArtworkFilterLiveTest {
             SwingUtilities.invokeAndWait(() -> {
                 assertEquals(Color.MAGENTA.getRGB(), ((BufferedImage) icon.getImage()).getRGB(32, 32));
                 assertSame(icon, artwork.forShip(beta, ShipArtwork.Presentation.SPECIFIC));
-                assertSame(rosterEntries.get(), children(rosterView.get(), JList.class).getFirst());
+                assertSame(rosterEntries.get(), SwingTestComponents.descendants(rosterView.get(), JList.class).getFirst());
                 assertSame(rosterModel.get(), rosterEntries.get().getModel());
                 assertEquals(visible.get(), visible(rosterModel.get()));
                 assertSame(selectedCard, rosterEntries.get().getSelectedValue());
                 assertEquals(0, events.get());
-                assertEquals(controls.get(), children(rosterView.get(), JCheckBox.class));
+                assertEquals(controls.get(), SwingTestComponents.descendants(rosterView.get(), JCheckBox.class));
                 assertEquals(criteria.get(), controls.get().stream().map(AbstractButton::isSelected).toList());
-                assertSame(detailEntries.get(), children(detailsView.get(), JList.class).getFirst());
+                assertSame(detailEntries.get(), SwingTestComponents.descendants(detailsView.get(), JList.class).getFirst());
                 assertSame(detailModel.get(), detailEntries.get().getModel());
                 assertSame(beta, detailEntries.get().getSelectedValue());
-                assertSame(details.get(), children(detailsView.get(), ShipDetailsPanel.class).getFirst());
                 assertInstanceOf(GridBagLayout.class, detailsView.get().getLayout());
                 assertEquals(2, detailsView.get().getComponentCount());
+                assertSame(details.get(), detailsView.get().getComponent(1));
                 assertEquals(0, detailEvents.get());
             });
         }
@@ -176,19 +176,5 @@ class ShipArtworkFilterLiveTest {
                 count.incrementAndGet();
             }
         };
-    }
-
-    /** Finds real presentation components through their public Swing containment hierarchy. */
-    private static <T extends Component> List<T> children(Container parent, Class<T> type) {
-        List<T> found = new ArrayList<>();
-        for (Component component : parent.getComponents()) {
-            if (type.isInstance(component)) {
-                found.add(type.cast(component));
-            }
-            if (component instanceof Container container) {
-                found.addAll(children(container, type));
-            }
-        }
-        return found;
     }
 }

@@ -16,6 +16,9 @@
  */
 package com.kor.admiralty.ui.renderers;
 
+import com.kor.admiralty.beans.Admiral;
+import com.kor.admiralty.beans.RosterCard;
+import com.kor.admiralty.beans.RosterState;
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.beans.StarshipTrait;
@@ -23,46 +26,43 @@ import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
 import com.kor.admiralty.enums.ShipFaction;
 import com.kor.admiralty.enums.Tier;
+import com.kor.admiralty.io.GameData;
+import com.kor.admiralty.ui.SwingTestComponents;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
+import com.kor.admiralty.ui.resources.Images;
+import com.kor.admiralty.ui.resources.Swing;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import javax.swing.Icon;
 import javax.swing.JLabel;
 import javax.swing.JList;
 import javax.swing.SwingUtilities;
 import java.awt.Color;
 import java.awt.Component;
+import java.awt.Container;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Verifies Ship name rarity foreground coloring in {@link BasicShipCellRenderer}.
+ * Verifies Ship rarity foreground coloring, stat and Special Ability rendering,
+ * and empty/cleared card state through {@link ShipCellRenderer}.
  */
 class BasicShipCellRendererTest {
 
     @TempDir
     Path tempDir;
-
-    /**
-     * Minimal concrete renderer subclass used to exercise
-     * {@link BasicShipCellRenderer} directly.
-     */
-    private static final class TestShipCellRenderer extends BasicShipCellRenderer {
-
-        private static final long serialVersionUID = 1L;
-
-        private TestShipCellRenderer(ShipArtwork artwork) {
-            super(artwork);
-        }
-    }
 
     /**
      * Creates a deterministic canonical Ship with the requested rarity.
@@ -85,15 +85,33 @@ class BasicShipCellRendererTest {
     }
 
     /**
-     * Locates the name {@link JLabel} rendered with the expected text.
+     * Locates a {@link JLabel} rendered with the expected text anywhere in the
+     * renderer's Swing component hierarchy.
      *
      * @param renderer     rendered cell component
      * @param expectedText expected label text
-     * @return matching {@link JLabel}
+     * @return matching {@link JLabel}, or {@code null} if absent
      */
-    private static JLabel findLabelWithText(BasicShipCellRenderer renderer, String expectedText) {
-        for (Component child : renderer.getComponents()) {
-            if (child instanceof JLabel label && expectedText.equals(label.getText())) {
+    private static JLabel findLabelWithText(Container renderer, String expectedText) {
+        for (JLabel label : SwingTestComponents.descendants(renderer, JLabel.class)) {
+            if (expectedText.equals(label.getText())) {
+                return label;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Locates a {@link JLabel} displaying the given {@link Icon} anywhere in
+     * the renderer's Swing component hierarchy.
+     *
+     * @param renderer     rendered cell component
+     * @param expectedIcon expected icon instance
+     * @return matching {@link JLabel}, or {@code null} if absent
+     */
+    private static JLabel findLabelWithIcon(Container renderer, Icon expectedIcon) {
+        for (JLabel label : SwingTestComponents.descendants(renderer, JLabel.class)) {
+            if (label.getIcon() == expectedIcon) {
                 return label;
             }
         }
@@ -102,7 +120,8 @@ class BasicShipCellRendererTest {
 
     /**
      * Verifies all seven Rarity values and the null-ship empty cell set the
-     * exact expected RGB foreground color on the Ship name label.
+     * exact expected RGB foreground color on the Ship name label through
+     * {@link ShipCellRenderer}.
      *
      * @throws Exception if EDT dispatch fails
      */
@@ -126,7 +145,7 @@ class BasicShipCellRendererTest {
 
         try (ShipArtwork artwork = ShipArtworkTestFixture.offline(tempDir.resolve("rarity-colors"), ships)) {
             SwingUtilities.invokeAndWait(() -> {
-                BasicShipCellRenderer renderer = new TestShipCellRenderer(artwork);
+                ShipCellRenderer renderer = new ShipCellRenderer(artwork);
                 JList<Ship> list = new JList<>();
 
                 for (Ship ship : ships) {
@@ -136,15 +155,108 @@ class BasicShipCellRendererTest {
                     assertNotNull(nameLabel, () -> "Expected name label for " + ship.getName());
                     assertEquals(expectedColors.get(ship.getRarity()), nameLabel.getForeground(),
                             () -> "Unexpected foreground color for rarity " + ship.getRarity());
+                    assertEquals("40", findLabelWithIcon(renderer, Images.ICON_ENG).getText());
+                    assertEquals("50", findLabelWithIcon(renderer, Images.ICON_TAC).getText());
+                    assertEquals("30", findLabelWithIcon(renderer, Images.ICON_SCI).getText());
                 }
 
                 Component emptyRendered = renderer.getListCellRendererComponent(list, null, 0, false, false);
                 assertSame(renderer, emptyRendered);
                 JLabel emptyLabel = findLabelWithText(renderer, "No Ship");
                 assertNotNull(emptyLabel, "Expected empty cell label 'No Ship'");
-                assertEquals(new Color(255, 255, 255), emptyLabel.getForeground(),
-                        "Null ship fallback must use white Common foreground color");
+                assertAll(
+                        () -> assertEquals(new Color(255, 255, 255), emptyLabel.getForeground(),
+                                "Null ship fallback must use white Common foreground color"),
+                        () -> assertNotNull(findLabelWithIcon(renderer, Images.ICON_BLANK),
+                                "Null ship fallback must display blank artwork icon"),
+                        () -> assertEquals("0", findLabelWithIcon(renderer, Images.ICON_ENG).getText()),
+                        () -> assertEquals("0", findLabelWithIcon(renderer, Images.ICON_TAC).getText()),
+                        () -> assertEquals("0", findLabelWithIcon(renderer, Images.ICON_SCI).getText()));
             });
         }
+    }
+
+    /**
+     * Verifies {@link ShipCellRenderer} starts in an empty state, renders
+     * stats and Special Ability for a Roster card, and clears back to the empty
+     * slot state when {@code setRosterCard(null)} is called.
+     *
+     * @throws Exception if EDT dispatch fails
+     */
+    @Test
+    void setRosterCardDisplaysStatsAndSpecialAbilityAndClearsOnNull() throws Exception {
+        String abilityText = "+5 ENG per Any Ship";
+        Ship ship = new Ship(
+                ShipFaction.Federation,
+                Tier.Tier6,
+                Rarity.Epic,
+                Role.Eng,
+                "U.S.S. Enterprise-F",
+                41,
+                52,
+                63,
+                SpecialAbility.parseStrict(abilityText),
+                StarshipTrait.none());
+        GameData gameData = GameData.builder().ships(List.of(ship)).build();
+        Admiral admiral = new Admiral(gameData);
+        admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
+        RosterCard reusableCard = admiral.getRoster().getReusableCards().getFirst();
+
+        try (ShipArtwork artwork = ShipArtworkTestFixture.offline(
+                tempDir.resolve("roster-card-clearing"), List.of(ship))) {
+            SwingUtilities.invokeAndWait(() -> {
+                ShipCellRenderer renderer = new ShipCellRenderer(artwork);
+
+                assertEmptyEmbeddedSlot(renderer, abilityText);
+
+                renderer.setRosterCard(reusableCard);
+                JLabel populatedName = findLabelWithText(renderer, ship.getName());
+                JLabel populatedAbility = findLabelWithText(renderer, abilityText);
+                assertAll(
+                        () -> assertNotNull(populatedName, "Expected rendered Ship name"),
+                        () -> assertEquals(new Color(255, 165, 0), populatedName.getForeground()),
+                        () -> assertEquals("41", findLabelWithIcon(renderer, Images.ICON_ENG).getText()),
+                        () -> assertEquals("52", findLabelWithIcon(renderer, Images.ICON_TAC).getText()),
+                        () -> assertEquals("63", findLabelWithIcon(renderer, Images.ICON_SCI).getText()),
+                        () -> assertNotNull(populatedAbility, "Expected rendered Special Ability text"),
+                        () -> assertNotNull(
+                                findLabelWithIcon(renderer, artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC)),
+                                "Expected specific Ship Artwork for reusable Roster card"),
+                        () -> assertSame(Swing.BorderHighlighted, renderer.getBorder()),
+                        () -> assertEquals(Swing.ColorBackgroundHighlighted, renderer.getBackground()));
+
+                renderer.setRosterCard(null);
+                assertEmptyEmbeddedSlot(renderer, abilityText);
+            });
+        }
+    }
+
+    /**
+     * Asserts that an embedded {@link ShipCellRenderer} slot shows the clean
+     * empty presentation without stale Ship text or placeholder defaults.
+     *
+     * @param renderer    embedded renderer to inspect
+     * @param staleText   previous Ship Special Ability text that must be absent
+     */
+    private static void assertEmptyEmbeddedSlot(ShipCellRenderer renderer, String staleText) {
+        JLabel emptyName = findLabelWithText(renderer, "No Ship");
+        List<String> labelTexts = SwingTestComponents.descendants(renderer, JLabel.class).stream()
+                .map(JLabel::getText)
+                .toList();
+        assertAll(
+                () -> assertNotNull(emptyName, "Expected empty slot label 'No Ship'"),
+                () -> assertEquals(new Color(255, 255, 255), emptyName.getForeground()),
+                () -> assertNotNull(findLabelWithIcon(renderer, Images.ICON_BLANK)),
+                () -> assertEquals("0", findLabelWithIcon(renderer, Images.ICON_ENG).getText()),
+                () -> assertEquals("0", findLabelWithIcon(renderer, Images.ICON_TAC).getText()),
+                () -> assertEquals("0", findLabelWithIcon(renderer, Images.ICON_SCI).getText()),
+                () -> assertFalse(labelTexts.contains(staleText),
+                        "Cleared slot must not retain previous Special Ability text"),
+                () -> assertFalse(labelTexts.contains("Special Ability"),
+                        "Empty slot must not display design-time placeholder ability text"),
+                () -> assertTrue(labelTexts.contains(""),
+                        "Empty slot must clear Special Ability label to empty text"),
+                () -> assertSame(Swing.BorderHighlighted, renderer.getBorder()),
+                () -> assertEquals(Swing.ColorBackgroundHighlighted, renderer.getBackground()));
     }
 }

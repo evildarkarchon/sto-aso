@@ -28,13 +28,13 @@ import java.io.Serial;
  * Renders immutable Ship Statistics rows without reading deployment counts or
  * Roster membership from canonical Ships.
  */
-public class UsageCountCellRenderer extends JPanel implements ListCellRenderer<ShipUsageRow> {
+public final class UsageCountCellRenderer extends JPanel implements ListCellRenderer<ShipUsageRow> {
 
     @Serial
     private static final long serialVersionUID = 8576217946824150570L;
 
-    protected final ShipCellRenderer shipRenderer;
-    protected final JLabel lblUsageCount;
+    private final ShipCellRenderer shipRenderer;
+    private final JLabel lblUsageCount;
 
     /**
      * Creates a row renderer that presents canonical Ship facts beside the
@@ -57,16 +57,6 @@ public class UsageCountCellRenderer extends JPanel implements ListCellRenderer<S
         lblUsageCount.setBorder(javax.swing.BorderFactory.createEmptyBorder(5, 0, 5, 5));
         add(lblUsageCount, BorderLayout.EAST);
         renderRow(null, true);
-    }
-
-    /**
-     * Configures the component outside a JList, primarily for embedded preview
-     * panels.
-     *
-     * @param row immutable usage row, or null for the empty presentation
-     */
-    public void setUsageRow(ShipUsageRow row) {
-        renderRow(row, true);
     }
 
     @Override

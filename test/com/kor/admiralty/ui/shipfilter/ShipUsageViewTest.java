@@ -21,7 +21,6 @@ import com.kor.admiralty.beans.ShipUsageRow;
 import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.*;
-import com.kor.admiralty.ui.ShipDetailsPanel;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
 import org.jdesktop.swingx.JXTaskPane;

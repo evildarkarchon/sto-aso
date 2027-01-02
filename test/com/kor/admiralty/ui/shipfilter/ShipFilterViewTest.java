@@ -23,7 +23,6 @@ import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
-import com.kor.admiralty.ui.ShipDetailsPanel;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
 import org.junit.jupiter.api.AfterEach;
@@ -36,6 +35,7 @@ import javax.swing.*;
 import javax.swing.event.ListDataEvent;
 import javax.swing.event.ListDataListener;
 import java.awt.*;
+import java.awt.event.ComponentEvent;
 import java.awt.event.MouseEvent;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -160,6 +160,14 @@ class ShipFilterViewTest {
             assertEquals(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER,
                     child(view, JScrollPane.class).getHorizontalScrollBarPolicy());
             assertThrows(NoSuchElementException.class, () -> child(view, JCheckBox.class));
+            List<Integer> recalculatedHeights = new ArrayList<>();
+            list.addPropertyChangeListener("fixedCellHeight",
+                    event -> recalculatedHeights.add((Integer) event.getNewValue()));
+            view.dispatchEvent(new ComponentEvent(view, ComponentEvent.COMPONENT_RESIZED));
+            assertEquals(List.of(10, -1), recalculatedHeights);
+            recalculatedHeights.clear();
+            view.dispatchEvent(new ComponentEvent(view, ComponentEvent.COMPONENT_SHOWN));
+            assertEquals(List.of(10, -1), recalculatedHeights);
             list.setSelectedIndex(0);
             view.orderBy(ShipSortOrder.Default);
             view.present(List.of(hiddenCard, alphaCard));

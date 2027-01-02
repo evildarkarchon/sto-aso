@@ -24,6 +24,7 @@ import com.kor.admiralty.beans.SpecialAbility;
 import com.kor.admiralty.beans.StarshipTrait;
 import com.kor.admiralty.enums.*;
 import com.kor.admiralty.io.GameData;
+import com.kor.admiralty.ui.SwingTestComponents;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
 import org.junit.jupiter.api.Test;
@@ -33,7 +34,6 @@ import javax.swing.*;
 import java.awt.*;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -73,7 +73,13 @@ class UsageCountCellRendererTest {
                     new JList<ShipUsageRow>(), row, 0, false, false);
 
             assertSame(renderer, component);
-            assertEquals("12,345", renderer.lblUsageCount.getText());
+            List<String> labelTexts = SwingTestComponents.descendants(renderer, JLabel.class).stream()
+                    .map(JLabel::getText)
+                    .toList();
+            assertTrue(labelTexts.contains("12,345"),
+                    () -> "Expected formatted deployment count '12,345' in " + labelTexts);
+            assertTrue(labelTexts.contains("Rendered Ship"),
+                    () -> "Expected Ship name 'Rendered Ship' in " + labelTexts);
         }
     }
 
@@ -110,8 +116,8 @@ class UsageCountCellRendererTest {
 
             ImageIcon generic = artwork.forShip(ship, ShipArtwork.Presentation.GENERIC);
             assertTrue(row.inCurrentRoster());
-            assertTrue(Arrays.stream(renderer.shipRenderer.getComponents())
-                    .anyMatch(component -> component instanceof JLabel label && label.getIcon() == generic));
+            assertTrue(SwingTestComponents.descendants(renderer, JLabel.class).stream()
+                    .anyMatch(label -> label.getIcon() == generic));
             assertEquals(List.of(), requests);
         }
     }

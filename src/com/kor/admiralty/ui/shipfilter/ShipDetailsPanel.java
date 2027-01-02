@@ -14,11 +14,9 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  *******************************************************************************/
-package com.kor.admiralty.ui;
+package com.kor.admiralty.ui.shipfilter;
 
 import com.kor.admiralty.beans.Ship;
-import com.kor.admiralty.enums.Rarity;
-import com.kor.admiralty.enums.Tier;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.resources.Images;
 import com.kor.admiralty.ui.resources.Swing;
@@ -31,34 +29,41 @@ import java.util.Objects;
 import static com.kor.admiralty.ui.resources.Strings.Empty;
 import static com.kor.admiralty.ui.resources.Strings.ShipDetailsPanel.*;
 
-public class ShipDetailsPanel extends JPanel {
+/**
+ * Displays reference facts and offline generic Ship Artwork for the selected
+ * Ship in a Ship Filter selection dialog. Construction and updates are confined
+ * to the Swing event-dispatch thread.
+ */
+final class ShipDetailsPanel extends JPanel {
 
-    /**
-     *
-     */
     @Serial
     private static final long serialVersionUID = -6921895817840896986L;
     private final ShipArtwork artwork;
     private final JPanel pnlStats;
-    protected JLabel lblIcon;
-    protected JLabel lblShipName;
-    protected JLabel lblTier;
-    protected JLabel lblRarity;
-    protected JLabel lblEng;
-    protected JLabel lblTac;
-    protected JLabel lblSci;
-    protected JLabel lblSpecialAbility;
-    protected JLabel lblMaintenance;
+    private final JLabel lblIcon;
+    private final JLabel lblShipName;
+    private final JLabel lblTier;
+    private final JLabel lblRarity;
+    private final JLabel lblEng;
+    private final JLabel lblTac;
+    private final JLabel lblSci;
+    private final JLabel lblSpecialAbility;
+    private final JLabel lblMaintenance;
 
     /**
      * Creates a Ship details panel using the application-owned artwork lifetime.
-     * Details always request generic artwork, including for reusable Ships.
+     * Details start cleanly emptied and always request generic artwork,
+     * including for reusable Ships.
      *
      * @param artwork immediate artwork for canonical Ships
-     * @throws NullPointerException if {@code artwork} is null
+     * @throws IllegalStateException if called outside the event-dispatch thread
+     * @throws NullPointerException  if {@code artwork} is null
      */
-    public ShipDetailsPanel(ShipArtwork artwork) {
-        this.artwork = Objects.requireNonNull(artwork, "artwork");
+    ShipDetailsPanel(ShipArtwork artwork) {
+        Swing.requireEventDispatchThread("construct ShipDetailsPanel");
+        Objects.requireNonNull(artwork, "artwork");
+        super();
+        this.artwork = artwork;
         GridBagLayout gridBagLayout = new GridBagLayout();
         gridBagLayout.columnWidths = new int[]{0, 0, 0};
         gridBagLayout.rowHeights = new int[]{0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
@@ -79,7 +84,7 @@ public class ShipDetailsPanel extends JPanel {
         gbc_btnNewButton.gridy = 0;
         add(lblIcon, gbc_btnNewButton);
 
-        lblShipName = new JLabel(DefaultShipName);
+        lblShipName = new JLabel(Empty);
         Swing.setFont(lblShipName, Font.BOLD, 12);
         GridBagConstraints gbc_lblShipName = new GridBagConstraints();
         gbc_lblShipName.weighty = 1.0;
@@ -90,7 +95,7 @@ public class ShipDetailsPanel extends JPanel {
         gbc_lblShipName.gridy = 0;
         add(lblShipName, gbc_lblShipName);
 
-        lblMaintenance = new JLabel(Tier.Tier1.getMaintenanceTime());
+        lblMaintenance = new JLabel(Empty);
         GridBagConstraints gbc_lblMaintenance = new GridBagConstraints();
         gbc_lblMaintenance.weighty = 1.0;
         gbc_lblMaintenance.weightx = 1.0;
@@ -113,7 +118,7 @@ public class ShipDetailsPanel extends JPanel {
         gbc_strMaintenance.gridy = 9;
         add(strMaintenance, gbc_strMaintenance);
 
-        lblSpecialAbility = new JLabel(DefaultSpecialAbility);
+        lblSpecialAbility = new JLabel(Empty);
         GridBagConstraints gbc_lblSpecialAbility = new GridBagConstraints();
         gbc_lblSpecialAbility.weighty = 1.0;
         gbc_lblSpecialAbility.weightx = 1.0;
@@ -136,7 +141,7 @@ public class ShipDetailsPanel extends JPanel {
         gbc_strTier.gridy = 1;
         add(strTier, gbc_strTier);
 
-        lblTier = new JLabel(Tier.Tier1.toString());
+        lblTier = new JLabel(Empty);
         GridBagConstraints gbc_lblTier = new GridBagConstraints();
         gbc_lblTier.weighty = 1.0;
         gbc_lblTier.weightx = 3.0;
@@ -157,12 +162,12 @@ public class ShipDetailsPanel extends JPanel {
         gbc_strRarity.gridy = 3;
         add(strRarity, gbc_strRarity);
 
-        lblRarity = new JLabel(Rarity.Common.toString());
+        lblRarity = new JLabel(Empty);
         GridBagConstraints gbc_lblRarity = new GridBagConstraints();
         gbc_lblRarity.weighty = 1.0;
         gbc_lblRarity.weightx = 3.0;
-        gbc_lblRarity.insets = new Insets(0, 5, 5, 0);
         gbc_lblRarity.fill = GridBagConstraints.HORIZONTAL;
+        gbc_lblRarity.insets = new Insets(0, 5, 5, 0);
         gbc_lblRarity.gridx = 1;
         gbc_lblRarity.gridy = 4;
         add(lblRarity, gbc_lblRarity);
@@ -225,6 +230,7 @@ public class ShipDetailsPanel extends JPanel {
         lblSci = new JLabel(Empty + 0, Images.ICON_SCI, JLabel.LEFT);
         pnlStats.add(lblSci);
 
+        setShip(null);
     }
 
     /**
@@ -232,8 +238,10 @@ public class ShipDetailsPanel extends JPanel {
      * artwork or changing any Ship Filter state.
      *
      * @param ship canonical Ship to display, or null to clear the details
+     * @throws IllegalStateException if called outside the event-dispatch thread
      */
-    public void setShip(Ship ship) {
+    void setShip(Ship ship) {
+        Swing.requireEventDispatchThread("update ShipDetailsPanel");
         if (ship == null) {
             lblIcon.setIcon(Images.ICON_BLANK);
             lblShipName.setText(Empty);

@@ -758,9 +758,9 @@ public final class AssignmentPanel extends JPanel {
      * Empties all assigned Ship-card renderers without exposing slot coordination.
      */
     private void clearShipCards() {
-        pnlShip1.setShip(null);
-        pnlShip2.setShip(null);
-        pnlShip3.setShip(null);
+        pnlShip1.setRosterCard(null);
+        pnlShip2.setRosterCard(null);
+        pnlShip3.setRosterCard(null);
     }
 
     /**

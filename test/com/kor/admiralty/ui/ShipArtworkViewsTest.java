@@ -6,17 +6,22 @@ package com.kor.admiralty.ui;
 
 import com.kor.admiralty.beans.Ship;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
+import com.kor.admiralty.ui.shipfilter.ShipFilterView;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.ImageIO;
 import javax.swing.*;
+import java.awt.Container;
 import java.awt.Graphics2D;
+import java.awt.GridBagLayout;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -74,6 +79,7 @@ class ShipArtworkViewsTest {
                         "solution-cards", List.of(cruiserSpecific, warbirdSpecific, cruiserGeneric));
                 Map<String, JComponent> surfaces = baseline.surfaces();
                 assertEquals(policies.keySet(), surfaces.keySet());
+                Set<String> checkedSelectionDetails = new HashSet<>();
                 for (Map.Entry<String, JComponent> surface : surfaces.entrySet()) {
                     List<Icon> actual = ShipArtworkVisualBaseline.cardArtwork(surface.getValue());
                     List<Icon> wanted = policies.get(surface.getKey());
@@ -82,12 +88,22 @@ class ShipArtworkViewsTest {
                     List<String> actualPixels = actual.stream().map(ShipArtworkViewsTest::pixelKey).sorted().toList();
                     List<String> wantedPixels = wanted.stream().map(ShipArtworkViewsTest::pixelKey).sorted().toList();
                     assertEquals(wantedPixels, actualPixels, surface.getKey());
-                    for (ShipDetailsPanel details : ShipArtworkVisualBaseline.children(surface.getValue(), ShipDetailsPanel.class)) {
-                        assertArrayEquals(pixels(warbirdGeneric), pixels(details.lblIcon.getIcon()),
-                                "Selection details retain generic artwork: " + surface.getKey());
+                    for (ShipFilterView<?, ?> view : SwingTestComponents.selfAndDescendants(
+                            surface.getValue(), ShipFilterView.class)) {
+                        if (view.getLayout() instanceof GridBagLayout) {
+                            assertEquals(2, view.getComponentCount(), surface.getKey());
+                            Container details = assertInstanceOf(Container.class, view.getComponent(1));
+                            assertArrayEquals(
+                                    pixels(warbirdGeneric),
+                                    pixels(SwingTestComponents.detailsArtworkIcon(details)),
+                                    "Selection details retain generic artwork: " + surface.getKey());
+                            checkedSelectionDetails.add(surface.getKey());
+                        }
                     }
                     assertNotNull(ShipArtworkVisualBaseline.paint(surface.getValue()));
                 }
+                assertEquals(Set.of("reusable-selection", "one-time-selection"), checkedSelectionDetails,
+                        "Expected both Ship selection surfaces to verify details artwork");
             }
         });
         for (String name : List.of("reusable-roster", "one-time-ships", "roster-starship-traits",

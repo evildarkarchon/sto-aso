@@ -249,6 +249,103 @@ class ArchitectureTest {
     }
 
     /**
+     * Enforces permanent retirement of {@code com.kor.admiralty.ui.components}
+     * and unused {@code Strings.ExceptionDialog} constants, and locks
+     * {@code com.kor.admiralty.ui.ExceptionDialog} alongside its headless-testable
+     * nested {@code Content} panel as package-private {@code final} types.
+     *
+     * @throws IOException            if production sources cannot be scanned
+     * @throws ClassNotFoundException if {@code ExceptionDialog} or {@code Content} is missing
+     */
+    @Test
+    void exceptionDialogIsInternalizedAndUiComponentsPackageIsRetired()
+            throws IOException, ClassNotFoundException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        Path uiRoot = sourceRoot.resolve("ui");
+        Path stringsFile = sourceRoot.resolve("ui/resources/Strings.java");
+        Path exceptionDialogFile = uiRoot.resolve("ExceptionDialog.java");
+        Path desktopLaunchFile = uiRoot.resolve("DesktopLaunch.java");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
+        List<Path> nonStringsSources = productionSources.stream()
+                .filter(path -> !path.equals(stringsFile))
+                .toList();
+        List<Path> nonOwnerSources = nonStringsSources.stream()
+                .filter(path -> !path.equals(exceptionDialogFile) && !path.equals(desktopLaunchFile))
+                .toList();
+        List<Path> exceptionDialogFiles = productionSources.stream()
+                .filter(path -> path.getFileName().toString().equals("ExceptionDialog.java"))
+                .toList();
+        String stringsTokens = codeTokensOnly(Files.readString(stringsFile));
+
+        Class<?> exceptionDialog = Class.forName("com.kor.admiralty.ui.ExceptionDialog");
+        Class<?> content = Class.forName("com.kor.admiralty.ui.ExceptionDialog$Content");
+        List<java.lang.reflect.Constructor<?>> dialogConstructors = Arrays.stream(exceptionDialog.getDeclaredConstructors())
+                .filter(constructor -> !constructor.isSynthetic())
+                .toList();
+        List<String> dialogNestedTypes = Arrays.stream(exceptionDialog.getDeclaredClasses())
+                .filter(nested -> !nested.isSynthetic())
+                .map(Class::getSimpleName)
+                .sorted()
+                .toList();
+        Set<String> stringsExceptionDialogConstants = Arrays.stream(
+                        com.kor.admiralty.ui.resources.Strings.ExceptionDialog.class.getDeclaredFields())
+                .filter(field -> !field.isSynthetic())
+                .filter(field -> Modifier.isPublic(field.getModifiers())
+                        && Modifier.isStatic(field.getModifiers())
+                        && Modifier.isFinal(field.getModifiers()))
+                .map(field -> field.getName())
+                .collect(Collectors.toSet());
+
+        assertAll(
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/components/ExceptionDialog.java")),
+                        "Retired ui.components.ExceptionDialog source must remain deleted"),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/components")),
+                        "Retired ui.components package directory must remain deleted"),
+                () -> assertNoImport(sourceRoot, "com.kor.admiralty.ui.components"),
+                () -> assertThrows(ClassNotFoundException.class,
+                        () -> Class.forName("com.kor.admiralty.ui.components.ExceptionDialog")),
+                () -> assertEquals(List.of(exceptionDialogFile), exceptionDialogFiles,
+                        "ExceptionDialog must exist only inside com.kor.admiralty.ui"),
+                () -> assertEquals(1L, countSourcesDeclaringType(nonStringsSources, "ExceptionDialog"),
+                        "Exactly one production ExceptionDialog class may be declared"),
+                () -> {
+                    for (Path file : nonOwnerSources) {
+                        assertNoTypeReference(file, "ExceptionDialog");
+                    }
+                },
+                () -> assertPackagePrivateFinalType(exceptionDialog),
+                () -> assertEquals(javax.swing.JDialog.class, exceptionDialog.getSuperclass(),
+                        "ExceptionDialog must remain a JDialog"),
+                () -> assertEquals(1, dialogConstructors.size(),
+                        "ExceptionDialog must declare only its four-argument constructor"),
+                () -> assertArrayEquals(
+                        new Class<?>[]{java.awt.Window.class, String.class, String.class, Throwable.class},
+                        dialogConstructors.getFirst().getParameterTypes(),
+                        "ExceptionDialog constructor signature must match (Window, String, String, Throwable)"),
+                () -> assertEquals(List.of(), declaredMethodsNamed(exceptionDialog, "setupUI"),
+                        "Retired overridable setupUI() must not return on ExceptionDialog"),
+                () -> assertEquals(List.of("Content"), dialogNestedTypes,
+                        "ExceptionDialog must declare only Content as its nested seam"),
+                () -> assertTrue(Modifier.isStatic(content.getModifiers()),
+                        "ExceptionDialog.Content must remain static"),
+                () -> assertPackagePrivateFinalType(content),
+                () -> assertEquals(javax.swing.JPanel.class, content.getSuperclass(),
+                        "ExceptionDialog.Content must remain a JPanel"),
+                () -> assertEquals(
+                        Set.of("TitleError", "LabelOkay", "LabelViewError", "LabelHideError", "ErrorWriting"),
+                        stringsExceptionDialogConstants,
+                        "Strings.ExceptionDialog must retain only active dialog and write-error constants"),
+                () -> assertFalse(stringsTokens.contains("ErrorReading"),
+                        "Retired Strings.ExceptionDialog.ErrorReading must remain deleted"),
+                () -> assertFalse(stringsTokens.contains("ErrorNoMD5"),
+                        "Retired Strings.ExceptionDialog.ErrorNoMD5 must remain deleted"),
+                () -> assertFalse(stringsTokens.contains("ErrorMalformedUrl"),
+                        "Retired Strings.ExceptionDialog.ErrorMalformedUrl must remain deleted"),
+                () -> assertFalse(stringsTokens.contains("ErrorInitJAXB"),
+                        "Retired Strings.ExceptionDialog.ErrorInitJAXB must remain deleted"));
+    }
+
+    /**
      * Rejects {@code java.beans.Beans}, {@code Beans.isDesignTime()}, and
      * {@code isDesignTime()} across all production Java sources under
      * {@code com.kor.admiralty}.
@@ -435,12 +532,32 @@ class ArchitectureTest {
      * @param type class to inspect
      */
     private static void assertPackagePrivateFinalType(Class<?> type) {
+        assertPackagePrivateFinalType(type, Set.of());
+    }
+
+    /**
+     * Verifies a concrete type remains package-private and {@code final}
+     * without exposing public or protected constructors, fields, nested types,
+     * protected methods, or public methods outside {@code allowedPublicMethods}.
+     *
+     * @param type                 class to inspect
+     * @param allowedPublicMethods exact set of permitted declared public method names
+     */
+    private static void assertPackagePrivateFinalType(Class<?> type, Set<String> allowedPublicMethods) {
         String typeName = type.getSimpleName();
         int modifiers = type.getModifiers();
-        List<String> exposedMethods = Arrays.stream(type.getDeclaredMethods())
+        List<String> expectedPublicMethods = allowedPublicMethods.stream()
+                .sorted()
+                .toList();
+        List<String> declaredPublicMethods = Arrays.stream(type.getDeclaredMethods())
                 .filter(method -> !method.isSynthetic())
-                .filter(method -> Modifier.isPublic(method.getModifiers())
-                        || Modifier.isProtected(method.getModifiers()))
+                .filter(method -> Modifier.isPublic(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+        List<String> declaredProtectedMethods = Arrays.stream(type.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic())
+                .filter(method -> Modifier.isProtected(method.getModifiers()))
                 .map(method -> method.getName())
                 .sorted()
                 .toList();
@@ -471,8 +588,12 @@ class ArchitectureTest {
                         () -> typeName + " must remain package-private"),
                 () -> assertEquals(List.of(), exposedConstructors(type),
                         () -> typeName + " must not expose public or protected constructors"),
-                () -> assertEquals(List.of(), exposedMethods,
-                        () -> typeName + " must not expose public or protected methods"),
+                () -> assertEquals(expectedPublicMethods, declaredPublicMethods,
+                        () -> expectedPublicMethods.isEmpty()
+                                ? typeName + " must not expose public methods"
+                                : typeName + " may only declare " + expectedPublicMethods + " as public"),
+                () -> assertEquals(List.of(), declaredProtectedMethods,
+                        () -> typeName + " must not declare protected methods"),
                 () -> assertEquals(List.of(), exposedFields,
                         () -> typeName + " must not expose public or protected fields"),
                 () -> assertEquals(List.of(), exposedNestedTypes,
@@ -1323,9 +1444,10 @@ class ArchitectureTest {
     }
 
     /**
-     * Confines Swing filtering helpers to the same module while preserving the
-     * established domain, artwork, and Ship details dependencies. A new helper
-     * outside that boundary fails regardless of its implementation name.
+     * Confines Swing filtering helpers, including {@code ShipDetailsPanel} and
+     * {@code TraitColumnList}, to the same module while preserving the
+     * established domain, artwork, resource, and renderer dependencies. A new
+     * helper outside that boundary fails regardless of its implementation name.
      *
      * @throws IOException if production sources cannot be scanned
      */
@@ -1336,16 +1458,14 @@ class ArchitectureTest {
         Path moduleRoot = projectRoot.resolve("ui/shipfilter");
         Set<Path> existingDependencies = Set.of(
                 projectRoot.resolve("beans"), projectRoot.resolve("enums"),
+                projectRoot.resolve("ui/resources/Images.java"),
                 projectRoot.resolve("ui/resources/Strings.java"),
                 projectRoot.resolve("ui/resources/Swing.java"),
                 projectRoot.resolve("ui/artwork/ShipArtwork.java"),
                 projectRoot.resolve("ui/renderers/RosterCardCellRenderer.java"),
                 projectRoot.resolve("ui/renderers/ShipCellRenderer.java"),
                 projectRoot.resolve("ui/renderers/StarshipTraitCellRenderer.java"),
-                projectRoot.resolve("ui/renderers/UsageCountCellRenderer.java"),
-                projectRoot.resolve("ui/components/JColumnList.java"),
-                projectRoot.resolve("ui/components/JListComponentAdapter.java"),
-                projectRoot.resolve("ui/ShipDetailsPanel.java"));
+                projectRoot.resolve("ui/renderers/UsageCountCellRenderer.java"));
         for (String entryPoint : List.of("ShipFilterView.java", "ShipFilterViews.java")) {
             for (Path source : reachableProjectSources(sourceRoot, moduleRoot.resolve(entryPoint), existingDependencies)) {
                 assertTrue(source.startsWith(moduleRoot)
@@ -1367,6 +1487,92 @@ class ArchitectureTest {
         Path moduleRoot = Path.of("src", "com", "kor", "admiralty", "ui", "shipfilter");
         Set<String> entryPoints = Set.of("ShipFilter", "ShipFilters", "ShipFilterView", "ShipFilterViews");
         assertEquals(entryPoints, publicTypesUnder(moduleRoot, entryPoints, "Ship Filter"));
+    }
+
+    /**
+     * Enforces permanent deletion of {@code JColumnList},
+     * {@code JListComponentAdapter}, and {@code com.kor.admiralty.ui.ShipDetailsPanel},
+     * and locks {@code ui.shipfilter.ShipDetailsPanel} and
+     * {@code ui.shipfilter.TraitColumnList} as package-private {@code final}
+     * module helpers.
+     *
+     * @throws IOException            if production sources cannot be scanned
+     * @throws ClassNotFoundException if either internalized helper is missing
+     */
+    @Test
+    void shipFilterHelpersAreInternalizedAndRetiredHelpersRemainAbsent()
+            throws IOException, ClassNotFoundException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        Path moduleRoot = sourceRoot.resolve("ui/shipfilter");
+        Path stringsFile = sourceRoot.resolve("ui/resources/Strings.java");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
+        List<Path> nonStringsSources = productionSources.stream()
+                .filter(path -> !path.equals(stringsFile))
+                .toList();
+        List<Path> outsideShipFilterSources = nonStringsSources.stream()
+                .filter(path -> !path.startsWith(moduleRoot))
+                .toList();
+        List<Path> shipDetailsPanelFiles = productionSources.stream()
+                .filter(path -> path.getFileName().toString().equals("ShipDetailsPanel.java"))
+                .toList();
+        long retiredColumnListFiles = productionSources.stream()
+                .filter(path -> path.getFileName().toString().equals("JColumnList.java"))
+                .count();
+        long retiredAdapterFiles = productionSources.stream()
+                .filter(path -> path.getFileName().toString().equals("JListComponentAdapter.java"))
+                .count();
+        String stringsTokens = codeTokensOnly(Files.readString(stringsFile));
+
+        Class<?> shipDetailsPanel = Class.forName("com.kor.admiralty.ui.shipfilter.ShipDetailsPanel");
+        Class<?> traitColumnList = Class.forName("com.kor.admiralty.ui.shipfilter.TraitColumnList");
+
+        assertAll(
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/components/JColumnList.java")),
+                        "Retired ui.components.JColumnList source must remain deleted"),
+                () -> assertEquals(0L, retiredColumnListFiles,
+                        "Retired JColumnList.java file must not return anywhere"),
+                () -> assertEquals(0L, countSourcesDeclaringType(productionSources, "JColumnList"),
+                        "Retired JColumnList type must not return"),
+                () -> assertNoImport(sourceRoot, "com.kor.admiralty.ui.components.JColumnList"),
+                () -> assertNoTypeReference(sourceRoot, "JColumnList"),
+                () -> assertThrows(ClassNotFoundException.class,
+                        () -> Class.forName("com.kor.admiralty.ui.components.JColumnList")),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/components/JListComponentAdapter.java")),
+                        "Retired ui.components.JListComponentAdapter source must remain deleted"),
+                () -> assertEquals(0L, retiredAdapterFiles,
+                        "Retired JListComponentAdapter.java file must not return anywhere"),
+                () -> assertEquals(0L, countSourcesDeclaringType(productionSources, "JListComponentAdapter"),
+                        "Retired JListComponentAdapter type must not return"),
+                () -> assertNoImport(sourceRoot, "com.kor.admiralty.ui.components.JListComponentAdapter"),
+                () -> assertNoTypeReference(sourceRoot, "JListComponentAdapter"),
+                () -> assertThrows(ClassNotFoundException.class,
+                        () -> Class.forName("com.kor.admiralty.ui.components.JListComponentAdapter")),
+                () -> assertFalse(Files.exists(sourceRoot.resolve("ui/ShipDetailsPanel.java")),
+                        "Retired com.kor.admiralty.ui.ShipDetailsPanel source must remain deleted"),
+                () -> assertEquals(List.of(moduleRoot.resolve("ShipDetailsPanel.java")), shipDetailsPanelFiles,
+                        "ShipDetailsPanel must exist only inside ui.shipfilter"),
+                () -> assertEquals(1L, countSourcesDeclaringType(nonStringsSources, "ShipDetailsPanel"),
+                        "Exactly one production ShipDetailsPanel class may be declared"),
+                () -> assertNoImport(sourceRoot, "com.kor.admiralty.ui.ShipDetailsPanel"),
+                () -> {
+                    for (Path file : outsideShipFilterSources) {
+                        assertNoTypeReference(file, "ShipDetailsPanel");
+                    }
+                },
+                () -> assertThrows(ClassNotFoundException.class,
+                        () -> Class.forName("com.kor.admiralty.ui.ShipDetailsPanel")),
+                () -> assertFalse(stringsTokens.contains("DefaultShipName"),
+                        "Retired Strings.ShipDetailsPanel.DefaultShipName must remain deleted"),
+                () -> assertFalse(stringsTokens.contains("DefaultSpecialAbility"),
+                        "Retired Strings.ShipDetailsPanel.DefaultSpecialAbility must remain deleted"),
+                () -> assertPackagePrivateFinalType(shipDetailsPanel),
+                () -> assertEquals(javax.swing.JPanel.class, shipDetailsPanel.getSuperclass(),
+                        "ShipDetailsPanel must remain a JPanel"),
+                () -> assertEquals(1L, countSourcesDeclaringType(productionSources, "TraitColumnList"),
+                        "Exactly one production TraitColumnList class may be declared"),
+                () -> assertPackagePrivateFinalType(traitColumnList, Set.of("getScrollableTracksViewportWidth")),
+                () -> assertEquals(javax.swing.JList.class, traitColumnList.getSuperclass(),
+                        "TraitColumnList must remain a JList"));
     }
 
     /**
@@ -1742,6 +1948,221 @@ class ArchitectureTest {
         Path traitRenderer = sourceRoot.resolve("ui/renderers/StarshipTraitCellRenderer.java");
 
         assertOnlyFileImports(sourceRoot, "com.github.rjeschke.txtmark", traitRenderer);
+    }
+
+    /**
+     * Locks {@code com.kor.admiralty.ui.renderers} to its four public final
+     * concrete renderers with private final fields and zero protected members,
+     * seals {@code BasicShipCellRenderer} to {@code ShipCellRenderer} and
+     * {@code StarshipTraitCellRenderer}, and prevents {@code CustomHTMLEditorKit},
+     * {@code setShip}, and {@code setUsageRow} from returning.
+     *
+     * @throws IOException            if production sources cannot be scanned
+     * @throws ClassNotFoundException if expected renderer classes cannot be loaded
+     */
+    @Test
+    void uiRenderersExposesOnlyClosedFinalRenderersAndRetiresCustomHtmlEditorKit()
+            throws IOException, ClassNotFoundException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        Path renderersRoot = sourceRoot.resolve("ui/renderers");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
+        Set<String> expectedPublicRendererTypes = Set.of(
+                "ShipCellRenderer",
+                "StarshipTraitCellRenderer",
+                "UsageCountCellRenderer",
+                "RosterCardCellRenderer");
+        Set<String> exposedRendererTypes = publicTypesUnder(
+                renderersRoot, expectedPublicRendererTypes, "ui.renderers");
+
+        Class<?> shipRenderer = com.kor.admiralty.ui.renderers.ShipCellRenderer.class;
+        Class<?> traitRenderer = com.kor.admiralty.ui.renderers.StarshipTraitCellRenderer.class;
+        Class<?> usageRenderer = com.kor.admiralty.ui.renderers.UsageCountCellRenderer.class;
+        Class<?> rosterCardRenderer = com.kor.admiralty.ui.renderers.RosterCardCellRenderer.class;
+        Class<?> basicRenderer = Class.forName("com.kor.admiralty.ui.renderers.BasicShipCellRenderer");
+        Class<?> presentation = Class.forName("com.kor.admiralty.ui.renderers.RosterCardPresentation");
+
+        assertEquals(expectedPublicRendererTypes, exposedRendererTypes,
+                "ui.renderers must expose only its four concrete renderers as public types");
+
+        for (Class<?> rendererType : List.of(
+                shipRenderer,
+                traitRenderer,
+                usageRenderer,
+                rosterCardRenderer)) {
+            String typeName = rendererType.getSimpleName();
+            int modifiers = rendererType.getModifiers();
+            List<String> nonPrivateFinalFields = Arrays.stream(rendererType.getDeclaredFields())
+                    .filter(field -> !field.isSynthetic())
+                    .filter(field -> !Modifier.isPrivate(field.getModifiers())
+                            || !Modifier.isFinal(field.getModifiers()))
+                    .map(field -> field.getName())
+                    .sorted()
+                    .toList();
+            assertAll(
+                    () -> assertTrue(Modifier.isPublic(modifiers),
+                            () -> typeName + " must remain public"),
+                    () -> assertTrue(Modifier.isFinal(modifiers),
+                            () -> typeName + " must remain final"),
+                    () -> assertEquals(List.of(), nonPrivateFinalFields,
+                            () -> typeName + " must declare only private final fields"));
+        }
+
+        int basicModifiers = basicRenderer.getModifiers();
+        Set<Class<?>> permittedSubclasses = basicRenderer.getPermittedSubclasses() == null
+                ? Set.of()
+                : Set.of(basicRenderer.getPermittedSubclasses());
+        List<java.lang.reflect.Constructor<?>> basicConstructors = Arrays.stream(basicRenderer.getDeclaredConstructors())
+                .filter(constructor -> !constructor.isSynthetic())
+                .toList();
+        assertAll(
+                () -> assertFalse(Modifier.isPublic(basicModifiers),
+                        "BasicShipCellRenderer must remain package-private"),
+                () -> assertFalse(Modifier.isProtected(basicModifiers),
+                        "BasicShipCellRenderer must remain package-private"),
+                () -> assertFalse(Modifier.isPrivate(basicModifiers),
+                        "BasicShipCellRenderer must remain package-private"),
+                () -> assertTrue(Modifier.isAbstract(basicModifiers),
+                        "BasicShipCellRenderer must remain abstract"),
+                () -> assertTrue(basicRenderer.isSealed(),
+                        "BasicShipCellRenderer must remain sealed"),
+                () -> assertEquals(Set.of(shipRenderer, traitRenderer), permittedSubclasses,
+                        "BasicShipCellRenderer must permit only ShipCellRenderer and StarshipTraitCellRenderer"),
+                () -> assertFalse(basicConstructors.isEmpty(),
+                        "BasicShipCellRenderer must declare a package-private constructor"),
+                () -> assertEquals(List.of(), exposedConstructors(basicRenderer),
+                        "BasicShipCellRenderer must not expose public or protected constructors"));
+
+        for (Class<?> renderShipOwner : List.of(basicRenderer, shipRenderer, traitRenderer)) {
+            String ownerName = renderShipOwner.getSimpleName();
+            List<java.lang.reflect.Method> renderShipMethods = Arrays.stream(renderShipOwner.getDeclaredMethods())
+                    .filter(method -> !method.isSynthetic() && "renderShip".equals(method.getName()))
+                    .toList();
+            List<String> nonPackagePrivateRenderShip = renderShipMethods.stream()
+                    .filter(method -> Modifier.isPublic(method.getModifiers())
+                            || Modifier.isProtected(method.getModifiers())
+                            || Modifier.isPrivate(method.getModifiers()))
+                    .map(method -> method.toGenericString())
+                    .sorted()
+                    .toList();
+            assertAll(
+                    () -> assertFalse(renderShipMethods.isEmpty(),
+                            () -> ownerName + " must keep package-private renderShip"),
+                    () -> assertEquals(List.of(), nonPackagePrivateRenderShip,
+                            () -> ownerName + " renderShip methods must be package-private"));
+        }
+
+        assertPackagePrivateFinalType(presentation);
+
+        List<Class<?>> nestedHtmlKits = Arrays.stream(traitRenderer.getDeclaredClasses())
+                .filter(nested -> !nested.isSynthetic())
+                .filter(javax.swing.text.html.HTMLEditorKit.class::isAssignableFrom)
+                .toList();
+        assertEquals(1, nestedHtmlKits.size(),
+                "StarshipTraitCellRenderer must own one private static final nested HTMLEditorKit");
+        Class<?> nestedHtmlKit = nestedHtmlKits.getFirst();
+        int nestedKitModifiers = nestedHtmlKit.getModifiers();
+        List<String> nestedKitNonPrivateFinalFields = Arrays.stream(nestedHtmlKit.getDeclaredFields())
+                .filter(field -> !field.isSynthetic())
+                .filter(field -> !Modifier.isPrivate(field.getModifiers())
+                        || !Modifier.isFinal(field.getModifiers()))
+                .map(field -> field.getName())
+                .sorted()
+                .toList();
+        List<Integer> nestedKitConstructorArities = Arrays.stream(nestedHtmlKit.getDeclaredConstructors())
+                .filter(constructor -> !constructor.isSynthetic())
+                .map(java.lang.reflect.Constructor::getParameterCount)
+                .sorted()
+                .toList();
+        assertAll(
+                () -> assertTrue(Modifier.isPrivate(nestedKitModifiers),
+                        "Nested HTMLEditorKit must be private"),
+                () -> assertTrue(Modifier.isStatic(nestedKitModifiers),
+                        "Nested HTMLEditorKit must be static"),
+                () -> assertTrue(Modifier.isFinal(nestedKitModifiers),
+                        "Nested HTMLEditorKit must be final"),
+                () -> assertEquals(List.of(1), nestedKitConstructorArities,
+                        "Nested HTMLEditorKit must not keep an unused no-arg constructor"),
+                () -> assertEquals(List.of(), exposedConstructors(nestedHtmlKit),
+                        "Nested HTMLEditorKit must not expose public or protected constructors"),
+                () -> assertEquals(List.of(), nestedKitNonPrivateFinalFields,
+                        "Nested HTMLEditorKit must declare only private final fields"),
+                () -> assertEquals(List.of(), declaredMethodsNamed(nestedHtmlKit, "getDefaultStyleSheet"),
+                        "Nested HTMLEditorKit must not retain unused getDefaultStyleSheet"),
+                () -> assertEquals(List.of(), declaredMethodsNamed(nestedHtmlKit, "setDefaultStyleSheet"),
+                        "Nested HTMLEditorKit must not retain unused setDefaultStyleSheet"));
+
+        List<Class<?>> allRendererTypes = new ArrayList<>();
+        for (Path rendererSource : javaSourcesUnder(renderersRoot)) {
+            String simpleName = rendererSource.getFileName().toString().replaceFirst("\\.java$", "");
+            Deque<Class<?>> pending = new ArrayDeque<>();
+            pending.add(Class.forName("com.kor.admiralty.ui.renderers." + simpleName));
+            while (!pending.isEmpty()) {
+                Class<?> current = pending.removeFirst();
+                allRendererTypes.add(current);
+                for (Class<?> nested : current.getDeclaredClasses()) {
+                    if (!nested.isSynthetic()) {
+                        pending.addLast(nested);
+                    }
+                }
+            }
+        }
+        assertFalse(allRendererTypes.isEmpty(), "Expected renderer classes under ui.renderers");
+
+        for (Class<?> type : allRendererTypes) {
+            String typeName = type.getName();
+            List<String> exposedFields = Arrays.stream(type.getDeclaredFields())
+                    .filter(field -> !field.isSynthetic())
+                    .filter(field -> Modifier.isPublic(field.getModifiers())
+                            || Modifier.isProtected(field.getModifiers()))
+                    .map(field -> field.getName())
+                    .sorted()
+                    .toList();
+            List<String> protectedConstructors = Arrays.stream(type.getDeclaredConstructors())
+                    .filter(constructor -> !constructor.isSynthetic())
+                    .filter(constructor -> Modifier.isProtected(constructor.getModifiers()))
+                    .map(java.lang.reflect.Constructor::toGenericString)
+                    .sorted()
+                    .toList();
+            List<String> protectedMethods = Arrays.stream(type.getDeclaredMethods())
+                    .filter(method -> !method.isSynthetic())
+                    .filter(method -> Modifier.isProtected(method.getModifiers()))
+                    .map(java.lang.reflect.Method::getName)
+                    .sorted()
+                    .toList();
+            List<String> exposedNestedTypes = Arrays.stream(type.getDeclaredClasses())
+                    .filter(nested -> !nested.isSynthetic())
+                    .filter(nested -> Modifier.isPublic(nested.getModifiers())
+                            || Modifier.isProtected(nested.getModifiers()))
+                    .map(Class::getSimpleName)
+                    .sorted()
+                    .toList();
+            assertAll(
+                    () -> assertEquals(List.of(), exposedFields,
+                            () -> typeName + " must not declare public or protected fields"),
+                    () -> assertEquals(List.of(), protectedConstructors,
+                            () -> typeName + " must not declare protected constructors"),
+                    () -> assertEquals(List.of(), protectedMethods,
+                            () -> typeName + " must not declare protected methods"),
+                    () -> assertEquals(List.of(), exposedNestedTypes,
+                            () -> typeName + " must not declare public or protected nested types"),
+                    () -> assertEquals(List.of(), declaredMethodsNamed(type, "setShip"),
+                            () -> typeName + " must not declare retired setShip"),
+                    () -> assertEquals(List.of(), declaredMethodsNamed(type, "setUsageRow"),
+                            () -> typeName + " must not declare retired setUsageRow"));
+        }
+
+        long customKitFiles = productionSources.stream()
+                .filter(path -> path.getFileName().toString().equals("CustomHTMLEditorKit.java"))
+                .count();
+        long customKitDeclarations = countSourcesDeclaringType(productionSources, "CustomHTMLEditorKit");
+        assertAll(
+                () -> assertFalse(Files.exists(renderersRoot.resolve("CustomHTMLEditorKit.java")),
+                        "Retired CustomHTMLEditorKit source must remain deleted"),
+                () -> assertEquals(0L, customKitFiles,
+                        "CustomHTMLEditorKit.java must not return anywhere in production sources"),
+                () -> assertEquals(0L, customKitDeclarations,
+                        "CustomHTMLEditorKit type declaration must not return anywhere in production sources"),
+                () -> assertNoTypeReference(sourceRoot, "CustomHTMLEditorKit"));
     }
 
     /**

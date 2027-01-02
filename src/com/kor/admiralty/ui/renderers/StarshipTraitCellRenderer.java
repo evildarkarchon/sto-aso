@@ -28,8 +28,9 @@ import java.awt.*;
 import java.io.Serial;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 
-public class StarshipTraitCellRenderer extends BasicShipCellRenderer {
+public final class StarshipTraitCellRenderer extends BasicShipCellRenderer {
 
     @Serial
     private static final long serialVersionUID = -8211496775487348321L;
@@ -39,9 +40,9 @@ public class StarshipTraitCellRenderer extends BasicShipCellRenderer {
             "h2{color:white;font-size:100%;font-weight:bold;line-height:1.0;margin-bottom:0em}" +
             "p{color:white}" +
             "ul{color:white}";
-    private static final CustomHTMLEditorKit HTML_KIT = new CustomHTMLEditorKit(customStyleSheet(STARSHIP_TRAIT_CSS));
+    private static final HTMLEditorKit HTML_KIT = new IsolatedStyleHTMLEditorKit(customStyleSheet(STARSHIP_TRAIT_CSS));
 
-    protected JTextPane lblStarshipTrait;
+    private final JTextPane lblStarshipTrait;
     private final Map<StarshipTrait, String> htmlCache = new HashMap<>();
 
     /**
@@ -70,7 +71,7 @@ public class StarshipTraitCellRenderer extends BasicShipCellRenderer {
         gbc_lblStarshipTrait.gridy = 1;
         add(lblStarshipTrait, gbc_lblStarshipTrait);
 
-        setShip(null);
+        renderShip(null, ShipArtwork.Presentation.GENERIC, true);
     }
 
     /**
@@ -87,10 +88,6 @@ public class StarshipTraitCellRenderer extends BasicShipCellRenderer {
         return stylesheet;
     }
 
-    public void setShip(Ship ship) {
-        getListCellRendererComponent(null, ship, 0, true, false);
-    }
-
     /**
      * Renders canonical Ship facts and the resolved Starship Trait description.
      *
@@ -101,7 +98,7 @@ public class StarshipTraitCellRenderer extends BasicShipCellRenderer {
      * @return this configured renderer component
      */
     @Override
-    protected Component renderShip(
+    Component renderShip(
             Ship ship,
             String displayName,
             ShipArtwork.Presentation presentation,
@@ -141,6 +138,32 @@ public class StarshipTraitCellRenderer extends BasicShipCellRenderer {
                 ? "#" + title + "\n" + trait.description()
                 : "#" + title;
         return "<html>" + Processor.process(markdown) + "</html>";
+    }
+
+    /**
+     * Isolates this renderer's immutable HTML stylesheet from Swing's shared
+     * {@code AppContext} default stylesheet.
+     */
+    private static final class IsolatedStyleHTMLEditorKit extends HTMLEditorKit {
+
+        @Serial
+        private static final long serialVersionUID = 1L;
+
+        private final StyleSheet styleSheet;
+
+        private IsolatedStyleHTMLEditorKit(StyleSheet styleSheet) {
+            this.styleSheet = Objects.requireNonNull(styleSheet, "styleSheet");
+        }
+
+        @Override
+        public StyleSheet getStyleSheet() {
+            return styleSheet;
+        }
+
+        @Override
+        public void setStyleSheet(StyleSheet s) {
+            // Keep the renderer stylesheet immutable and avoid mutating Swing's shared AppContext stylesheet.
+        }
     }
 
 }

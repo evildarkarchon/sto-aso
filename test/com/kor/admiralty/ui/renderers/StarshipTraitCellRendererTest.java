@@ -23,6 +23,7 @@ import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
 import com.kor.admiralty.enums.ShipFaction;
 import com.kor.admiralty.enums.Tier;
+import com.kor.admiralty.ui.SwingTestComponents;
 import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
 import org.junit.jupiter.api.Test;
@@ -32,6 +33,7 @@ import javax.swing.JTextPane;
 import javax.swing.SwingUtilities;
 import javax.swing.text.BadLocationException;
 import javax.swing.text.Style;
+import javax.swing.text.html.HTMLEditorKit;
 import javax.swing.text.html.StyleSheet;
 import java.awt.Color;
 import java.nio.file.Path;
@@ -49,7 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Verifies Starship Trait Markdown-to-HTML rendering, empty-state clearing,
- * styled fallback headings, and per-trait HTML caching in
+ * styled fallback headings, and per-Starship Trait HTML caching in
  * {@link StarshipTraitCellRenderer}.
  */
 class StarshipTraitCellRendererTest {
@@ -76,6 +78,19 @@ class StarshipTraitCellRendererTest {
                 30,
                 SpecialAbility.none(),
                 trait);
+    }
+
+    /**
+     * Locates the single Starship Trait {@link JTextPane} through the public
+     * Swing component hierarchy.
+     *
+     * @param renderer renderer to inspect
+     * @return rendered Starship Trait HTML pane
+     */
+    private static JTextPane traitPane(StarshipTraitCellRenderer renderer) {
+        List<JTextPane> panes = SwingTestComponents.descendants(renderer, JTextPane.class);
+        assertEquals(1, panes.size(), "Expected exactly one JTextPane in StarshipTraitCellRenderer");
+        return panes.getFirst();
     }
 
     /**
@@ -119,22 +134,23 @@ class StarshipTraitCellRendererTest {
                 tempDir.resolve("empty-and-traitless"), List.of(withTrait, withoutTrait))) {
             SwingUtilities.invokeAndWait(() -> {
                 StarshipTraitCellRenderer renderer = new StarshipTraitCellRenderer(artwork);
+                JTextPane pane = traitPane(renderer);
 
                 renderer.getListCellRendererComponent(null, withTrait, 0, false, false);
-                assertFalse(plainText(renderer.lblStarshipTrait).isEmpty());
+                assertFalse(plainText(pane).isEmpty());
 
                 renderer.getListCellRendererComponent(null, null, 0, false, false);
                 assertAll(
                         () -> assertEquals("", renderer.renderTraitHtml(null)),
-                        () -> assertEquals("", plainText(renderer.lblStarshipTrait)));
+                        () -> assertEquals("", plainText(pane)));
 
                 renderer.getListCellRendererComponent(null, withTrait, 0, false, false);
-                assertFalse(plainText(renderer.lblStarshipTrait).isEmpty());
+                assertFalse(plainText(pane).isEmpty());
 
                 renderer.getListCellRendererComponent(null, withoutTrait, 1, false, false);
                 assertAll(
                         () -> assertEquals("", renderer.renderTraitHtml(StarshipTrait.none())),
-                        () -> assertEquals("", plainText(renderer.lblStarshipTrait)));
+                        () -> assertEquals("", plainText(pane)));
             });
         }
     }
@@ -158,11 +174,12 @@ class StarshipTraitCellRendererTest {
                 tempDir.resolve("resolved-no-attributes"), List.of(ship))) {
             SwingUtilities.invokeAndWait(() -> {
                 StarshipTraitCellRenderer renderer = new StarshipTraitCellRenderer(artwork);
+                JTextPane pane = traitPane(renderer);
                 renderer.getListCellRendererComponent(null, ship, 0, false, false);
 
                 String compiled = renderer.renderTraitHtml(trait);
-                String renderedHtml = normalizedHtml(renderer.lblStarshipTrait);
-                String text = plainText(renderer.lblStarshipTrait);
+                String renderedHtml = normalizedHtml(pane);
+                String text = plainText(pane);
 
                 assertAll(
                         () -> assertTrue(compiled.startsWith("<html>") && compiled.endsWith("</html>")),
@@ -194,11 +211,12 @@ class StarshipTraitCellRendererTest {
                 tempDir.resolve("resolved-with-attributes"), List.of(ship))) {
             SwingUtilities.invokeAndWait(() -> {
                 StarshipTraitCellRenderer renderer = new StarshipTraitCellRenderer(artwork);
+                JTextPane pane = traitPane(renderer);
                 renderer.getListCellRendererComponent(null, ship, 0, true, false);
 
                 String compiled = renderer.renderTraitHtml(trait);
-                String renderedHtml = normalizedHtml(renderer.lblStarshipTrait);
-                String text = plainText(renderer.lblStarshipTrait);
+                String renderedHtml = normalizedHtml(pane);
+                String text = plainText(pane);
 
                 assertAll(
                         () -> assertTrue(compiled.startsWith("<html>") && compiled.endsWith("</html>")),
@@ -231,11 +249,12 @@ class StarshipTraitCellRendererTest {
                 tempDir.resolve("markdown-features"), List.of(ship))) {
             SwingUtilities.invokeAndWait(() -> {
                 StarshipTraitCellRenderer renderer = new StarshipTraitCellRenderer(artwork);
+                JTextPane pane = traitPane(renderer);
                 renderer.getListCellRendererComponent(null, ship, 0, false, false);
 
                 String compiled = renderer.renderTraitHtml(trait);
-                String renderedHtml = normalizedHtml(renderer.lblStarshipTrait);
-                String text = plainText(renderer.lblStarshipTrait);
+                String renderedHtml = normalizedHtml(pane);
+                String text = plainText(pane);
 
                 assertAll(
                         () -> assertTrue(compiled.startsWith("<html>") && compiled.endsWith("</html>")),
@@ -278,23 +297,27 @@ class StarshipTraitCellRendererTest {
                 tempDir.resolve("descriptionless-trait"), List.of(unresolvedShip, attributedShip))) {
             SwingUtilities.invokeAndWait(() -> {
                 StarshipTraitCellRenderer renderer = new StarshipTraitCellRenderer(artwork);
+                JTextPane pane = traitPane(renderer);
 
-                CustomHTMLEditorKit kit = assertInstanceOf(
-                        CustomHTMLEditorKit.class,
-                        renderer.lblStarshipTrait.getEditorKit());
+                HTMLEditorKit kit = assertInstanceOf(
+                        HTMLEditorKit.class,
+                        pane.getEditorKit());
+                StyleSheet globalSheet = new HTMLEditorKit().getStyleSheet();
                 StyleSheet sheet = kit.getStyleSheet();
                 Style h1Rule = sheet.getRule("h1");
 
-                renderer.setShip(unresolvedShip);
+                renderer.getListCellRendererComponent(null, unresolvedShip, 0, true, false);
                 String unresolvedCompiled = renderer.renderTraitHtml(unresolved);
-                String unresolvedRenderedHtml = normalizedHtml(renderer.lblStarshipTrait);
-                String unresolvedText = plainText(renderer.lblStarshipTrait);
+                String unresolvedRenderedHtml = normalizedHtml(pane);
+                String unresolvedText = plainText(pane);
 
-                renderer.setShip(attributedShip);
+                renderer.getListCellRendererComponent(null, attributedShip, 1, true, false);
                 String attributedCompiled = renderer.renderTraitHtml(attributedWithoutDescription);
-                String attributedText = plainText(renderer.lblStarshipTrait);
+                String attributedText = plainText(pane);
 
                 assertAll(
+                        () -> assertNotSame(globalSheet, sheet,
+                                "Renderer HTML stylesheet must stay isolated from Swing's shared default stylesheet"),
                         () -> assertNotNull(h1Rule),
                         () -> assertEquals(Color.WHITE, sheet.getForeground(h1Rule)),
                         () -> assertTrue(unresolvedCompiled.startsWith("<html>") && unresolvedCompiled.endsWith("</html>")),
@@ -306,6 +329,44 @@ class StarshipTraitCellRendererTest {
                         () -> assertTrue(attributedCompiled.contains("<h1>Silent Sentinel (Passive)</h1>")),
                         () -> assertFalse(attributedCompiled.contains("<p>")),
                         () -> assertEquals("Silent Sentinel (Passive)", attributedText));
+            });
+        }
+    }
+
+    /**
+     * Verifies the renderer's {@link HTMLEditorKit} keeps its stylesheet
+     * immutable and prevents {@code setStyleSheet} from mutating Swing's shared
+     * global default stylesheet.
+     *
+     * @throws Exception if EDT dispatch fails
+     */
+    @Test
+    void isolatedStylesheetIgnoresExternalOverridesWithoutMutatingGlobalDefault() throws Exception {
+        Ship ship = ship("Arbiter Battlecruiser", StarshipTrait.none());
+
+        try (ShipArtwork artwork = ShipArtworkTestFixture.offline(
+                tempDir.resolve("stylesheet-isolation"), List.of(ship))) {
+            SwingUtilities.invokeAndWait(() -> {
+                StarshipTraitCellRenderer renderer = new StarshipTraitCellRenderer(artwork);
+                JTextPane pane = traitPane(renderer);
+                HTMLEditorKit kit = assertInstanceOf(HTMLEditorKit.class, pane.getEditorKit());
+                StyleSheet globalBefore = new HTMLEditorKit().getStyleSheet();
+                StyleSheet rendererSheet = kit.getStyleSheet();
+
+                StyleSheet replacement = new StyleSheet();
+                kit.setStyleSheet(replacement);
+
+                StyleSheet globalAfter = new HTMLEditorKit().getStyleSheet();
+                Style h1Rule = kit.getStyleSheet().getRule("h1");
+                assertAll(
+                        () -> assertNotSame(globalBefore, rendererSheet),
+                        () -> assertSame(rendererSheet, kit.getStyleSheet(),
+                                "Renderer HTMLEditorKit must keep its immutable stylesheet"),
+                        () -> assertSame(globalBefore, globalAfter,
+                                "Calling setStyleSheet on renderer kit must not mutate Swing's shared default stylesheet"),
+                        () -> assertNotSame(replacement, globalAfter),
+                        () -> assertNotNull(h1Rule),
+                        () -> assertEquals(Color.WHITE, kit.getStyleSheet().getForeground(h1Rule)));
             });
         }
     }
@@ -338,17 +399,18 @@ class StarshipTraitCellRendererTest {
                 tempDir.resolve("cached-rendering"), List.of(firstShip, secondShip, thirdShip))) {
             SwingUtilities.invokeAndWait(() -> {
                 StarshipTraitCellRenderer renderer = new StarshipTraitCellRenderer(artwork);
+                JTextPane pane = traitPane(renderer);
 
                 renderer.getListCellRendererComponent(null, firstShip, 0, false, false);
                 String firstCompiled = renderer.renderTraitHtml(first);
-                String firstText = plainText(renderer.lblStarshipTrait);
+                String firstText = plainText(pane);
 
                 renderer.getListCellRendererComponent(null, thirdShip, 1, false, false);
                 String differentCompiled = renderer.renderTraitHtml(different);
 
                 renderer.getListCellRendererComponent(null, secondShip, 2, true, false);
                 String secondCompiled = renderer.renderTraitHtml(equalCopy);
-                String secondText = plainText(renderer.lblStarshipTrait);
+                String secondText = plainText(pane);
 
                 assertAll(
                         () -> assertNotSame(first, equalCopy),
