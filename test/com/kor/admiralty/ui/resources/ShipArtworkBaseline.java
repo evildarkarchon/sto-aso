@@ -12,11 +12,9 @@ import com.kor.admiralty.enums.Role;
 import com.kor.admiralty.enums.ShipFaction;
 import com.kor.admiralty.enums.Tier;
 import com.kor.admiralty.io.GameData;
-import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
 
 import javax.imageio.ImageIO;
-import javax.swing.ImageIcon;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -27,7 +25,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Captures review candidates through one isolated, canonical Ship Artwork lifetime. */
+/** Captures review candidates through one isolated, canonical headless Ship Artwork lifetime. */
 public final class ShipArtworkBaseline {
 
     static final int SIZE = 64;
@@ -58,11 +56,11 @@ public final class ShipArtworkBaseline {
         Path scratch = Files.createTempDirectory("ship-artwork-baseline-");
         try {
             try (BaselineSet baseline = open(scratch, source)) {
-                write(output.resolve("generic.png"), atlas(baseline, ShipArtwork.Presentation.GENERIC));
+                write(output.resolve("generic.png"), atlas(baseline, false));
                 // The historical specific.png used a direct helper that skipped production source scaling.
-                write(output.resolve("specific-smooth.png"), atlas(baseline, ShipArtwork.Presentation.SPECIFIC));
+                write(output.resolve("specific-smooth.png"), atlas(baseline, true));
                 write(output.resolve("bundled-shuttle.png"),
-                        pixels(baseline.artwork().forShip(baseline.shuttle(), ShipArtwork.Presentation.SPECIFIC)));
+                        baseline.artwork().specificArtwork(baseline.shuttle()));
             }
         } finally {
             // A fresh empty data directory keeps existing output archives outside this module's lifetime.
@@ -89,7 +87,7 @@ public final class ShipArtworkBaseline {
     }
 
     /**
-     * Opens one offline module for every canonical presentation and a real bundled Shuttle.
+     * Opens one offline headless module for every canonical presentation and a real bundled Shuttle.
      * The synthetic source is supplied through the module's internal bundled-resource seam.
      *
      * @param directory isolated artwork directory
@@ -120,7 +118,8 @@ public final class ShipArtworkBaseline {
         Ship shuttle = ship("Class F Shuttle", ShipFaction.Federation, Role.Smc, Rarity.Common);
         ships.add(shuttle);
         GameData gameData = GameData.builder().ships(ships).build();
-        ShipArtwork artwork = ShipArtworkTestFixture.offline(directory, gameData, List.of(), bundledSources);
+        ShipArtworkTestFixture.HeadlessArtwork artwork =
+                ShipArtworkTestFixture.offlineHeadless(directory, gameData, List.of(), bundledSources);
         return new BaselineSet(artwork, Map.copyOf(byCombination), shuttle);
     }
 
@@ -128,8 +127,8 @@ public final class ShipArtworkBaseline {
     private record Combination(ShipFaction faction, Role role, Rarity rarity) {
     }
 
-    /** Owns the shared offline module and canonical Ships used by one baseline run. */
-    record BaselineSet(ShipArtwork artwork, Map<Combination, Ship> ships, Ship shuttle)
+    /** Owns the shared offline headless module and canonical Ships used by one baseline run. */
+    record BaselineSet(ShipArtworkTestFixture.HeadlessArtwork artwork, Map<Combination, Ship> ships, Ship shuttle)
             implements AutoCloseable {
 
         /** Resolves the canonical Ship for one faction, role, and rarity tile. */
@@ -148,17 +147,19 @@ public final class ShipArtworkBaseline {
      * Captures every faction and role column and rarity row through the named presentation.
      *
      * @param baseline canonical Ships and owned module for this run
-     * @param presentation generic or specific Ship Artwork request
+     * @param specific whether to capture specific or generic Ship Artwork
      * @return lossless tile atlas of visible pixels
      */
-    private static BufferedImage atlas(BaselineSet baseline, ShipArtwork.Presentation presentation) {
+    private static BufferedImage atlas(BaselineSet baseline, boolean specific) {
         BufferedImage atlas = new BufferedImage(SIZE * FACTIONS.size() * ROLES.size(),
                 SIZE * RARITIES.size(), BufferedImage.TYPE_INT_ARGB);
         for (ShipFaction faction : FACTIONS) {
             for (Role role : ROLES) {
                 for (Rarity rarity : RARITIES) {
-                    BufferedImage tile = pixels(baseline.artwork().forShip(
-                            baseline.ship(faction, role, rarity), presentation));
+                    Ship target = baseline.ship(faction, role, rarity);
+                    BufferedImage tile = specific
+                            ? baseline.artwork().specificArtwork(target)
+                            : baseline.artwork().genericArtwork(target);
                     // Copy ARGB directly so transparent RGB channels are not lost to a second composition.
                     atlas.setRGB(column(faction, role) * SIZE, RARITIES.indexOf(rarity) * SIZE,
                             SIZE, SIZE, tile.getRGB(0, 0, SIZE, SIZE, null, 0, SIZE), 0, SIZE);
@@ -172,11 +173,6 @@ public final class ShipArtworkBaseline {
     private static Ship ship(String name, ShipFaction faction, Role role, Rarity rarity) {
         return new Ship(faction, Tier.Tier6, rarity, role, name, 0, 0, 0,
                 SpecialAbility.none(), StarshipTrait.none());
-    }
-
-    /** Gets a defensive image copy from the stable read-only handle. */
-    private static BufferedImage pixels(ImageIcon icon) {
-        return (BufferedImage) icon.getImage();
     }
 
     /** Returns the stable column for one faction and role in the recorded atlas. */

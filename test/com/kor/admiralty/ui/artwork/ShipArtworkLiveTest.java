@@ -15,8 +15,11 @@ import org.junit.jupiter.api.io.TempDir;
 import javax.swing.*;
 import java.awt.*;
 import java.awt.image.BufferedImage;
-import java.nio.file.Path;
 import java.lang.ref.WeakReference;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -24,7 +27,7 @@ import java.util.function.Consumer;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-/** Exercises asynchronous completion through the stable public artwork handle. */
+/** Exercises asynchronous completion through the stable public Swing artwork handle. */
 class ShipArtworkLiveTest {
     @TempDir
     Path directory;
@@ -35,9 +38,7 @@ class ShipArtworkLiveTest {
         AtomicReference<Consumer<BufferedImage>> completion = new AtomicReference<>();
         Ship ship = new Ship(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
                 "renderer-live", 0, 0, 0, SpecialAbility.none(), StarshipTrait.none());
-        try (ShipArtwork artwork = new ShipArtwork(directory, GameData.builder().ships(List.of(ship)).build(),
-                List.of(), name -> ShipArtworkLiveTest.class.getResourceAsStream(
-                        "/com/kor/admiralty/ui/resources/" + name),
+        try (ShipArtwork artwork = ShipArtworkTestFixture.scripted(directory, List.of(ship),
                 (name, done) -> completion.set(done))) {
             ImageIcon icon = artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
             Owner host = new Owner();
@@ -78,9 +79,7 @@ class ShipArtworkLiveTest {
         AtomicReference<Consumer<BufferedImage>> completion = new AtomicReference<>();
         Ship ship = new Ship(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
                 "closed-live", 0, 0, 0, SpecialAbility.none(), StarshipTrait.none());
-        try (ShipArtwork artwork = new ShipArtwork(directory, GameData.builder().ships(List.of(ship)).build(),
-                List.of(), name -> ShipArtworkLiveTest.class.getResourceAsStream(
-                        "/com/kor/admiralty/ui/resources/" + name),
+        try (ShipArtwork artwork = ShipArtworkTestFixture.scripted(directory, List.of(ship),
                 (name, done) -> completion.set(done))) {
             ImageIcon icon = artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
             int fallback = pixel(icon);
@@ -89,6 +88,36 @@ class ShipArtworkLiveTest {
                 artwork.close();
             });
             SwingUtilities.invokeAndWait(() -> assertEquals(fallback, pixel(icon)));
+        }
+    }
+
+    /** Identical refreshed pixels extend freshness without repainting a visible Swing paint owner. */
+    @Test
+    void unchangedRefreshDoesNotRepaintVisibleOwner() throws Exception {
+        Ship ship = new Ship(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
+                "unchanged-live", 0, 0, 0, SpecialAbility.none(), StarshipTrait.none());
+        AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
+        List<Consumer<BufferedImage>> requests = new ArrayList<>();
+        ShipArtworkCore core = new ShipArtworkCore(directory, GameData.builder().ships(List.of(ship)).build(),
+                List.of(), name -> ShipArtworkLiveTest.class.getResourceAsStream(
+                        "/com/kor/admiralty/ui/resources/" + name),
+                (name, done) -> requests.add(done), now::get);
+        try (ShipArtwork artwork = new ShipArtwork(core)) {
+            ImageIcon icon = artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
+            requests.getFirst().accept(source(Color.MAGENTA));
+            Owner owner = new Owner();
+            SwingUtilities.invokeAndWait(() -> {
+                paint(icon, owner);
+                owner.repaints = 0;
+            });
+            now.updateAndGet(time -> time.plus(Duration.ofDays(7)));
+            artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
+            assertEquals(2, requests.size());
+            requests.getLast().accept(source(Color.MAGENTA));
+            SwingUtilities.invokeAndWait(() -> {
+                assertEquals(Color.MAGENTA.getRGB(), pixel(icon));
+                assertEquals(0, owner.repaints);
+            });
         }
     }
 
@@ -105,9 +134,7 @@ class ShipArtworkLiveTest {
         Ship ship = new Ship(ShipFaction.Federation, Tier.Tier1, Rarity.Common, Role.None,
                 "missing-live", 0, 0, 0, SpecialAbility.none(), StarshipTrait.none());
         AtomicReference<Consumer<BufferedImage>> completion = new AtomicReference<>();
-        try (ShipArtwork artwork = new ShipArtwork(directory, GameData.builder().ships(List.of(ship)).build(),
-                List.of(), name -> ShipArtworkLiveTest.class.getResourceAsStream(
-                        "/com/kor/admiralty/ui/resources/" + name),
+        try (ShipArtwork artwork = ShipArtworkTestFixture.scripted(directory, List.of(ship),
                 (name, done) -> completion.set(done))) {
             ImageIcon icon = artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
             ImageIcon generic = artwork.forShip(ship, ShipArtwork.Presentation.GENERIC);

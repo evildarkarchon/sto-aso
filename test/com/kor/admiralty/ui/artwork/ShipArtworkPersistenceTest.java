@@ -16,15 +16,13 @@ import com.kor.admiralty.io.GameData;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-import javax.swing.ImageIcon;
-import javax.swing.SwingUtilities;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.CopyOption;
 import java.nio.file.FileAlreadyExistsException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -48,7 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Exercises durable Ship Artwork through creation, lookup and close. */
+/** Exercises durable Ship Artwork through headless ShipArtworkCore creation, lookup, and close. */
 class ShipArtworkPersistenceTest {
     @TempDir
     Path directory;
@@ -63,9 +61,8 @@ class ShipArtworkPersistenceTest {
         Ship firstShip = ship("Persisted Cruiser");
         List<String> firstRequests = new ArrayList<>();
 
-        try (ShipArtwork artwork = artwork(firstShip, firstRequests, now, Color.MAGENTA)) {
-            ImageIcon icon = artwork.forShip(firstShip, ShipArtwork.Presentation.SPECIFIC);
-            SwingUtilities.invokeAndWait(() -> assertEquals(Color.MAGENTA.getRGB(), pixel(icon)));
+        try (ShipArtworkCore core = core(firstShip, firstRequests, now, Color.MAGENTA)) {
+            assertEquals(Color.MAGENTA.getRGB(), pixel(core.specificArtwork(firstShip)));
         }
 
         assertArrayEquals(legacyBytes, Files.readAllBytes(legacy));
@@ -74,13 +71,12 @@ class ShipArtworkPersistenceTest {
 
         Ship reopenedShip = ship("Persisted Cruiser");
         List<String> reopenedRequests = new ArrayList<>();
-        try (ShipArtwork artwork = artwork(reopenedShip, reopenedRequests, now, Color.GREEN)) {
-            ImageIcon icon = artwork.forShip(reopenedShip, ShipArtwork.Presentation.SPECIFIC);
-            assertEquals(Color.MAGENTA.getRGB(), pixel(icon));
+        try (ShipArtworkCore core = core(reopenedShip, reopenedRequests, now, Color.GREEN)) {
+            assertEquals(Color.MAGENTA.getRGB(), pixel(core.specificArtwork(reopenedShip)));
             assertEquals(List.of(), reopenedRequests, "Fresh persisted artwork must avoid reacquisition");
 
             now.updateAndGet(time -> time.plus(Duration.ofDays(7)));
-            artwork.forShip(reopenedShip, ShipArtwork.Presentation.SPECIFIC);
+            core.specificArtwork(reopenedShip);
             assertEquals(List.of(reopenedShip.getIconName()), reopenedRequests);
         }
     }
@@ -91,8 +87,8 @@ class ShipArtworkPersistenceTest {
         Instant succeededAt = Instant.parse("2026-02-03T04:05:06Z");
         AtomicReference<Instant> now = new AtomicReference<>(succeededAt);
         Ship ship = ship("Metadata Cruiser", ShipFaction.Klingon, Role.Tac, Rarity.Epic);
-        try (ShipArtwork artwork = artwork(ship, new ArrayList<>(), now, Color.CYAN)) {
-            artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
+        try (ShipArtworkCore core = core(ship, new ArrayList<>(), now, Color.CYAN)) {
+            core.specificArtwork(ship);
         }
 
         try (ZipFile archive = new ZipFile(directory.resolve("ship-artwork-v2.zip").toFile())) {
@@ -122,21 +118,20 @@ class ShipArtworkPersistenceTest {
 
     /** Freshness for one source cannot make artwork with different composition facts reusable. */
     @Test
-    void changedCanonicalCompositionFactsDoNotReusePersistedPixels() throws Exception {
+    void changedCanonicalCompositionFactsDoNotReusePersistedPixels() {
         AtomicReference<Instant> now = new AtomicReference<>(Instant.parse("2026-01-01T00:00:00Z"));
         Ship original = ship("Identity Cruiser", ShipFaction.Federation, Role.None, Rarity.Common);
-        try (ShipArtwork artwork = artwork(original, new ArrayList<>(), now, Color.MAGENTA)) {
-            artwork.forShip(original, ShipArtwork.Presentation.SPECIFIC);
+        try (ShipArtworkCore core = core(original, new ArrayList<>(), now, Color.MAGENTA)) {
+            core.specificArtwork(original);
         }
 
         Ship changed = ship("Identity Cruiser", ShipFaction.Federation, Role.Eng, Rarity.Epic);
         List<String> requests = new ArrayList<>();
         GameData changedData = GameData.builder().ships(List.of(changed)).build();
-        try (ShipArtwork artwork = new ShipArtwork(directory, changedData, List.of(),
+        try (ShipArtworkCore core = new ShipArtworkCore(directory, changedData, List.of(),
                 name -> getClass().getResourceAsStream("/com/kor/admiralty/ui/resources/" + name),
                 (name, completed) -> requests.add(name), now::get)) {
-            ImageIcon icon = artwork.forShip(changed, ShipArtwork.Presentation.SPECIFIC);
-            assertNotEquals(Color.MAGENTA.getRGB(), pixel(icon));
+            assertNotEquals(Color.MAGENTA.getRGB(), pixel(core.specificArtwork(changed)));
             assertEquals(List.of(changed.getIconName()), requests);
         }
     }
@@ -155,10 +150,10 @@ class ShipArtworkPersistenceTest {
             Files.move(source, target, options);
         };
         GameData data = GameData.builder().ships(List.of(ship)).build();
-        try (ShipArtwork artwork = new ShipArtwork(directory, data, List.of(),
+        try (ShipArtworkCore core = new ShipArtworkCore(directory, data, List.of(),
                 name -> getClass().getResourceAsStream("/com/kor/admiralty/ui/resources/" + name),
                 (name, completed) -> completed.accept(source(Color.MAGENTA)), now::get, mover)) {
-            artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
+            core.specificArtwork(ship);
         }
 
         assertEquals(2, attempts.size());
@@ -252,10 +247,10 @@ class ShipArtworkPersistenceTest {
         Ship ship = ship("Fresh Directory Cruiser");
         GameData data = GameData.builder().ships(List.of(ship)).build();
 
-        try (ShipArtwork artwork = new ShipArtwork(nestedDirectory, data, List.of(),
+        try (ShipArtworkCore core = new ShipArtworkCore(nestedDirectory, data, List.of(),
                 name -> getClass().getResourceAsStream("/com/kor/admiralty/ui/resources/" + name),
                 (name, completed) -> completed.accept(source(Color.MAGENTA)), now::get)) {
-            artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
+            core.specificArtwork(ship);
         }
 
         assertEquals(List.of("ship-artwork-v2.zip"), directoryEntryNames(nestedDirectory));
@@ -290,11 +285,11 @@ class ShipArtworkPersistenceTest {
         assertArrayEquals(previous, Files.readAllBytes(directory.resolve(backups.getFirst())));
     }
 
-    /** Opens one lifetime with deterministic acquisition and time. */
-    private ShipArtwork artwork(Ship ship, List<String> requests,
-                                AtomicReference<Instant> now, Color acquiredColor) {
+    /** Opens one headless core lifetime with deterministic acquisition and time. */
+    private ShipArtworkCore core(Ship ship, List<String> requests,
+                                 AtomicReference<Instant> now, Color acquiredColor) {
         GameData data = GameData.builder().ships(List.of(ship)).build();
-        return new ShipArtwork(directory, data, List.of(),
+        return new ShipArtworkCore(directory, data, List.of(),
                 name -> getClass().getResourceAsStream("/com/kor/admiralty/ui/resources/" + name),
                 (name, completed) -> {
                     requests.add(name);
@@ -302,10 +297,10 @@ class ShipArtworkPersistenceTest {
                 }, now::get);
     }
 
-    /** Persists one successful source through the public lifetime boundary. */
+    /** Persists one successful source through the headless core boundary. */
     private void persist(Ship ship, AtomicReference<Instant> now, Color color) {
-        try (ShipArtwork artwork = artwork(ship, new ArrayList<>(), now, color)) {
-            artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC);
+        try (ShipArtworkCore core = core(ship, new ArrayList<>(), now, color)) {
+            core.specificArtwork(ship);
         }
     }
 
@@ -313,18 +308,18 @@ class ShipArtworkPersistenceTest {
     private void refreshWith(Ship ship, AtomicReference<Instant> now, Color color,
                              AtomicFileReplacement.FileMover mover) {
         GameData data = GameData.builder().ships(List.of(ship)).build();
-        try (ShipArtwork artwork = new ShipArtwork(directory, data, List.of(),
+        try (ShipArtworkCore core = new ShipArtworkCore(directory, data, List.of(),
                 name -> getClass().getResourceAsStream("/com/kor/admiralty/ui/resources/" + name),
                 (name, completed) -> completed.accept(source(color)), now::get, mover)) {
-            artwork.refreshOnline(List.of(ship));
+            core.refreshOnline(List.of(ship));
         }
     }
 
-    /** Reopens through the Ship Artwork seam and verifies no fresh acquisition occurs. */
+    /** Reopens through the headless core seam and verifies no fresh acquisition occurs. */
     private void assertPersistedPixel(Ship ship, AtomicReference<Instant> now, int expected) {
         List<String> requests = new ArrayList<>();
-        try (ShipArtwork artwork = artwork(ship, requests, now, Color.ORANGE)) {
-            assertEquals(expected, pixel(artwork.forShip(ship, ShipArtwork.Presentation.SPECIFIC)));
+        try (ShipArtworkCore core = core(ship, requests, now, Color.ORANGE)) {
+            assertEquals(expected, pixel(core.specificArtwork(ship)));
             assertEquals(List.of(), requests);
         }
     }
@@ -354,8 +349,8 @@ class ShipArtworkPersistenceTest {
     }
 
     /** Reads a center pixel outside every composition frame. */
-    private static int pixel(ImageIcon icon) {
-        return ((BufferedImage) icon.getImage()).getRGB(32, 32);
+    private static int pixel(BufferedImage image) {
+        return image.getRGB(32, 32);
     }
 
     /** Parses the archive's deliberately simple line-oriented manifest. */

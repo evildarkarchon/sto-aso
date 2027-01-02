@@ -11,14 +11,11 @@ import com.kor.admiralty.enums.Rarity;
 import com.kor.admiralty.enums.Role;
 import com.kor.admiralty.enums.ShipFaction;
 import com.kor.admiralty.enums.Tier;
-import com.kor.admiralty.ui.artwork.ShipArtwork;
 import com.kor.admiralty.ui.artwork.ShipArtworkTestFixture;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 import javax.imageio.ImageIO;
-import javax.swing.ImageIcon;
-import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -28,7 +25,7 @@ import java.util.List;
 import static com.kor.admiralty.ui.resources.ShipArtworkBaseline.*;
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Retains the recorded artwork pixels through the canonical Ship Artwork seam. */
+/** Retains the recorded artwork pixels through the canonical headless Ship Artwork seam. */
 class ShipArtworkCharacterizationTest {
 
     @TempDir
@@ -60,12 +57,12 @@ class ShipArtworkCharacterizationTest {
     @Test
     void genericArtworkMatchesRecordedPixels() throws IOException {
         try (ShipArtworkBaseline.BaselineSet baseline = open(directory, read("source.png"))) {
-            assertAtlas("generic.png", ShipArtwork.Presentation.GENERIC, baseline);
+            assertAtlas("generic.png", false, baseline);
         }
     }
 
     /**
-     * Checks the public module's smooth-scaled specific pixels for all combinations.
+     * Checks the headless core's smooth-scaled specific pixels for all combinations.
      * The retained specific.png recorded a direct helper that skipped production source scaling.
      *
      * @throws IOException if a checked-in image cannot be read
@@ -73,7 +70,7 @@ class ShipArtworkCharacterizationTest {
     @Test
     void specificArtworkMatchesRecordedPixels() throws IOException {
         try (ShipArtworkBaseline.BaselineSet baseline = open(directory, read("source.png"))) {
-            assertAtlas("specific-smooth.png", ShipArtwork.Presentation.SPECIFIC, baseline);
+            assertAtlas("specific-smooth.png", true, baseline);
         }
     }
 
@@ -86,7 +83,7 @@ class ShipArtworkCharacterizationTest {
     void bundledSpecificArtworkMatchesRecordedPixels() throws IOException {
         try (ShipArtworkBaseline.BaselineSet baseline = open(directory, read("source.png"))) {
             assertPixels(read("bundled-shuttle.png"),
-                    baseline.artwork().forShip(baseline.shuttle(), ShipArtwork.Presentation.SPECIFIC));
+                    baseline.artwork().specificArtwork(baseline.shuttle()));
         }
     }
 
@@ -98,9 +95,10 @@ class ShipArtworkCharacterizationTest {
     @Test
     void missingSpecificArtworkUsesGenericPixels() throws IOException {
         Ship missing = ship("Absent Characterization Ship", ShipFaction.Romulan, Role.Sci, Rarity.VeryRare);
-        try (ShipArtwork artwork = ShipArtworkTestFixture.offline(directory, List.of(missing))) {
+        try (ShipArtworkTestFixture.HeadlessArtwork artwork =
+                     ShipArtworkTestFixture.offlineHeadless(directory, List.of(missing))) {
             assertTile(read("generic.png"), ShipFaction.Romulan, Role.Sci, Rarity.VeryRare,
-                    artwork.forShip(missing, ShipArtwork.Presentation.SPECIFIC));
+                    artwork.specificArtwork(missing));
         }
     }
 
@@ -113,11 +111,11 @@ class ShipArtworkCharacterizationTest {
     void oneTimePresentationIgnoresSpecificPixelsEvenWhenAvailable() throws IOException {
         try (ShipArtworkBaseline.BaselineSet baseline = open(directory, read("source.png"))) {
             Ship shuttle = baseline.shuttle();
-            ImageIcon specific = baseline.artwork().forShip(shuttle, ShipArtwork.Presentation.SPECIFIC);
-            ImageIcon generic = baseline.artwork().forShip(shuttle, ShipArtwork.Presentation.GENERIC);
+            BufferedImage specific = baseline.artwork().specificArtwork(shuttle);
+            BufferedImage generic = baseline.artwork().genericArtwork(shuttle);
             assertPixels(read("bundled-shuttle.png"), specific);
             assertTile(read("generic.png"), ShipFaction.Federation, Role.Smc, Rarity.Common, generic);
-            assertSame(generic, baseline.artwork().forShip(shuttle, ShipArtwork.Presentation.GENERIC));
+            assertPixels(generic, baseline.artwork().genericArtwork(shuttle));
         }
     }
 
@@ -126,14 +124,16 @@ class ShipArtworkCharacterizationTest {
      *
      * @throws IOException if the selected atlas cannot be read
      */
-    private static void assertAtlas(String file, ShipArtwork.Presentation presentation,
+    private static void assertAtlas(String file, boolean specific,
                                     ShipArtworkBaseline.BaselineSet baseline) throws IOException {
         BufferedImage atlas = read(file);
         for (ShipFaction faction : FACTIONS) {
             for (Role role : ROLES) {
                 for (Rarity rarity : RARITIES) {
-                    assertTile(atlas, faction, role, rarity,
-                            baseline.artwork().forShip(baseline.ship(faction, role, rarity), presentation));
+                    Ship target = baseline.ship(faction, role, rarity);
+                    assertTile(atlas, faction, role, rarity, specific
+                            ? baseline.artwork().specificArtwork(target)
+                            : baseline.artwork().genericArtwork(target));
                 }
             }
         }
@@ -147,24 +147,17 @@ class ShipArtworkCharacterizationTest {
 
     /** Compares one fixed atlas tile without rebuilding its expected composition. */
     private static void assertTile(BufferedImage atlas, ShipFaction faction, Role role, Rarity rarity,
-                                   ImageIcon actual) {
+                                   BufferedImage actual) {
         assertPixels(atlas.getSubimage(column(faction, role) * SIZE,
                 RARITIES.indexOf(rarity) * SIZE, SIZE, SIZE), actual);
     }
 
-    /** Paints a stable read-only handle, then checks its dimensions and every ARGB pixel. */
-    private static void assertPixels(BufferedImage expected, ImageIcon actual) {
-        assertEquals(64, actual.getIconWidth());
-        assertEquals(64, actual.getIconHeight());
-        BufferedImage image = new BufferedImage(SIZE, SIZE, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D graphics = image.createGraphics();
-        try {
-            actual.paintIcon(null, graphics, 0, 0);
-        } finally {
-            graphics.dispose();
-        }
+    /** Checks fixed dimensions and every composed ARGB pixel. */
+    private static void assertPixels(BufferedImage expected, BufferedImage actual) {
+        assertEquals(64, actual.getWidth());
+        assertEquals(64, actual.getHeight());
         assertArrayEquals(expected.getRGB(0, 0, SIZE, SIZE, null, 0, SIZE),
-                image.getRGB(0, 0, SIZE, SIZE, null, 0, SIZE));
+                actual.getRGB(0, 0, SIZE, SIZE, null, 0, SIZE));
     }
 
     /** Loads a checked-in PNG and fails clearly when a baseline is missing or unreadable. */

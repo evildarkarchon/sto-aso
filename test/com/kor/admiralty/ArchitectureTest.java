@@ -1621,6 +1621,52 @@ class ArchitectureTest {
     }
 
     /**
+     * Locks package-private headless {@code ShipArtworkCore}, all headless core helpers,
+     * and {@code ShipArtworkTool} free of Swing, JavaFX, and {@code ShipArtwork} facade
+     * coupling, and keeps {@code com.kor.admiralty.ui.artwork} free of {@code ui.resources}
+     * imports (ADR-0008).
+     *
+     * @throws IOException            if module sources cannot be scanned
+     * @throws ClassNotFoundException if {@code ShipArtworkCore} cannot be loaded
+     */
+    @Test
+    void headlessShipArtworkCoreAndToolRemainFreeOfSwingJavaFxAndPresentationFacade()
+            throws IOException, ClassNotFoundException {
+        Path moduleRoot = Path.of("src", "com", "kor", "admiralty", "ui", "artwork");
+        Class<?> core = Class.forName("com.kor.admiralty.ui.artwork.ShipArtworkCore");
+        List<String> headlessSources = List.of(
+                "ShipArtworkCore.java",
+                "ArtworkComposition.java",
+                "ArtworkPng.java",
+                "ArtworkTiming.java",
+                "GithubArtwork.java",
+                "LegacyArtworkMigration.java",
+                "ShipArtworkArchive.java",
+                "ShipArtworkTool.java");
+
+        assertPackagePrivateFinalType(core, Set.of("close"));
+        assertNoImport(moduleRoot, "com.kor.admiralty.ui.resources");
+
+        for (String fileName : headlessSources) {
+            Path source = moduleRoot.resolve(fileName);
+            assertAll(
+                    () -> assertTrue(Files.isRegularFile(source), () -> "Missing headless artwork source: " + source),
+                    () -> assertNoImport(source, "javax.swing"),
+                    () -> assertNoImport(source, "javafx"),
+                    () -> assertNoImport(source, "com.kor.admiralty.ui.artwork.ShipArtwork"),
+                    () -> assertNoTypeReference(source, "ShipArtwork"),
+                    () -> assertNoTypeReference(source, "ArtworkHandle"));
+        }
+
+        Path facadeSource = moduleRoot.resolve("ShipArtwork.java");
+        for (String engineHelper : List.of(
+                "ArtworkComposition", "ArtworkPng", "ArtworkTiming",
+                "GithubArtwork", "LegacyArtworkMigration", "ShipArtworkArchive")) {
+            assertNoTypeReference(facadeSource, engineHelper);
+        }
+    }
+
+    /**
      * Keeps the headless projection and its helpers inside the presentation
      * module, with domain values as its only project dependencies. The source
      * closure follows new helpers without prescribing their private names.

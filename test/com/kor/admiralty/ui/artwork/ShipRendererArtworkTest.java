@@ -56,8 +56,7 @@ class ShipRendererArtworkTest {
         RosterCard oneTime = admiral.getRoster().getOneTimeCards().getFirst();
         List<String> requests = new ArrayList<>();
 
-        try (ShipArtwork artwork = new ShipArtwork(directory, data, List.of(),
-                name -> getClass().getResourceAsStream("/com/kor/admiralty/ui/resources/" + name),
+        try (ShipArtwork artwork = ShipArtworkTestFixture.scripted(directory, data,
                 (name, completed) -> {
                     requests.add(name);
                     completed.accept(null);
