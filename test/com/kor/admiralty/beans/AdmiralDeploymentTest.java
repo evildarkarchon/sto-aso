@@ -21,7 +21,6 @@ import com.kor.admiralty.io.GameData;
 import org.junit.jupiter.api.Test;
 
 import java.beans.PropertyChangeEvent;
-import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -74,34 +73,6 @@ class AdmiralDeploymentTest {
                 .filter(card -> card.getShip() == ship)
                 .findFirst()
                 .orElseThrow();
-    }
-
-    /**
-     * Sets an Admiral's planning revision to verify overflow prevalidation.
-     */
-    private static void setPlanningRevision(Admiral admiral, long revision) throws Exception {
-        Field field = Admiral.class.getDeclaredField("planningRevision");
-        field.setAccessible(true);
-        field.setLong(admiral, revision);
-    }
-
-    /**
-     * Asserts that a usage map delivered through {@code PROP_USAGE} rejects
-     * structural mutation.
-     *
-     * @param value event payload value to inspect
-     * @return verified unmodifiable usage map
-     */
-    @SuppressWarnings("unchecked")
-    private static Map<String, Integer> assertUnmodifiableUsageMap(Object value) {
-        Map<String, Integer> usage = assertInstanceOf(Map.class, value);
-        assertThrows(UnsupportedOperationException.class, () -> usage.put("Injected Ship", 1));
-        assertThrows(UnsupportedOperationException.class, usage::clear);
-        if (!usage.isEmpty()) {
-            String firstKey = usage.keySet().iterator().next();
-            assertThrows(UnsupportedOperationException.class, () -> usage.remove(firstKey));
-        }
-        return usage;
     }
 
     /**
@@ -291,8 +262,8 @@ class AdmiralDeploymentTest {
         PropertyChangeEvent usageEvent = propertyEvents.getFirst();
         assertSame(admiral, usageEvent.getSource());
         assertEquals(Admiral.PROP_USAGE, usageEvent.getPropertyName());
-        Map<String, Integer> oldUsage = assertUnmodifiableUsageMap(usageEvent.getOldValue());
-        Map<String, Integer> newUsage = assertUnmodifiableUsageMap(usageEvent.getNewValue());
+        Map<String, Integer> oldUsage = AdmiralTestSupport.assertUnmodifiableUsageMap(usageEvent.getOldValue());
+        Map<String, Integer> newUsage = AdmiralTestSupport.assertUnmodifiableUsageMap(usageEvent.getNewValue());
         assertEquals(expectedBefore, oldUsage);
         assertEquals(expectedAfter, newUsage);
 
@@ -326,8 +297,9 @@ class AdmiralDeploymentTest {
 
         assertEquals(List.of("roster", Admiral.PROP_USAGE), deliveryOrder);
         assertEquals(1, propertyEvents.size());
-        assertEquals(Map.of(), assertUnmodifiableUsageMap(propertyEvents.getFirst().getOldValue()));
-        assertEquals(Map.of(ship.getName(), 1), assertUnmodifiableUsageMap(propertyEvents.getFirst().getNewValue()));
+        assertEquals(Map.of(), AdmiralTestSupport.assertUnmodifiableUsageMap(propertyEvents.getFirst().getOldValue()));
+        assertEquals(Map.of(ship.getName(), 1),
+                AdmiralTestSupport.assertUnmodifiableUsageMap(propertyEvents.getFirst().getNewValue()));
     }
 
     /**
@@ -615,7 +587,7 @@ class AdmiralDeploymentTest {
         Admiral admiral = new Admiral(GameData.builder().ships(List.of(ship)).build());
         admiral.addReusableShips(List.of(ship), RosterState.ACTIVE);
         configureAssignment(admiral, 0);
-        setPlanningRevision(admiral, Long.MAX_VALUE);
+        AdmiralTestSupport.setPlanningRevision(admiral, Long.MAX_VALUE);
         CompositeSolution solution = admiral.solveAssignments().getFirst();
         RosterView before = admiral.getRoster();
         List<RosterChange> rejectedChanges = new ArrayList<RosterChange>();

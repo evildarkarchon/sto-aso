@@ -18,7 +18,6 @@ package com.kor.admiralty.ui;
 
 import com.kor.admiralty.beans.Admiral;
 import com.kor.admiralty.beans.Admirals;
-import com.kor.admiralty.beans.RosterChange;
 import com.kor.admiralty.beans.RosterChangeListener;
 import com.kor.admiralty.beans.ShipUsageRow;
 import com.kor.admiralty.enums.PlayerFaction;
@@ -265,10 +264,7 @@ final class ShipUsagePanel extends JPanel {
                 && group.isFactionGroup()) {
             presentScope(group);
         } else if (Admiral.PROP_USAGE.equals(property) && !clearingUsage) {
-            UsageScope activeScope = selectedScope();
-            if (activeScope.includes(admiral)) {
-                presentScopeIfChanged(activeScope);
-            }
+            presentActiveScopeIfChanged(admiral);
         }
     }
 
@@ -276,7 +272,7 @@ final class ShipUsagePanel extends JPanel {
      * Synchronizes live Roster changes for tracked Admirals in the active scope,
      * publishing only when projected usage rows actually change.
      */
-    private void handleRosterChange(Admiral admiral, RosterChange change) {
+    private void handleRosterChange(Admiral admiral) {
         if (disposed) {
             return;
         }
@@ -284,10 +280,7 @@ final class ShipUsagePanel extends JPanel {
         if (!trackedAdmirals.containsKey(admiral)) {
             return;
         }
-        UsageScope activeScope = selectedScope();
-        if (activeScope.includes(admiral)) {
-            presentScopeIfChanged(activeScope);
-        }
+        presentActiveScopeIfChanged(admiral);
     }
 
     /**
@@ -324,7 +317,7 @@ final class ShipUsagePanel extends JPanel {
 
         for (Admiral live : liveAdmirals) {
             if (!trackedAdmirals.containsKey(live)) {
-                RosterChangeListener rosterListener = change -> handleRosterChange(live, change);
+                RosterChangeListener rosterListener = change -> handleRosterChange(live);
                 trackedAdmirals.put(live, new TrackedAdmiral(new AdmiralScope(live), rosterListener));
                 live.addPropertyChangeListener(admiralListener);
                 live.addRosterChangeListener(rosterListener);
@@ -367,11 +360,17 @@ final class ShipUsagePanel extends JPanel {
     }
 
     /**
-     * Resolves one typed scope against live Admirals and publishes its immutable
-     * Ship Statistics rows only when they differ from the last presented snapshot.
+     * Publishes the active scope when it includes {@code admiral} and its
+     * projected Ship Statistics rows differ from the last presented snapshot.
+     *
+     * @param admiral Admiral whose Roster or usage state changed
      */
-    private void presentScopeIfChanged(UsageScope scope) {
-        List<ShipUsageRow> rows = admirals.getShipUsageRows(scope.resolve(admirals));
+    private void presentActiveScopeIfChanged(Admiral admiral) {
+        UsageScope activeScope = selectedScope();
+        if (!activeScope.includes(admiral)) {
+            return;
+        }
+        List<ShipUsageRow> rows = admirals.getShipUsageRows(activeScope.resolve(admirals));
         if (rows.equals(lastPresentedRows)) {
             return;
         }
@@ -693,6 +692,9 @@ final class ShipUsagePanel extends JPanel {
             if (!clearUsageConfirmation.confirm(targetedScope.label()) || disposed) {
                 return;
             }
+            // Suppress this panel's PROP_USAGE handler across the loop so
+            // multi-Admiral clears coalesce into one local presentScope while
+            // other open panels still receive live PROP_USAGE notifications.
             clearingUsage = true;
             try {
                 for (Admiral admiral : targetedScope.resolve(admirals)) {
@@ -701,6 +703,7 @@ final class ShipUsagePanel extends JPanel {
             } finally {
                 clearingUsage = false;
             }
+            // A synchronous PROP_USAGE listener may dispose this panel during the loop.
             if (disposed) {
                 return;
             }

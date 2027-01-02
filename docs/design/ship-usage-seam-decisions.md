@@ -101,7 +101,7 @@ membership and `List<ShipUsageRow>` equality:
 - **Paired per-**Admiral** subscription ownership**:
   - `ShipUsagePanel` tracks each live **Admiral** by reference identity in an
     `IdentityHashMap<Admiral, TrackedAdmiral>` pairing its `AdmiralScope` with
-    its per-**Admiral** `RosterChangeListener` (`change -> handleRosterChange(live, change)`).
+    its per-**Admiral** `RosterChangeListener` (`change -> handleRosterChange(live)`).
   - `reconcileScopes` attaches both `PropertyChangeListener` and
     `RosterChangeListener` whenever an **Admiral** is tracked (at construction
     or on live `Admirals` addition) and detaches both immediately on **Admiral**
@@ -116,15 +116,15 @@ membership and `List<ShipUsageRow>` equality:
   - `lastPresentedRows` (`List<ShipUsageRow>`) is initialized from the
     construction-time rows supplied to `ShipFilterView` and updated on every
     presentation.
-  - `handleRosterChange(Admiral, RosterChange)` returns immediately if disposed,
-    enforces the Swing EDT, ignores any untracked **Admiral**, checks
-    `selectedScope().includes(admiral)`, and delegates to
-    `presentScopeIfChanged(activeScope)`.
+  - `handleRosterChange(Admiral)` returns immediately if disposed,
+    enforces the Swing EDT, ignores any untracked **Admiral**, and delegates
+    to `presentActiveScopeIfChanged(admiral)`.
   - `handleAdmiralChange(PropertyChangeEvent)` handles `Admiral.PROP_USAGE`
-    when `!clearingUsage`, checking `selectedScope().includes(admiral)` and
-    delegating to `presentScopeIfChanged(activeScope)`.
-  - `presentScopeIfChanged(UsageScope)` projects
-    `admirals.getShipUsageRows(scope.resolve(admirals))` and calls
+    when `!clearingUsage`, delegating to
+    `presentActiveScopeIfChanged(admiral)`.
+  - `presentActiveScopeIfChanged(Admiral)` checks
+    `selectedScope().includes(admiral)`, projects
+    `admirals.getShipUsageRows(activeScope.resolve(admirals))`, and calls
     `pnlShips.present(rows)` (updating `lastPresentedRows`) only when
     `!rows.equals(lastPresentedRows)`.
   - Because `ShipUsageRow.equals` compares canonical **Ship**, aggregate
@@ -142,8 +142,8 @@ membership and `List<ShipUsageRow>` equality:
       membership boundaries (using generic **Ship Artwork** when no reusable
       copy is held) and emit zero publications on `1 -> 2` / `2 -> 1` tweaks.
     - Active <-> Maintenance moves, empty `clearUsage()` calls, restored
-      zero-count clears on already-owned **Ships**, and edits on out-of-scope
-      **Admirals** emit zero publications.
+      zero-count clears on **Ships** already in the **Roster**, and edits on
+      out-of-scope **Admirals** emit zero publications.
     - Active **Ship Filter** checkboxes and sort order (`Default`, `Most Used`,
       `Least Used`) are preserved across every live publication.
 - **Unconditional structural/explicit updates preserved**:

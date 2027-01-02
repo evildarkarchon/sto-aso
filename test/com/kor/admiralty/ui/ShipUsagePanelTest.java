@@ -699,7 +699,7 @@ class ShipUsagePanelTest {
                     assertEquals(1, publications.size());
                     assertEquals(new ShipUsageRow(enterprise, 3, false, false), rowByName(panel, "U.S.S. Enterprise"));
 
-                    // One-Time adjustments on a Ship already owned as reusable leave its row unchanged -> 0 pubs.
+                    // One-Time adjustments on a Ship already in the reusable Roster leave its row unchanged -> 0 pubs.
                     publications.clear();
                     admiral.adjustOneTimeShipQuantity(shuttle, 1);
                     admiral.adjustOneTimeShipQuantity(shuttle, -1);
@@ -724,11 +724,11 @@ class ShipUsagePanelTest {
         Admiral restoredZeroHistorical = Admiral.restore(gameData, "Dax", PlayerFaction.Federation,
                 List.of(shuttle), List.of(), List.of(),
                 Map.of(bortas, 0, shuttle, 0), true);
-        Admiral restoredZeroOwnedOnly = Admiral.restore(gameData, "Odo", PlayerFaction.Klingon,
+        Admiral restoredZeroRosterOnly = Admiral.restore(gameData, "Odo", PlayerFaction.Klingon,
                 List.of(shuttle), List.of(), List.of(),
                 Map.of(shuttle, 0), true);
         Admirals admirals = Admirals.restore(gameData,
-                List.of(activeAdmiral, restoredZeroHistorical, restoredZeroOwnedOnly));
+                List.of(activeAdmiral, restoredZeroHistorical, restoredZeroRosterOnly));
 
         try (ShipArtwork artwork = ShipArtworkTestFixture.offline(tempDir.resolve("usage-clear-direct"), gameData)) {
             SwingUtilities.invokeAndWait(() -> {
@@ -766,11 +766,11 @@ class ShipUsagePanelTest {
                     assertEquals(1, publications.size());
                     assertEquals(List.of(new ShipUsageRow(shuttle, 0, true, true)), rows(panel));
 
-                    // Clearing restored zero-count usage for an already-owned Ship leaves rows identical -> 0 pubs.
+                    // Clearing restored zero-count usage for a Ship already in the Roster leaves rows identical -> 0 pubs.
                     selector.setSelectedIndex(7);
                     assertEquals(List.of(new ShipUsageRow(shuttle, 0, true, true)), rows(panel));
                     publications.clear();
-                    restoredZeroOwnedOnly.clearUsage();
+                    restoredZeroRosterOnly.clearUsage();
                     assertEquals(0, publications.size());
                 } finally {
                     panel.dispose();
@@ -909,10 +909,13 @@ class ShipUsagePanelTest {
                 List.of(bortas), List.of(), List.of(), Map.of(bortas, 4), true);
         Admirals admirals = Admirals.restore(gameData, List.of(fedA, fedB, kdf));
 
+        AtomicReference<ShipUsagePanel> panelRef = new AtomicReference<>();
+        AtomicReference<Admiral> removedDynamicRef = new AtomicReference<>();
         try (ShipArtwork artwork = ShipArtworkTestFixture.offline(tempDir.resolve("usage-scopes"), gameData)) {
-            SwingUtilities.invokeAndWait(() -> {
-                ShipUsagePanel panel = new ShipUsagePanel(admirals, artwork);
-                try {
+            try {
+                SwingUtilities.invokeAndWait(() -> {
+                    ShipUsagePanel panel = new ShipUsagePanel(admirals, artwork);
+                    panelRef.set(panel);
                     JComboBox<?> selector = children(panel, JComboBox.class).getFirst();
                     List<List<ShipUsageRow>> publications = observe(panel);
 
@@ -928,7 +931,7 @@ class ShipUsagePanelTest {
                     kdf.clearUsage();
                     assertEquals(0, publications.size());
 
-                    // Multi-Admiral reusable ownership in Federation group: removing from fedA keeps
+                    // Multi-Admiral reusable Roster membership in Federation group: removing from fedA keeps
                     // inReusableRoster=true (0 pubs); removing from fedB downgrades to generic artwork (1 pub).
                     publications.clear();
                     fedA.removeReusableCards(List.of(fedA.getRoster().getActiveCards().getFirst()));
@@ -960,7 +963,7 @@ class ShipUsagePanelTest {
 
                     publications.clear();
                     dynamic.addReusableShips(List.of(bortas), RosterState.ACTIVE);
-                    assertEquals(0, publications.size()); // bortas already owned reusable by kdf with count 0
+                    assertEquals(0, publications.size()); // bortas already in kdf's reusable Roster with count 0
                     dynamic.addReusableShips(List.of(gameData.ship("R.R.W. Dhelan")), RosterState.ACTIVE);
                     assertEquals(1, publications.size());
                     assertEquals(new ShipUsageRow(gameData.ship("R.R.W. Dhelan"), 0, true, true),
@@ -991,10 +994,45 @@ class ShipUsagePanelTest {
                     dynamic.clearUsage();
                     assertEquals(0, publications.size());
                     assertFalse(names(panel).contains("Jem'Hadar Vanguard Carrier"));
-                } finally {
-                    panel.dispose();
+
+                    // Re-seed non-empty usage so off-EDT clearUsage() genuinely fires PROP_USAGE.
+                    dynamic.adjustOneTimeShipQuantity(runabout, 1);
+                    dynamic.setAssignment(0, Assignment.empty().withRequirements(1, 1, 1, 0));
+                    assertInstanceOf(Deployment.class,
+                            dynamic.deploySolution(dynamic.solveAssignments().getFirst()));
+                    assertFalse(dynamic.getUsageCounts().isEmpty());
+                    removedDynamicRef.set(dynamic);
+                });
+
+                // While the panel is still live (not disposed), off-EDT mutations on a still-tracked
+                // Admiral throw IllegalStateException, whereas off-EDT Roster and usage mutations on
+                // the dynamically removed Admiral succeed without throwing—proving both listeners detached.
+                Ship shuttle = gameData.ship("Class F Shuttle");
+                assertFalse(fedA.getUsageCounts().isEmpty());
+                assertThrows(IllegalStateException.class,
+                        () -> fedA.addReusableShips(List.of(shuttle), RosterState.ACTIVE));
+                assertThrows(IllegalStateException.class, fedA::clearUsage);
+
+                Admiral removedDynamic = removedDynamicRef.get();
+                AtomicInteger detachedRosterEvents = new AtomicInteger();
+                AtomicInteger detachedUsageEvents = new AtomicInteger();
+                removedDynamic.addRosterChangeListener(change -> detachedRosterEvents.incrementAndGet());
+                removedDynamic.addPropertyChangeListener(event -> {
+                    if (Admiral.PROP_USAGE.equals(event.getPropertyName())) {
+                        detachedUsageEvents.incrementAndGet();
+                    }
+                });
+                assertDoesNotThrow(() -> removedDynamic.addReusableShips(List.of(shuttle), RosterState.ACTIVE));
+                assertDoesNotThrow(removedDynamic::clearUsage);
+                assertEquals(1, detachedRosterEvents.get());
+                assertEquals(1, detachedUsageEvents.get());
+                assertTrue(removedDynamic.getUsageCounts().isEmpty());
+            } finally {
+                ShipUsagePanel panel = panelRef.get();
+                if (panel != null) {
+                    SwingUtilities.invokeAndWait(panel::dispose);
                 }
-            });
+            }
         }
     }
 

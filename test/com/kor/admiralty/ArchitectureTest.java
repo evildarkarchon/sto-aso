@@ -135,22 +135,9 @@ class ArchitectureTest {
         }
 
         int rosterChangeModifiers = rosterChange.getModifiers();
-        List<String> rosterChangePublicMethods = Arrays.stream(rosterChange.getDeclaredMethods())
-                .filter(method -> !method.isSynthetic() && Modifier.isPublic(method.getModifiers()))
-                .map(method -> method.getName())
-                .sorted()
-                .toList();
-        List<String> rosterChangeProtectedMethods = Arrays.stream(rosterChange.getDeclaredMethods())
-                .filter(method -> !method.isSynthetic() && Modifier.isProtected(method.getModifiers()))
-                .map(method -> method.getName())
-                .sorted()
-                .toList();
-        List<String> rosterChangeExposedFields = Arrays.stream(rosterChange.getDeclaredFields())
-                .filter(field -> !field.isSynthetic()
-                        && (Modifier.isPublic(field.getModifiers()) || Modifier.isProtected(field.getModifiers())))
-                .map(field -> field.getName())
-                .sorted()
-                .toList();
+        List<String> rosterChangePublicMethods = declaredPublicMethods(rosterChange);
+        List<String> rosterChangeProtectedMethods = declaredProtectedMethods(rosterChange);
+        List<String> rosterChangeExposedFields = exposedFields(rosterChange);
 
         assertAll(
                 () -> assertTrue(Modifier.isPublic(propUsageModifiers),
@@ -583,6 +570,70 @@ class ArchitectureTest {
     }
 
     /**
+     * Lists non-synthetic declared public method names on one type in sorted
+     * order.
+     *
+     * @param type class or interface to inspect
+     * @return sorted public method names
+     */
+    private static List<String> declaredPublicMethods(Class<?> type) {
+        return Arrays.stream(type.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic() && Modifier.isPublic(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+    }
+
+    /**
+     * Lists non-synthetic declared protected method names on one type in sorted
+     * order.
+     *
+     * @param type class or interface to inspect
+     * @return sorted protected method names
+     */
+    private static List<String> declaredProtectedMethods(Class<?> type) {
+        return Arrays.stream(type.getDeclaredMethods())
+                .filter(method -> !method.isSynthetic() && Modifier.isProtected(method.getModifiers()))
+                .map(method -> method.getName())
+                .sorted()
+                .toList();
+    }
+
+    /**
+     * Lists non-synthetic public or protected declared field names on one type
+     * in sorted order.
+     *
+     * @param type class or interface to inspect
+     * @return sorted exposed field names
+     */
+    private static List<String> exposedFields(Class<?> type) {
+        return Arrays.stream(type.getDeclaredFields())
+                .filter(field -> !field.isSynthetic()
+                        && (Modifier.isPublic(field.getModifiers())
+                                || Modifier.isProtected(field.getModifiers())))
+                .map(field -> field.getName())
+                .sorted()
+                .toList();
+    }
+
+    /**
+     * Lists non-synthetic public or protected declared nested type simple names
+     * on one type in sorted order.
+     *
+     * @param type class or interface to inspect
+     * @return sorted exposed nested type simple names
+     */
+    private static List<String> exposedNestedTypes(Class<?> type) {
+        return Arrays.stream(type.getDeclaredClasses())
+                .filter(nested -> !nested.isSynthetic()
+                        && (Modifier.isPublic(nested.getModifiers())
+                                || Modifier.isProtected(nested.getModifiers())))
+                .map(Class::getSimpleName)
+                .sorted()
+                .toList();
+    }
+
+    /**
      * Lists non-synthetic declared methods matching one simple name.
      *
      * @param type       class or interface to inspect
@@ -658,32 +709,10 @@ class ArchitectureTest {
         List<String> expectedPublicMethods = allowedPublicMethods.stream()
                 .sorted()
                 .toList();
-        List<String> declaredPublicMethods = Arrays.stream(type.getDeclaredMethods())
-                .filter(method -> !method.isSynthetic())
-                .filter(method -> Modifier.isPublic(method.getModifiers()))
-                .map(method -> method.getName())
-                .sorted()
-                .toList();
-        List<String> declaredProtectedMethods = Arrays.stream(type.getDeclaredMethods())
-                .filter(method -> !method.isSynthetic())
-                .filter(method -> Modifier.isProtected(method.getModifiers()))
-                .map(method -> method.getName())
-                .sorted()
-                .toList();
-        List<String> exposedFields = Arrays.stream(type.getDeclaredFields())
-                .filter(field -> !field.isSynthetic())
-                .filter(field -> Modifier.isPublic(field.getModifiers())
-                        || Modifier.isProtected(field.getModifiers()))
-                .map(field -> field.getName())
-                .sorted()
-                .toList();
-        List<String> exposedNestedTypes = Arrays.stream(type.getDeclaredClasses())
-                .filter(nested -> !nested.isSynthetic())
-                .filter(nested -> Modifier.isPublic(nested.getModifiers())
-                        || Modifier.isProtected(nested.getModifiers()))
-                .map(Class::getSimpleName)
-                .sorted()
-                .toList();
+        List<String> declaredPublicMethods = declaredPublicMethods(type);
+        List<String> declaredProtectedMethods = declaredProtectedMethods(type);
+        List<String> exposedFields = exposedFields(type);
+        List<String> exposedNestedTypes = exposedNestedTypes(type);
         assertAll(
                 () -> assertFalse(type.isInterface(),
                         () -> typeName + " must remain a concrete class"),
@@ -2582,60 +2611,17 @@ class ArchitectureTest {
                 .sorted()
                 .toList();
 
-        List<String> exposedConstructors = Arrays.stream(usagePanel.getDeclaredConstructors())
-                .filter(constructor -> !constructor.isSynthetic())
-                .filter(constructor -> Modifier.isPublic(constructor.getModifiers())
-                        || Modifier.isProtected(constructor.getModifiers()))
-                .map(constructor -> constructor.toGenericString())
-                .sorted()
-                .toList();
-        List<String> exposedMethods = Arrays.stream(usagePanel.getDeclaredMethods())
-                .filter(method -> !method.isSynthetic())
-                .filter(method -> Modifier.isPublic(method.getModifiers())
-                        || Modifier.isProtected(method.getModifiers()))
-                .map(method -> method.getName())
-                .sorted()
-                .toList();
-        List<String> exposedFields = Arrays.stream(usagePanel.getDeclaredFields())
-                .filter(field -> !field.isSynthetic())
-                .filter(field -> Modifier.isPublic(field.getModifiers())
-                        || Modifier.isProtected(field.getModifiers()))
-                .map(field -> field.getName())
-                .sorted()
-                .toList();
-        List<String> exposedNestedTypes = Arrays.stream(usagePanel.getDeclaredClasses())
-                .filter(type -> Modifier.isPublic(type.getModifiers())
-                        || Modifier.isProtected(type.getModifiers()))
-                .map(Class::getSimpleName)
-                .sorted()
-                .toList();
         Map<String, Class<?>> nestedTypes = Arrays.stream(usagePanel.getDeclaredClasses())
                 .collect(Collectors.toMap(Class::getSimpleName, type -> type));
-        int panelModifiers = usagePanel.getModifiers();
 
         assertAll(
                 () -> assertEquals(List.of(), declaredRetiredAdmiralsMethods,
                         "Admirals must not declare retired lookup, faction-query, or array helpers"),
-                () -> assertTrue(Modifier.isFinal(panelModifiers),
-                        "ShipUsagePanel must remain final"),
-                () -> assertFalse(Modifier.isPublic(panelModifiers),
-                        "ShipUsagePanel must remain package-private"),
-                () -> assertFalse(Modifier.isProtected(panelModifiers),
-                        "ShipUsagePanel must remain package-private"),
-                () -> assertFalse(Modifier.isPrivate(panelModifiers),
-                        "ShipUsagePanel must remain package-private"),
+                () -> assertPackagePrivateFinalType(usagePanel),
                 () -> assertFalse(java.beans.PropertyChangeListener.class.isAssignableFrom(usagePanel),
                         "ShipUsagePanel must not implement PropertyChangeListener"),
                 () -> assertFalse(com.kor.admiralty.beans.RosterChangeListener.class.isAssignableFrom(usagePanel),
                         "ShipUsagePanel must not implement RosterChangeListener"),
-                () -> assertEquals(List.of(), exposedConstructors,
-                        "ShipUsagePanel must not expose public or protected constructors"),
-                () -> assertEquals(List.of(), exposedMethods,
-                        "ShipUsagePanel must not expose public or protected methods"),
-                () -> assertEquals(List.of(), exposedFields,
-                        "ShipUsagePanel must not expose public or protected fields"),
-                () -> assertEquals(List.of(), exposedNestedTypes,
-                        "ShipUsagePanel must not expose public or protected nested types"),
                 () -> assertPackagePrivateNestedType(nestedTypes, "ClearUsageConfirmation"),
                 () -> assertEquals(List.of(), declaredRetiredUsagePanelMethods,
                         "ShipUsagePanel must not declare retired forwarding or refresh methods"));
@@ -2657,27 +2643,10 @@ class ArchitectureTest {
         List<java.lang.reflect.Constructor<?>> constructors = Arrays.stream(usageFrame.getDeclaredConstructors())
                 .filter(constructor -> !constructor.isSynthetic())
                 .toList();
-        List<String> publicMethods = Arrays.stream(usageFrame.getDeclaredMethods())
-                .filter(method -> !method.isSynthetic() && Modifier.isPublic(method.getModifiers()))
-                .map(method -> method.getName())
-                .sorted()
-                .toList();
-        List<String> protectedMethods = Arrays.stream(usageFrame.getDeclaredMethods())
-                .filter(method -> !method.isSynthetic() && Modifier.isProtected(method.getModifiers()))
-                .map(method -> method.getName())
-                .sorted()
-                .toList();
-        List<String> exposedFields = Arrays.stream(usageFrame.getDeclaredFields())
-                .filter(field -> !field.isSynthetic()
-                        && (Modifier.isPublic(field.getModifiers()) || Modifier.isProtected(field.getModifiers())))
-                .map(field -> field.getName())
-                .sorted()
-                .toList();
-        List<String> exposedNestedTypes = Arrays.stream(usageFrame.getDeclaredClasses())
-                .filter(type -> Modifier.isPublic(type.getModifiers()) || Modifier.isProtected(type.getModifiers()))
-                .map(Class::getSimpleName)
-                .sorted()
-                .toList();
+        List<String> publicMethods = declaredPublicMethods(usageFrame);
+        List<String> protectedMethods = declaredProtectedMethods(usageFrame);
+        List<String> exposedFields = exposedFields(usageFrame);
+        List<String> exposedNestedTypes = exposedNestedTypes(usageFrame);
         String code = codeTokensOnly(Files.readString(
                 Path.of("src", "com", "kor", "admiralty", "ui", "ShipUsageFrame.java")));
 

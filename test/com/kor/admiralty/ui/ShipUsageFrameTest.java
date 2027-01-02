@@ -44,31 +44,42 @@ import java.awt.Toolkit;
 import java.awt.Window;
 import java.awt.event.AWTEventListener;
 import java.awt.event.AWTEventListenerProxy;
+import java.awt.event.ComponentListener;
 import java.awt.event.WindowListener;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.CodeSource;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.Enumeration;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Specifies constructor boundaries, visibility toggle contract, and mutating
@@ -257,15 +268,55 @@ class ShipUsageFrameTest {
                 () -> assertFalse(source.contains("StandaloneArtworkCloseListener"),
                         "ShipUsageFrame must not attach StandaloneArtworkCloseListener"),
                 () -> assertFalse(source.contains("EventQueue.invokeLater"),
-                        "ShipUsageFrame must delegate EDT startup to DesktopLaunch"),
-                () -> assertFalse(source.contains("ComponentAdapter"),
-                        "ShipUsageFrame must not attach a ComponentAdapter refresh workaround"),
-                () -> assertFalse(source.contains("ComponentListener"),
-                        "ShipUsageFrame must not attach a ComponentListener refresh workaround"),
-                () -> assertFalse(source.contains("addComponentListener"),
-                        "ShipUsageFrame must not register a componentShown refresh listener"),
-                () -> assertFalse(source.contains("componentShown"),
-                        "ShipUsageFrame must not refresh on componentShown"));
+                        "ShipUsageFrame must delegate EDT startup to DesktopLaunch"));
+    }
+
+    /**
+     * Verifies ShipUsageFrame attaches no ComponentListener or ComponentAdapter
+     * refresh workaround via inheritance, nested or anonymous classes, fields,
+     * constructors, or methods.
+     *
+     * @throws Exception if compiled nested classes cannot be inspected
+     */
+    @Test
+    void declaresNoComponentListenerRefreshWorkaround() throws Exception {
+        Class<?> frameType = ShipUsageFrame.class;
+        List<String> componentListenerNestedTypes = compiledNestedAndAnonymousClasses(frameType).stream()
+                .filter(ComponentListener.class::isAssignableFrom)
+                .map(Class::getName)
+                .sorted()
+                .toList();
+        List<String> componentListenerFields = Arrays.stream(frameType.getDeclaredFields())
+                .filter(field -> referencesComponentListener(field.getType()))
+                .map(Field::getName)
+                .sorted()
+                .toList();
+        List<String> componentListenerConstructors = Arrays.stream(frameType.getDeclaredConstructors())
+                .filter(constructor -> Arrays.stream(constructor.getParameterTypes())
+                        .anyMatch(ShipUsageFrameTest::referencesComponentListener))
+                .map(Constructor::toGenericString)
+                .sorted()
+                .toList();
+        List<String> componentListenerMethods = Arrays.stream(frameType.getDeclaredMethods())
+                .filter(method -> "componentShown".equals(method.getName())
+                        || referencesComponentListener(method.getReturnType())
+                        || Arrays.stream(method.getParameterTypes())
+                                .anyMatch(ShipUsageFrameTest::referencesComponentListener))
+                .map(Method::getName)
+                .sorted()
+                .toList();
+
+        assertAll(
+                () -> assertFalse(ComponentListener.class.isAssignableFrom(frameType),
+                        "ShipUsageFrame must not implement ComponentListener"),
+                () -> assertEquals(List.of(), componentListenerNestedTypes,
+                        "ShipUsageFrame must not declare nested or anonymous ComponentListener/ComponentAdapter classes"),
+                () -> assertEquals(List.of(), componentListenerFields,
+                        "ShipUsageFrame must not hold a ComponentListener/ComponentAdapter field"),
+                () -> assertEquals(List.of(), componentListenerConstructors,
+                        "ShipUsageFrame constructors must not accept ComponentListener/ComponentAdapter"),
+                () -> assertEquals(List.of(), componentListenerMethods,
+                        "ShipUsageFrame must not declare componentShown or ComponentListener/ComponentAdapter methods"));
     }
 
     /**
@@ -363,6 +414,78 @@ class ShipUsageFrameTest {
                         () -> artworkRef.get().forShip(
                                 sessionEnterpriseRef.get(), ShipArtwork.Presentation.GENERIC),
                         "Session Ship Artwork must be closed on standalone window close"));
+    }
+
+    /**
+     * Reports whether {@code type} (or its array element type) is assignable to
+     * {@link ComponentListener}, covering both {@code ComponentListener} and
+     * {@code ComponentAdapter}.
+     *
+     * @param type reflected field, parameter, or return type
+     * @return {@code true} when {@code type} references a component listener
+     */
+    private static boolean referencesComponentListener(Class<?> type) {
+        Class<?> current = type;
+        while (current.isArray()) {
+            current = current.getComponentType();
+        }
+        return ComponentListener.class.isAssignableFrom(current);
+    }
+
+    /**
+     * Discovers declared member classes and compiled local or anonymous classes
+     * ({@code Enclosing$*.class}) belonging to {@code enclosing} without running
+     * their static initializers.
+     *
+     * @param enclosing top-level class to inspect
+     * @return discovered nested and anonymous classes
+     * @throws Exception if the enclosing code source cannot be inspected
+     */
+    private static List<Class<?>> compiledNestedAndAnonymousClasses(Class<?> enclosing) throws Exception {
+        Set<Class<?>> discovered = new LinkedHashSet<>();
+        Collections.addAll(discovered, enclosing.getDeclaredClasses());
+
+        CodeSource codeSource = enclosing.getProtectionDomain().getCodeSource();
+        assertNotNull(codeSource, "Expected code source for " + enclosing.getName());
+        Path location = Path.of(codeSource.getLocation().toURI());
+        String packagePath = enclosing.getPackageName().replace('.', '/');
+        String nestedPrefix = enclosing.getSimpleName() + "$";
+        ClassLoader loader = enclosing.getClassLoader();
+
+        if (Files.isDirectory(location)) {
+            Path packageDirectory = location.resolve(packagePath);
+            assertTrue(Files.isDirectory(packageDirectory),
+                    "Expected compiled package directory for " + enclosing.getName());
+            try (Stream<Path> files = Files.list(packageDirectory)) {
+                for (Path file : files.toList()) {
+                    String fileName = file.getFileName().toString();
+                    if (fileName.startsWith(nestedPrefix) && fileName.endsWith(".class")) {
+                        String simpleBinaryName = fileName.substring(0, fileName.length() - ".class".length());
+                        discovered.add(Class.forName(
+                                enclosing.getPackageName() + "." + simpleBinaryName,
+                                false,
+                                loader));
+                    }
+                }
+            }
+        } else if (Files.isRegularFile(location)) {
+            String entryPrefix = packagePath + "/" + nestedPrefix;
+            try (JarFile jar = new JarFile(location.toFile())) {
+                Enumeration<JarEntry> entries = jar.entries();
+                while (entries.hasMoreElements()) {
+                    String entryName = entries.nextElement().getName();
+                    if (entryName.startsWith(entryPrefix) && entryName.endsWith(".class")) {
+                        String binaryName = entryName.substring(0, entryName.length() - ".class".length())
+                                .replace('/', '.');
+                        discovered.add(Class.forName(binaryName, false, loader));
+                    }
+                }
+            }
+        } else {
+            fail("Unexpected code source location for " + enclosing.getName() + ": " + location);
+        }
+
+        return List.copyOf(discovered);
     }
 
     /**

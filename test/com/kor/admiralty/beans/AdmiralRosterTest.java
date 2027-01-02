@@ -384,25 +384,6 @@ class AdmiralRosterTest {
     }
 
     /**
-     * Asserts that a usage map delivered through the Admiral seam rejects
-     * structural mutation.
-     *
-     * @param value event payload value to inspect
-     * @return verified unmodifiable usage map
-     */
-    @SuppressWarnings("unchecked")
-    private static Map<String, Integer> assertUnmodifiableUsageMap(Object value) {
-        Map<String, Integer> usage = assertInstanceOf(Map.class, value);
-        assertThrows(UnsupportedOperationException.class, () -> usage.put("Injected Ship", 1));
-        assertThrows(UnsupportedOperationException.class, usage::clear);
-        if (!usage.isEmpty()) {
-            String firstKey = usage.keySet().iterator().next();
-            assertThrows(UnsupportedOperationException.class, () -> usage.remove(firstKey));
-        }
-        return usage;
-    }
-
-    /**
      * Verifies clearing usage retains the exact Roster revision on which an
      * otherwise applicable Solution depends.
      */
@@ -480,8 +461,8 @@ class AdmiralRosterTest {
         PropertyChangeEvent event = propertyEvents.getFirst();
         assertSame(admiral, event.getSource());
         assertEquals(Admiral.PROP_USAGE, event.getPropertyName());
-        Map<String, Integer> oldUsage = assertUnmodifiableUsageMap(event.getOldValue());
-        Map<String, Integer> newUsage = assertUnmodifiableUsageMap(event.getNewValue());
+        Map<String, Integer> oldUsage = AdmiralTestSupport.assertUnmodifiableUsageMap(event.getOldValue());
+        Map<String, Integer> newUsage = AdmiralTestSupport.assertUnmodifiableUsageMap(event.getNewValue());
         assertEquals(Map.of(activeShip.getName(), 9, historicalShip.getName(), 2), oldUsage);
         assertEquals(Map.of(), newUsage);
         assertEquals(List.of(Map.of()), observedUsage);
@@ -547,8 +528,8 @@ class AdmiralRosterTest {
         assertEquals(1, zeroEvents.size());
         PropertyChangeEvent event = zeroEvents.getFirst();
         assertEquals(Admiral.PROP_USAGE, event.getPropertyName());
-        assertEquals(Map.of(ship.getName(), 0), assertUnmodifiableUsageMap(event.getOldValue()));
-        assertEquals(Map.of(), assertUnmodifiableUsageMap(event.getNewValue()));
+        assertEquals(Map.of(ship.getName(), 0), AdmiralTestSupport.assertUnmodifiableUsageMap(event.getOldValue()));
+        assertEquals(Map.of(), AdmiralTestSupport.assertUnmodifiableUsageMap(event.getNewValue()));
         assertEquals(Map.of(), restoredZero.getUsageCounts());
         assertSame(zeroRoster, restoredZero.getRoster());
         assertEquals(zeroRevision, restoredZero.getPlanningRevision());
