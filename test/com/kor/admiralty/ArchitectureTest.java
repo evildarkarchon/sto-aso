@@ -1876,6 +1876,221 @@ class ArchitectureTest {
     }
 
     /**
+     * Locks {@code com.kor.admiralty.ui.renderers} to its four public final
+     * concrete renderers with private final fields and zero protected members,
+     * seals {@code BasicShipCellRenderer} to {@code ShipCellRenderer} and
+     * {@code StarshipTraitCellRenderer}, and prevents {@code CustomHTMLEditorKit},
+     * {@code setShip}, and {@code setUsageRow} from returning.
+     *
+     * @throws IOException            if production sources cannot be scanned
+     * @throws ClassNotFoundException if expected renderer classes cannot be loaded
+     */
+    @Test
+    void uiRenderersExposesOnlyClosedFinalRenderersAndRetiresCustomHtmlEditorKit()
+            throws IOException, ClassNotFoundException {
+        Path sourceRoot = Path.of("src", "com", "kor", "admiralty");
+        Path renderersRoot = sourceRoot.resolve("ui/renderers");
+        List<Path> productionSources = javaSourcesUnder(sourceRoot);
+        Set<String> expectedPublicRendererTypes = Set.of(
+                "ShipCellRenderer",
+                "StarshipTraitCellRenderer",
+                "UsageCountCellRenderer",
+                "RosterCardCellRenderer");
+        Set<String> exposedRendererTypes = publicTypesUnder(
+                renderersRoot, expectedPublicRendererTypes, "ui.renderers");
+
+        Class<?> shipRenderer = com.kor.admiralty.ui.renderers.ShipCellRenderer.class;
+        Class<?> traitRenderer = com.kor.admiralty.ui.renderers.StarshipTraitCellRenderer.class;
+        Class<?> usageRenderer = com.kor.admiralty.ui.renderers.UsageCountCellRenderer.class;
+        Class<?> rosterCardRenderer = com.kor.admiralty.ui.renderers.RosterCardCellRenderer.class;
+        Class<?> basicRenderer = Class.forName("com.kor.admiralty.ui.renderers.BasicShipCellRenderer");
+        Class<?> presentation = Class.forName("com.kor.admiralty.ui.renderers.RosterCardPresentation");
+
+        assertEquals(expectedPublicRendererTypes, exposedRendererTypes,
+                "ui.renderers must expose only its four concrete renderers as public types");
+
+        for (Class<?> rendererType : List.of(
+                shipRenderer,
+                traitRenderer,
+                usageRenderer,
+                rosterCardRenderer)) {
+            String typeName = rendererType.getSimpleName();
+            int modifiers = rendererType.getModifiers();
+            List<String> nonPrivateFinalFields = Arrays.stream(rendererType.getDeclaredFields())
+                    .filter(field -> !field.isSynthetic())
+                    .filter(field -> !Modifier.isPrivate(field.getModifiers())
+                            || !Modifier.isFinal(field.getModifiers()))
+                    .map(field -> field.getName())
+                    .sorted()
+                    .toList();
+            assertAll(
+                    () -> assertTrue(Modifier.isPublic(modifiers),
+                            () -> typeName + " must remain public"),
+                    () -> assertTrue(Modifier.isFinal(modifiers),
+                            () -> typeName + " must remain final"),
+                    () -> assertEquals(List.of(), nonPrivateFinalFields,
+                            () -> typeName + " must declare only private final fields"));
+        }
+
+        int basicModifiers = basicRenderer.getModifiers();
+        Set<Class<?>> permittedSubclasses = basicRenderer.getPermittedSubclasses() == null
+                ? Set.of()
+                : Set.of(basicRenderer.getPermittedSubclasses());
+        List<java.lang.reflect.Constructor<?>> basicConstructors = Arrays.stream(basicRenderer.getDeclaredConstructors())
+                .filter(constructor -> !constructor.isSynthetic())
+                .toList();
+        assertAll(
+                () -> assertFalse(Modifier.isPublic(basicModifiers),
+                        "BasicShipCellRenderer must remain package-private"),
+                () -> assertFalse(Modifier.isProtected(basicModifiers),
+                        "BasicShipCellRenderer must remain package-private"),
+                () -> assertFalse(Modifier.isPrivate(basicModifiers),
+                        "BasicShipCellRenderer must remain package-private"),
+                () -> assertTrue(Modifier.isAbstract(basicModifiers),
+                        "BasicShipCellRenderer must remain abstract"),
+                () -> assertTrue(basicRenderer.isSealed(),
+                        "BasicShipCellRenderer must remain sealed"),
+                () -> assertEquals(Set.of(shipRenderer, traitRenderer), permittedSubclasses,
+                        "BasicShipCellRenderer must permit only ShipCellRenderer and StarshipTraitCellRenderer"),
+                () -> assertFalse(basicConstructors.isEmpty(),
+                        "BasicShipCellRenderer must declare a package-private constructor"),
+                () -> assertEquals(List.of(), exposedConstructors(basicRenderer),
+                        "BasicShipCellRenderer must not expose public or protected constructors"));
+
+        for (Class<?> renderShipOwner : List.of(basicRenderer, shipRenderer, traitRenderer)) {
+            String ownerName = renderShipOwner.getSimpleName();
+            List<java.lang.reflect.Method> renderShipMethods = Arrays.stream(renderShipOwner.getDeclaredMethods())
+                    .filter(method -> !method.isSynthetic() && "renderShip".equals(method.getName()))
+                    .toList();
+            List<String> nonPackagePrivateRenderShip = renderShipMethods.stream()
+                    .filter(method -> Modifier.isPublic(method.getModifiers())
+                            || Modifier.isProtected(method.getModifiers())
+                            || Modifier.isPrivate(method.getModifiers()))
+                    .map(method -> method.toGenericString())
+                    .sorted()
+                    .toList();
+            assertAll(
+                    () -> assertFalse(renderShipMethods.isEmpty(),
+                            () -> ownerName + " must keep package-private renderShip"),
+                    () -> assertEquals(List.of(), nonPackagePrivateRenderShip,
+                            () -> ownerName + " renderShip methods must be package-private"));
+        }
+
+        assertPackagePrivateFinalType(presentation);
+
+        List<Class<?>> nestedHtmlKits = Arrays.stream(traitRenderer.getDeclaredClasses())
+                .filter(nested -> !nested.isSynthetic())
+                .filter(javax.swing.text.html.HTMLEditorKit.class::isAssignableFrom)
+                .toList();
+        assertEquals(1, nestedHtmlKits.size(),
+                "StarshipTraitCellRenderer must own one private static final nested HTMLEditorKit");
+        Class<?> nestedHtmlKit = nestedHtmlKits.getFirst();
+        int nestedKitModifiers = nestedHtmlKit.getModifiers();
+        List<String> nestedKitNonPrivateFinalFields = Arrays.stream(nestedHtmlKit.getDeclaredFields())
+                .filter(field -> !field.isSynthetic())
+                .filter(field -> !Modifier.isPrivate(field.getModifiers())
+                        || !Modifier.isFinal(field.getModifiers()))
+                .map(field -> field.getName())
+                .sorted()
+                .toList();
+        List<Integer> nestedKitConstructorArities = Arrays.stream(nestedHtmlKit.getDeclaredConstructors())
+                .filter(constructor -> !constructor.isSynthetic())
+                .map(java.lang.reflect.Constructor::getParameterCount)
+                .sorted()
+                .toList();
+        assertAll(
+                () -> assertTrue(Modifier.isPrivate(nestedKitModifiers),
+                        "Nested HTMLEditorKit must be private"),
+                () -> assertTrue(Modifier.isStatic(nestedKitModifiers),
+                        "Nested HTMLEditorKit must be static"),
+                () -> assertTrue(Modifier.isFinal(nestedKitModifiers),
+                        "Nested HTMLEditorKit must be final"),
+                () -> assertEquals(List.of(1), nestedKitConstructorArities,
+                        "Nested HTMLEditorKit must not keep an unused no-arg constructor"),
+                () -> assertEquals(List.of(), exposedConstructors(nestedHtmlKit),
+                        "Nested HTMLEditorKit must not expose public or protected constructors"),
+                () -> assertEquals(List.of(), nestedKitNonPrivateFinalFields,
+                        "Nested HTMLEditorKit must declare only private final fields"),
+                () -> assertEquals(List.of(), declaredMethodsNamed(nestedHtmlKit, "getDefaultStyleSheet"),
+                        "Nested HTMLEditorKit must not retain unused getDefaultStyleSheet"),
+                () -> assertEquals(List.of(), declaredMethodsNamed(nestedHtmlKit, "setDefaultStyleSheet"),
+                        "Nested HTMLEditorKit must not retain unused setDefaultStyleSheet"));
+
+        List<Class<?>> allRendererTypes = new ArrayList<>();
+        for (Path rendererSource : javaSourcesUnder(renderersRoot)) {
+            String simpleName = rendererSource.getFileName().toString().replaceFirst("\\.java$", "");
+            Deque<Class<?>> pending = new ArrayDeque<>();
+            pending.add(Class.forName("com.kor.admiralty.ui.renderers." + simpleName));
+            while (!pending.isEmpty()) {
+                Class<?> current = pending.removeFirst();
+                allRendererTypes.add(current);
+                for (Class<?> nested : current.getDeclaredClasses()) {
+                    if (!nested.isSynthetic()) {
+                        pending.addLast(nested);
+                    }
+                }
+            }
+        }
+        assertFalse(allRendererTypes.isEmpty(), "Expected renderer classes under ui.renderers");
+
+        for (Class<?> type : allRendererTypes) {
+            String typeName = type.getName();
+            List<String> exposedFields = Arrays.stream(type.getDeclaredFields())
+                    .filter(field -> !field.isSynthetic())
+                    .filter(field -> Modifier.isPublic(field.getModifiers())
+                            || Modifier.isProtected(field.getModifiers()))
+                    .map(field -> field.getName())
+                    .sorted()
+                    .toList();
+            List<String> protectedConstructors = Arrays.stream(type.getDeclaredConstructors())
+                    .filter(constructor -> !constructor.isSynthetic())
+                    .filter(constructor -> Modifier.isProtected(constructor.getModifiers()))
+                    .map(java.lang.reflect.Constructor::toGenericString)
+                    .sorted()
+                    .toList();
+            List<String> protectedMethods = Arrays.stream(type.getDeclaredMethods())
+                    .filter(method -> !method.isSynthetic())
+                    .filter(method -> Modifier.isProtected(method.getModifiers()))
+                    .map(java.lang.reflect.Method::getName)
+                    .sorted()
+                    .toList();
+            List<String> exposedNestedTypes = Arrays.stream(type.getDeclaredClasses())
+                    .filter(nested -> !nested.isSynthetic())
+                    .filter(nested -> Modifier.isPublic(nested.getModifiers())
+                            || Modifier.isProtected(nested.getModifiers()))
+                    .map(Class::getSimpleName)
+                    .sorted()
+                    .toList();
+            assertAll(
+                    () -> assertEquals(List.of(), exposedFields,
+                            () -> typeName + " must not declare public or protected fields"),
+                    () -> assertEquals(List.of(), protectedConstructors,
+                            () -> typeName + " must not declare protected constructors"),
+                    () -> assertEquals(List.of(), protectedMethods,
+                            () -> typeName + " must not declare protected methods"),
+                    () -> assertEquals(List.of(), exposedNestedTypes,
+                            () -> typeName + " must not declare public or protected nested types"),
+                    () -> assertEquals(List.of(), declaredMethodsNamed(type, "setShip"),
+                            () -> typeName + " must not declare retired setShip"),
+                    () -> assertEquals(List.of(), declaredMethodsNamed(type, "setUsageRow"),
+                            () -> typeName + " must not declare retired setUsageRow"));
+        }
+
+        long customKitFiles = productionSources.stream()
+                .filter(path -> path.getFileName().toString().equals("CustomHTMLEditorKit.java"))
+                .count();
+        long customKitDeclarations = countSourcesDeclaringType(productionSources, "CustomHTMLEditorKit");
+        assertAll(
+                () -> assertFalse(Files.exists(renderersRoot.resolve("CustomHTMLEditorKit.java")),
+                        "Retired CustomHTMLEditorKit source must remain deleted"),
+                () -> assertEquals(0L, customKitFiles,
+                        "CustomHTMLEditorKit.java must not return anywhere in production sources"),
+                () -> assertEquals(0L, customKitDeclarations,
+                        "CustomHTMLEditorKit type declaration must not return anywhere in production sources"),
+                () -> assertNoTypeReference(sourceRoot, "CustomHTMLEditorKit"));
+    }
+
+    /**
      * Keeps StarshipTrait a final immutable domain record without UI, Swing,
      * AWT, or txtmark imports.
      *

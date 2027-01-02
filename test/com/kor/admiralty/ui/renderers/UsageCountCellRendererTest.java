@@ -33,7 +33,6 @@ import javax.swing.*;
 import java.awt.*;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -48,6 +47,37 @@ class UsageCountCellRendererTest {
 
     @TempDir
     Path directory;
+
+    /**
+     * Recursively collects all {@link JLabel} descendants through the public
+     * Swing component hierarchy.
+     *
+     * @param root container to inspect
+     * @return discovered labels in traversal order
+     */
+    private static List<JLabel> labels(Container root) {
+        List<JLabel> found = new ArrayList<>();
+        collectLabels(root, found);
+        return found;
+    }
+
+    /**
+     * Walks {@code container.getComponents()} recursively to gather
+     * {@link JLabel} descendants.
+     *
+     * @param container container to inspect
+     * @param found     accumulator for discovered labels
+     */
+    private static void collectLabels(Container container, List<JLabel> found) {
+        for (Component child : container.getComponents()) {
+            if (child instanceof JLabel label) {
+                found.add(label);
+            }
+            if (child instanceof Container nested) {
+                collectLabels(nested, found);
+            }
+        }
+    }
 
     /**
      * Verifies the renderer formats the row's deployment count and Roster
@@ -73,7 +103,13 @@ class UsageCountCellRendererTest {
                     new JList<ShipUsageRow>(), row, 0, false, false);
 
             assertSame(renderer, component);
-            assertEquals("12,345", renderer.lblUsageCount.getText());
+            List<String> labelTexts = labels(renderer).stream()
+                    .map(JLabel::getText)
+                    .toList();
+            assertTrue(labelTexts.contains("12,345"),
+                    () -> "Expected formatted deployment count '12,345' in " + labelTexts);
+            assertTrue(labelTexts.contains("Rendered Ship"),
+                    () -> "Expected Ship name 'Rendered Ship' in " + labelTexts);
         }
     }
 
@@ -110,8 +146,8 @@ class UsageCountCellRendererTest {
 
             ImageIcon generic = artwork.forShip(ship, ShipArtwork.Presentation.GENERIC);
             assertTrue(row.inCurrentRoster());
-            assertTrue(Arrays.stream(renderer.shipRenderer.getComponents())
-                    .anyMatch(component -> component instanceof JLabel label && label.getIcon() == generic));
+            assertTrue(labels(renderer).stream()
+                    .anyMatch(label -> label.getIcon() == generic));
             assertEquals(List.of(), requests);
         }
     }

@@ -27,7 +27,8 @@ import java.awt.*;
 import java.io.Serial;
 import java.util.Objects;
 
-public abstract class BasicShipCellRenderer extends JPanel implements ListCellRenderer<Ship> {
+sealed abstract class BasicShipCellRenderer extends JPanel implements ListCellRenderer<Ship>
+        permits ShipCellRenderer, StarshipTraitCellRenderer {
 
     @Serial
     private static final long serialVersionUID = 3185543403004009734L;
@@ -49,7 +50,7 @@ public abstract class BasicShipCellRenderer extends JPanel implements ListCellRe
      * @param artwork source of stable canonical Ship artwork handles
      * @throws NullPointerException if {@code artwork} is {@code null}
      */
-    protected BasicShipCellRenderer(ShipArtwork artwork) {
+    BasicShipCellRenderer(ShipArtwork artwork) {
         this.artwork = Objects.requireNonNull(artwork, "artwork");
         setBorder(Swing.BorderDefault);
         setBackground(Swing.ColorBackground);
@@ -83,10 +84,6 @@ public abstract class BasicShipCellRenderer extends JPanel implements ListCellRe
         add(lblName, gbc_lblName);
     }
 
-    public void setShip(Ship ship) {
-        getListCellRendererComponent(null, ship, 0, true, false);
-    }
-
     /**
      * Renders a generic canonical Ship without inferring per-Admiral state from
      * shared reference data.
@@ -114,7 +111,7 @@ public abstract class BasicShipCellRenderer extends JPanel implements ListCellRe
      * @param isSelected   whether Swing selected this cell
      * @return this configured renderer component
      */
-    protected Component renderShip(Ship ship, ShipArtwork.Presentation presentation, boolean isSelected) {
+    Component renderShip(Ship ship, ShipArtwork.Presentation presentation, boolean isSelected) {
         return renderShip(
                 ship,
                 ship == null ? null : ship.getName(),
@@ -133,7 +130,7 @@ public abstract class BasicShipCellRenderer extends JPanel implements ListCellRe
      * @param isSelected   whether Swing selected this cell
      * @return this configured renderer component
      */
-    protected Component renderShip(
+    Component renderShip(
             Ship ship,
             String displayName,
             ShipArtwork.Presentation presentation,
