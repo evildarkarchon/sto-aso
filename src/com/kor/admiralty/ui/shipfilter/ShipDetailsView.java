@@ -79,6 +79,7 @@ final class ShipDetailsView extends VBox {
         this.shipNameLabel = new Label(Empty);
         this.shipNameLabel.getStyleClass().add("aso-pane-title");
         this.shipNameLabel.setWrapText(true);
+        this.shipNameLabel.setMinHeight(Region.USE_PREF_SIZE);
 
         this.tierValueLabel = createValueLabel();
         this.rarityValueLabel = createValueLabel();
@@ -204,6 +205,7 @@ final class ShipDetailsView extends VBox {
         Label label = new Label(Empty);
         label.getStyleClass().add("aso-details-value");
         label.setWrapText(true);
+        label.setMinHeight(Region.USE_PREF_SIZE);
         return label;
     }
 

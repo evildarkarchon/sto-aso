@@ -32,9 +32,10 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.GridPane;
+import javafx.scene.layout.FlowPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.scene.layout.VBox;
 import javafx.util.Callback;
 
@@ -393,22 +394,22 @@ public final class ShipFilterView<E, O> extends BorderPane {
 
     private TitledPane createFilterPane() {
         buildControls();
-        GridPane grid = new GridPane();
-        grid.setHgap(18);
-        grid.setVgap(5);
-
-        addColumn(grid, 0, LabelFaction, factionControls);
-        addColumn(grid, 1, LabelRole, roleControls);
-        addColumn(grid, 2, LabelTier, tierControls);
-        addColumn(grid, 3, LabelRarity, rarityControls);
+        FlowPane columns = new FlowPane(18, 10);
+        columns.setPrefWrapLength(540);
+        columns.getChildren().addAll(
+                buildColumn(LabelFaction, factionControls),
+                buildColumn(LabelRole, roleControls),
+                buildColumn(LabelTier, tierControls),
+                buildColumn(LabelRarity, rarityControls));
 
         Button selectAllButton = new Button(LabelSelectAll);
         selectAllButton.getStyleClass().add("aso-subtle-button");
+        selectAllButton.setMinWidth(Region.USE_PREF_SIZE);
         selectAllButton.setOnAction(event -> resetFilter());
         HBox resetRow = new HBox(8, selectAllButton);
         resetRow.setAlignment(Pos.CENTER_RIGHT);
 
-        VBox content = new VBox(8, grid, resetRow);
+        VBox content = new VBox(8, columns, resetRow);
 
         HBox titleGraphic = new HBox(8);
         titleGraphic.setAlignment(Pos.CENTER_LEFT);
@@ -456,6 +457,7 @@ public final class ShipFilterView<E, O> extends BorderPane {
 
     private <T> void addCheckBox(Map<T, CheckBox> controls, T value, String label) {
         CheckBox checkBox = new CheckBox(label);
+        checkBox.setMinWidth(Region.USE_PREF_SIZE);
         checkBox.setSelected(initiallyAllows(value));
         checkBox.selectedProperty().addListener((obs, oldVal, newVal) -> {
             if (!suppressingControlEvents) {
@@ -465,28 +467,32 @@ public final class ShipFilterView<E, O> extends BorderPane {
         controls.put(value, checkBox);
     }
 
-    private <T> void addColumn(GridPane grid, int column, String heading, Map<T, CheckBox> controls) {
+    private <T> VBox buildColumn(String heading, Map<T, CheckBox> controls) {
         Label headingLabel = new Label(heading);
         headingLabel.getStyleClass().add("aso-pane-title");
+        headingLabel.setMinWidth(Region.USE_PREF_SIZE);
 
         Hyperlink allLink = createColumnLink(LabelAll, "Select all " + heading, () -> setColumnSelected(controls, true));
         Label separator = new Label("|");
         separator.getStyleClass().add("aso-muted-label");
+        separator.setMinWidth(Region.USE_PREF_SIZE);
         Hyperlink noneLink = createColumnLink(LabelNone, "Clear all " + heading, () -> setColumnSelected(controls, false));
 
         HBox header = new HBox(4, headingLabel, allLink, separator, noneLink);
         header.setAlignment(Pos.CENTER_LEFT);
-        grid.add(header, column, 0);
+        header.setMinWidth(Region.USE_PREF_SIZE);
 
-        int row = 1;
-        for (CheckBox checkBox : controls.values()) {
-            grid.add(checkBox, column, row++);
-        }
+        VBox column = new VBox(5);
+        column.setMinWidth(Region.USE_PREF_SIZE);
+        column.getChildren().add(header);
+        column.getChildren().addAll(controls.values());
+        return column;
     }
 
     private static Hyperlink createColumnLink(String text, String tooltip, Runnable action) {
         Hyperlink link = new Hyperlink(text);
         link.getStyleClass().add("aso-filter-link");
+        link.setMinWidth(Region.USE_PREF_SIZE);
         link.setTooltip(new Tooltip(tooltip));
         link.setOnAction(event -> {
             link.setVisited(false);

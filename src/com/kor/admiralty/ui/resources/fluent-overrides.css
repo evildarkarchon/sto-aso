@@ -478,7 +478,7 @@
 .aso-ship-name.rarity-epic { -fx-text-fill: -aso-rarity-epic; }
 
 .aso-ship-stat-pill {
-    -fx-background-color: -aso-card-stat-pill-bg;
+    -fx-background-color: rgba(255, 255, 255, 0.10);
     -fx-background-radius: 4px;
     -fx-padding: 2 7 2 5;
 }
@@ -497,7 +497,7 @@
 .aso-ship-meta-tag {
     -fx-font-size: 10.5px;
     -fx-text-fill: -aso-card-fg-muted;
-    -fx-background-color: -aso-card-stat-pill-bg;
+    -fx-background-color: rgba(255, 255, 255, 0.10);
     -fx-background-radius: 4px;
     -fx-padding: 1 6 1 6;
 }

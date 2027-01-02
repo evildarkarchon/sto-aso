@@ -119,15 +119,24 @@ class FluentThemeControllerTest {
                 assertTrue(vividLightCss.contains("-aso-accent: #7A3E9D;"),
                         "Accessible OS accent must be applied live: " + vividLightCss);
 
-                // Null OS accent in dark mode falls back to Dark Fluent Blue #60CDFF and exposes -aso-accent-text
+                // Null OS accent in dark mode falls back to Dark Fluent Blue #60CDFF with dark foreground text
                 prefs.accentColor.set(null);
                 controller.setThemeMode(ThemeMode.DARK);
                 String darkFallbackCss = decodeDynamicAccentCss(scene.getStylesheets());
                 assertAll(
                         () -> assertTrue(darkFallbackCss.contains("-aso-accent: #60CDFF;"),
                                 "Missing dark OS accent must fall back to #60CDFF: " + darkFallbackCss),
+                        () -> assertTrue(darkFallbackCss.contains("-aso-accent-on: #111111;"),
+                                "Bright pastel #60CDFF accent must pair with dark foreground text: " + darkFallbackCss),
                         () -> assertTrue(darkFallbackCss.contains("-aso-accent-text:"),
                                 "Dark accent stylesheet must define -aso-accent-text: " + darkFallbackCss));
+
+                // Saturated medium blue (#157EFB) achieves >= 3.5:1 against white and uses crisp #FFFFFF foreground
+                prefs.accentColor.set(Color.web("#157EFB"));
+                controller.setThemeMode(ThemeMode.LIGHT);
+                String saturatedBlueCss = decodeDynamicAccentCss(scene.getStylesheets());
+                assertTrue(saturatedBlueCss.contains("-aso-accent-on: #FFFFFF;"),
+                        "Saturated blue accent buttons must use crisp white foreground text: " + saturatedBlueCss);
             } finally {
                 controller.dispose();
             }

@@ -97,6 +97,7 @@ final class AboutDialog {
         Label heading = new Label(AboutHeading);
         heading.getStyleClass().add("aso-section-title");
         heading.setWrapText(true);
+        heading.setMinHeight(Region.USE_PREF_SIZE);
 
         Label versionLabel = new Label(AboutVersionLabel + " " + Strings.Version());
         versionLabel.getStyleClass().add("aso-pane-title");
@@ -173,6 +174,7 @@ final class AboutDialog {
         label.getStyleClass().add(styleClass);
         label.setWrapText(true);
         label.setMaxWidth(Double.MAX_VALUE);
+        label.setMinHeight(Region.USE_PREF_SIZE);
         return label;
     }
 }

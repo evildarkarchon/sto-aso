@@ -296,11 +296,13 @@ final class AdmiralWorkspaceHost {
         Label title = new Label(TitleConfirmDelete);
         title.getStyleClass().add("aso-section-title");
         title.setWrapText(true);
+        title.setMinHeight(Region.USE_PREF_SIZE);
 
         Label message = new Label(String.format(MsgConfirmDeleteQuestion, displayName(admiral)));
         message.getStyleClass().add("aso-details-value");
         message.setWrapText(true);
         message.setMaxWidth(Double.MAX_VALUE);
+        message.setMinHeight(Region.USE_PREF_SIZE);
 
         VBox body = new VBox(10, title, message);
         body.setPadding(new Insets(18, 20, 16, 20));

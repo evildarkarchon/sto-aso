@@ -127,11 +127,13 @@ final class ErrorDialog {
         Label headingLabel = new Label(headerText);
         headingLabel.getStyleClass().add("aso-section-title");
         headingLabel.setWrapText(true);
+        headingLabel.setMinHeight(Region.USE_PREF_SIZE);
 
         Label messageLabel = new Label(messageText);
         messageLabel.getStyleClass().add("aso-details-value");
         messageLabel.setWrapText(true);
         messageLabel.setMaxWidth(Double.MAX_VALUE);
+        messageLabel.setMinHeight(Region.USE_PREF_SIZE);
 
         VBox messageColumn = new VBox(6, headingLabel, messageLabel);
         HBox.setHgrow(messageColumn, Priority.ALWAYS);
