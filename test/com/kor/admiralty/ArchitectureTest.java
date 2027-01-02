@@ -1018,6 +1018,168 @@ class ArchitectureTest {
     class JavaFxUiModules {
 
         /**
+         * Locks com.kor.admiralty.ui.workspace to AdmiralWorkspace as its sole
+         * public final seam, verifies package-private final AssignmentEditor,
+         * ComboBoxAutoCompletion, child views, FX-free projection/formatter types,
+         * pure value-based AdmiralWorkspaceDialogs, and bounds the source closure.
+         */
+        @Test
+        void uiWorkspaceLocksSolePublicAdmiralWorkspaceAndInternalizesEditorAndAutoCompletion()
+                throws IOException, ClassNotFoundException {
+            Path srcRoot = Path.of("src");
+            Path projectRoot = srcRoot.resolve("com/kor/admiralty");
+            Path workspaceRoot = projectRoot.resolve("ui/workspace");
+            Set<String> expectedPublic = Set.of("AdmiralWorkspace");
+
+            Class<?> workspace = com.kor.admiralty.ui.workspace.AdmiralWorkspace.class;
+            Class<?> workspaceView = Class.forName("com.kor.admiralty.ui.workspace.AdmiralWorkspaceView");
+            Class<?> workspaceActions = Class.forName("com.kor.admiralty.ui.workspace.AdmiralWorkspaceActions");
+            Class<?> workspaceDialogs = Class.forName("com.kor.admiralty.ui.workspace.AdmiralWorkspaceDialogs");
+            Class<?> formatter = Class.forName("com.kor.admiralty.ui.workspace.DeploymentMessageFormatter");
+            Class<?> assignmentEditor = Class.forName("com.kor.admiralty.ui.workspace.AssignmentEditor");
+            Class<?> autoCompletion = Class.forName("com.kor.admiralty.ui.workspace.ComboBoxAutoCompletion");
+
+            int workspaceModifiers = workspace.getModifiers();
+            int dialogsModifiers = workspaceDialogs.getModifiers();
+            List<java.lang.reflect.Constructor<?>> workspaceConstructors = Arrays.stream(
+                            workspace.getDeclaredConstructors())
+                    .filter(constructor -> !constructor.isSynthetic())
+                    .toList();
+            List<java.lang.reflect.Constructor<?>> publicWorkspaceConstructors = workspaceConstructors.stream()
+                    .filter(constructor -> Modifier.isPublic(constructor.getModifiers()))
+                    .toList();
+            List<java.lang.reflect.Constructor<?>> packagePrivateWorkspaceConstructors = workspaceConstructors.stream()
+                    .filter(constructor -> !Modifier.isPublic(constructor.getModifiers())
+                            && !Modifier.isProtected(constructor.getModifiers())
+                            && !Modifier.isPrivate(constructor.getModifiers()))
+                    .toList();
+
+            List<String> fileUsingDialogMethods = Arrays.stream(workspaceDialogs.getDeclaredMethods())
+                    .filter(method -> !method.isSynthetic() && !Modifier.isStatic(method.getModifiers()))
+                    .filter(method -> method.getReturnType() == java.io.File.class
+                            || Arrays.asList(method.getParameterTypes()).contains(java.io.File.class))
+                    .map(java.lang.reflect.Method::getName)
+                    .toList();
+
+            Set<String> retiredEditorMethods = Set.of(
+                    "hasAssignmentView", "setAssignmentView",
+                    "setShip1", "setShip2", "setShip3",
+                    "clearAssignment", "clearSolutions", "clearShips");
+            List<String> declaredRetiredEditorMethods = Arrays.stream(assignmentEditor.getDeclaredMethods())
+                    .filter(method -> !method.isSynthetic())
+                    .map(java.lang.reflect.Method::getName)
+                    .filter(retiredEditorMethods::contains)
+                    .toList();
+
+            Path viewSource = workspaceRoot.resolve("AdmiralWorkspaceView.java");
+            Path formatterSource = workspaceRoot.resolve("DeploymentMessageFormatter.java");
+            Path editorSource = workspaceRoot.resolve("AssignmentEditor.java");
+            String formatterRaw = Files.readString(formatterSource);
+
+            assertAll(
+                    () -> assertEquals(expectedPublic, publicTypesUnder(workspaceRoot, expectedPublic, "ui.workspace")),
+                    () -> assertTrue(Modifier.isPublic(workspaceModifiers) && Modifier.isFinal(workspaceModifiers)),
+                    () -> assertSame(javafx.scene.layout.BorderPane.class, workspace.getSuperclass()),
+                    () -> assertFalse(java.beans.PropertyChangeListener.class.isAssignableFrom(workspace),
+                            "AdmiralWorkspace must not implement PropertyChangeListener"),
+                    () -> assertFalse(com.kor.admiralty.beans.RosterChangeListener.class.isAssignableFrom(workspace),
+                            "AdmiralWorkspace must not implement RosterChangeListener"),
+                    () -> assertEquals(2, workspaceConstructors.size()),
+                    () -> assertEquals(1, publicWorkspaceConstructors.size()),
+                    () -> assertEquals(1, packagePrivateWorkspaceConstructors.size()),
+                    () -> assertTrue(packagePrivateWorkspaceConstructors.size() == 1
+                                    && Arrays.asList(packagePrivateWorkspaceConstructors.getFirst().getParameterTypes())
+                                            .contains(workspaceDialogs),
+                            "AdmiralWorkspace package-private constructor must accept AdmiralWorkspaceDialogs"),
+                    () -> assertEquals(List.of("dispose", "focusNameField"), declaredPublicMethods(workspace)),
+                    () -> assertEquals(List.of(), declaredProtectedMethods(workspace)),
+                    () -> assertEquals(List.of(), exposedFields(workspace)),
+                    () -> assertTrue(workspaceView.isRecord() && Modifier.isFinal(workspaceView.getModifiers())
+                            && !Modifier.isPublic(workspaceView.getModifiers())),
+                    () -> assertNoImport(viewSource, "javafx"),
+                    () -> assertPackagePrivateFinalType(formatter),
+                    () -> assertNoImport(formatterSource, "javafx"),
+                    () -> assertFalse(formatterRaw.contains("<html"),
+                            "DeploymentMessageFormatter must emit plain text, not Swing HTML"),
+                    () -> assertFalse(formatterRaw.contains("<li>"),
+                            "DeploymentMessageFormatter must emit plain text, not Swing HTML"),
+                    () -> assertPackagePrivateFinalType(workspaceActions),
+                    () -> assertTrue(workspaceDialogs.isInterface()
+                            && !Modifier.isPublic(dialogsModifiers)
+                            && !Modifier.isProtected(dialogsModifiers)
+                            && !Modifier.isPrivate(dialogsModifiers)),
+                    () -> assertEquals(List.of(), fileUsingDialogMethods,
+                            "AdmiralWorkspaceDialogs methods must use Path/Optional<Path>, not java.io.File"),
+                    () -> assertPackagePrivateFinalType(assignmentEditor),
+                    () -> assertFalse(java.beans.PropertyChangeListener.class.isAssignableFrom(assignmentEditor)),
+                    () -> assertFalse(com.kor.admiralty.beans.RosterChangeListener.class.isAssignableFrom(assignmentEditor)),
+                    () -> assertEquals(List.of(), declaredRetiredEditorMethods),
+                    () -> assertFalse(codeTokensOnly(Files.readString(editorSource)).contains("DEBUG"),
+                            "AssignmentEditor must retire legacy Globals.DEBUG score presentation"),
+                    () -> assertPackagePrivateFinalType(autoCompletion),
+                    () -> assertThrows(ClassNotFoundException.class,
+                            () -> Class.forName("com.kor.admiralty.ui.ComboBoxAutoCompletion")));
+
+            Set<String> interactiveChildViews = Set.of(
+                    "ShipRosterView",
+                    "OneTimeShipView",
+                    "AssignmentSelectionView");
+            for (String childName : List.of(
+                    "ShipRosterView",
+                    "OneTimeShipView",
+                    "AssignmentSelectionView",
+                    "StarshipTraitsView")) {
+                Class<?> childView = Class.forName("com.kor.admiralty.ui.workspace." + childName);
+                List<String> nestedActionsTypes = Arrays.stream(childView.getDeclaredClasses())
+                        .map(Class::getSimpleName)
+                        .filter("Actions"::equals)
+                        .toList();
+                assertAll(
+                        () -> assertPackagePrivateFinalType(childView),
+                        () -> assertEquals(List.of(), nestedActionsTypes,
+                                () -> childName + " must not declare a nested Actions type"));
+                if (interactiveChildViews.contains(childName)) {
+                    List<java.lang.reflect.Constructor<?>> childConstructors = Arrays.stream(
+                                    childView.getDeclaredConstructors())
+                            .filter(constructor -> !constructor.isSynthetic())
+                            .toList();
+                    assertEquals(1, childConstructors.size(), () -> childName + " must declare one constructor");
+                    Class<?>[] parameterTypes = childConstructors.getFirst().getParameterTypes();
+                    assertAll(
+                            () -> assertEquals(workspaceDialogs, parameterTypes[parameterTypes.length - 2],
+                                    () -> childName + " must accept AdmiralWorkspaceDialogs as penultimate parameter"),
+                            () -> assertEquals(workspaceActions, parameterTypes[parameterTypes.length - 1],
+                                    () -> childName + " must accept AdmiralWorkspaceActions as final parameter"));
+                }
+            }
+
+            Path globalsSource = projectRoot.resolve("Globals.java");
+            Set<Path> allowedExternalPackages = Set.of(
+                    projectRoot.resolve("beans"),
+                    projectRoot.resolve("enums"),
+                    projectRoot.resolve("io"),
+                    projectRoot.resolve("ui/artwork"),
+                    projectRoot.resolve("ui/cards"),
+                    projectRoot.resolve("ui/shipfilter"),
+                    projectRoot.resolve("ui/resources"));
+            for (Path source : reachableProjectSources(
+                    srcRoot, workspaceRoot.resolve("AdmiralWorkspace.java"), allowedExternalPackages)) {
+                assertTrue(source.startsWith(workspaceRoot)
+                                || source.equals(globalsSource)
+                                || allowedExternalPackages.stream().anyMatch(source::startsWith),
+                        () -> "ui.workspace reaches outside its approved closure: " + source);
+            }
+            assertAll(
+                    () -> assertNoImport(workspaceRoot, "org.commonmark"),
+                    () -> assertNoImport(workspaceRoot, "jakarta.xml.bind"),
+                    () -> assertNoTypeReference(workspaceRoot, "App"),
+                    () -> assertNoTypeReference(workspaceRoot, "AdmiraltyConsole"),
+                    () -> assertNoTypeReference(workspaceRoot, "AppSession"),
+                    () -> assertNoTypeReference(workspaceRoot, "AppBootstrap"),
+                    () -> assertNoTypeReference(workspaceRoot, "AdmiralsStore"));
+        }
+
+        /**
          * Locks com.kor.admiralty.ui.cards to {ShipCardView, ShipCardCells}, locks
          * package-private final card helpers, keeps StarshipTraitMarkdown JavaFX-free
          * as the sole production owner of org.commonmark, and bounds ui.cards's source closure.
