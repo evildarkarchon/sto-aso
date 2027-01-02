@@ -1,6 +1,6 @@
 # JavaFX 27 Fluent UI & Java 25 LTS Modernization Blueprint
 
-- **Status:** Implementation-ready specification (consolidated from Wayfinder map [#103](https://github.com/evildarkarchon/sto-aso/issues/103) and resolution [#118](https://github.com/evildarkarchon/sto-aso/issues/118); retained permanently as the JavaFX modernization design record and updated with a completion status header upon Phase 2F cutover).
+- **Status:** Implementation complete on `feat/javafx-fluent-ui` (Phases `1A`–`1C` and `2A`–`2F` automated work, Windows Gates 1–4, visual baseline review, and Swing doc/ADR/OpenRewrite retirements completed; pending final human interactive walkthrough via `nativeUiSmoke --args="--interactive"`, standard merge commit `feat/javafx-fluent-ui` → `master`, and deletion of throwaway branch `prototype/fluent-ui`; see [javafx-migration.md](../verification/javafx-migration.md)). Consolidated from Wayfinder map [#103](https://github.com/evildarkarchon/sto-aso/issues/103) and resolution [#118](https://github.com/evildarkarchon/sto-aso/issues/118), retained permanently as the JavaFX modernization design record.
 - **Domain vocabulary:** Canonical terms follow [GLOSSARY.md](../../GLOSSARY.md) and [docs/agents/domain.md](../agents/domain.md).
 - **Authoritative ADRs:**
   - [ADR-0004](../adr/0004-javafx-27-fluent-ui-stack.md) — OpenJFX 27, AtlantaFX 3.0.0 + Fluent CSS overrides, `StageStyle.EXTENDED`/`HeaderBar`, Always-Dark STO **Ship** cards, bundled MIT Fluent `SVGPath`s, and CommonMark `TextFlow`

@@ -61,7 +61,6 @@ import javax.inject.Inject
 
 plugins {
     java
-    id("org.openrewrite.rewrite") version "7.39.0"
 }
 
 group = "Admiralty"
@@ -999,13 +998,6 @@ dependencies {
 
     testImplementation("org.junit.jupiter:junit-jupiter:5.12.2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.12.2")
-
-    rewrite("org.openrewrite.recipe:rewrite-migrate-java:3.42.1")
-}
-
-rewrite {
-    activeRecipe("org.openrewrite.java.migrate.UpgradeToJava25")
-    setExportDatatables(true)
 }
 
 tasks.withType<JavaCompile>().configureEach {
@@ -1082,6 +1074,36 @@ tasks.register<JavaExec>("shipArtworkCompositionBaseline") {
     systemProperty("java.awt.headless", "true")
     workingDir = rootProject.projectDir
     args(layout.buildDirectory.dir("ship-artwork-composition").get().asFile.absolutePath)
+}
+
+tasks.register<JavaExec>("captureUiVisualBaselines") {
+    group = "verification"
+    description = "Captures Light and Dark Variant A 1280x800 JavaFX visual baselines beneath build/ui-visual-baselines. Supports optional <outputDir> and --compare <baselineDir> via --args."
+    dependsOn(tasks.testClasses)
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+    mainClass = "com.kor.admiralty.ui.UiVisualBaselines"
+    classpath = testAppRuntimeClasspath
+    jvmArgumentProviders.add(JavaFxModulePathArgumentProvider(testFxModules))
+    systemProperty("java.awt.headless", "true")
+    systemProperty("glass.platform", "headless")
+    systemProperty("prism.order", "sw")
+    workingDir = layout.projectDirectory.asFile
+}
+
+tasks.register<JavaExec>("nativeUiSmoke") {
+    group = "verification"
+    description = "Runs opt-in non-headless native OS Glass UI verification. Pass --args=\"--smoke\" or --args=\"--interactive\"."
+    dependsOn(tasks.testClasses)
+    javaLauncher = javaToolchains.launcherFor {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+    mainClass = "com.kor.admiralty.ui.NativeUiSmoke"
+    classpath = testAppRuntimeClasspath
+    jvmArgumentProviders.add(JavaFxModulePathArgumentProvider(testFxModules))
+    systemProperty("java.awt.headless", "false")
+    workingDir = layout.projectDirectory.asFile
 }
 
 tasks.register<JavaExec>("shipArtworkTool") {
